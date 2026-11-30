@@ -1,0 +1,102 @@
+{
+  "changes": [
+    {
+      "day": "2026-11-28",
+      "kind": "better",
+      "pr": [13, 14],
+      "ja": "ホームの見出しと余白を大きく戻し、スクロールに合わせた動きも戻しました。ロックの絵文字は文字にしました。",
+      "ko": "홈의 제목과 여백을 다시 크게 하고 스크롤에 맞춘 움직임도 되살렸습니다. 자물쇠 이모지는 글자로 바꿨습니다.",
+      "en-GB": "The home page's big headings, spacing and scroll-linked motion are back; the padlock emoji became words.",
+      "zh-TW": "首頁標題與留白恢復原本大小，也恢復了隨捲動出現的動態；鎖頭表情符號改成文字。"
+    },
+    {
+      "day": "2026-11-27",
+      "kind": "better",
+      "pr": [12],
+      "ja": "ホームの宣伝文句と英字の見出しをやめ、何を練習できるかを具体的に書きました。",
+      "ko": "홈의 광고 문구와 영문 제목을 없애고, 무엇을 연습할 수 있는지 구체적으로 썼습니다.",
+      "en-GB": "The home page swapped its slogans and English kickers for a concrete description of what you can practise.",
+      "zh-TW": "首頁拿掉廣告詞與英文標語，具體寫出可以練習的內容。"
+    },
+    {
+      "day": "2026-11-26",
+      "kind": "fix",
+      "pr": [11],
+      "ja": "1 画面ぶんスクロールするとヘッダーが消えていた不具合を直しました。",
+      "ko": "한 화면만큼 스크롤하면 헤더가 사라지던 문제를 고쳤습니다.",
+      "en-GB": "Fixed the header disappearing after scrolling one screen down.",
+      "zh-TW": "修正捲動一個畫面後頁首消失的問題。"
+    },
+    {
+      "day": "2026-11-26",
+      "kind": "better",
+      "pr": [10],
+      "ja": "新しいデザインにしました。スクロールに合わせた動きを付け、どの端末でも自然な位置で改行し、どのページからでもサイト一覧へ戻れます。",
+      "ko": "새 디자인으로 바꿨습니다. 스크롤에 맞춘 움직임을 넣고, 어느 기기에서도 자연스러운 위치에서 줄을 바꾸며, 어느 페이지에서든 사이트 목록으로 돌아갈 수 있습니다.",
+      "en-GB": "New design with motion that follows your scrolling, natural line breaks on every device and a way back to all sites from every page.",
+      "zh-TW": "換上新設計：隨捲動呈現動態，在任何裝置都在自然的位置換行，每一頁都能回到網站列表。"
+    },
+    {
+      "day": "2026-11-19",
+      "kind": "new",
+      "pr": [8],
+      "ja": "Linux 基礎に実務のミッションを 6 本足しました（全 25 本）。進み具合をファイルに書き出して別の端末で続けられ、間違えた問題だけを解き直せます。",
+      "ko": "Linux 기초에 실무 미션 6개를 추가했습니다 (모두 25개). 진행 상황을 파일로 내보내 다른 기기에서 이어 하고, 틀린 문제만 다시 풀 수 있습니다.",
+      "en-GB": "Six practical Linux missions (25 in all). Progress can be exported to a file and carried on on another device, and you can retry just the questions you got wrong.",
+      "zh-TW": "Linux 基礎新增 6 個實務任務（共 25 個）。進度可以匯出成檔案在其他裝置繼續，也能只重做答錯的題目。"
+    },
+    {
+      "day": "2026-11-19",
+      "kind": "fix",
+      "pr": [7],
+      "ja": "約 50 のコマンドの不具合と、画面の表示の乱れを直しました。",
+      "ko": "약 50개 명령어의 오류와 화면 표시가 흐트러지던 문제를 고쳤습니다.",
+      "en-GB": "Fixed bugs in about 50 commands and several display glitches.",
+      "zh-TW": "修正約 50 個指令的錯誤與畫面顯示錯亂。"
+    },
+    {
+      "day": "2026-11-03",
+      "kind": "better",
+      "pr": [4],
+      "ja": "ヘッダーが折り返さないようにし、スマホではメニューを画面下のタブバーにしました。",
+      "ko": "헤더가 줄바꿈되지 않게 하고, 휴대폰에서는 메뉴를 화면 아래 탭 바로 옮겼습니다.",
+      "en-GB": "The header no longer wraps, and on phones the menu moved to a tab bar at the bottom.",
+      "zh-TW": "頁首不再換行；在手機上，選單移到畫面下方的分頁列。"
+    },
+    {
+      "day": "2026-11-03",
+      "kind": "fix",
+      "pr": [5],
+      "ja": "言語メニューを Esc キーで閉じられるようにし、画面の言葉の誤訳を直しました。",
+      "ko": "언어 메뉴를 Esc 키로 닫을 수 있게 하고, 화면 문구의 오역을 고쳤습니다.",
+      "en-GB": "The language menu closes with Esc, and some mistranslated screen words were corrected.",
+      "zh-TW": "語言選單可以按 Esc 鍵關閉，並修正畫面文字的誤譯。"
+    },
+    {
+      "day": "2026-11-02",
+      "kind": "new",
+      "pr": [1],
+      "ja": "ダークモードの切り替えボタン（自動 → オフ → オン）を付けました。選んだ設定はほかのサイトと共通です。",
+      "ko": "다크 모드 전환 버튼(자동 → 끔 → 켬)을 달았습니다. 고른 설정은 다른 사이트와 공유됩니다.",
+      "en-GB": "Dark mode button (auto → off → on); the choice is shared with the other sites.",
+      "zh-TW": "加上深色模式切換按鈕（自動 → 關 → 開），選擇會套用到其他網站。"
+    },
+    {
+      "day": "2026-11-02",
+      "kind": "better",
+      "pr": [2, 3],
+      "ja": "最初の表示を速くし、読み込み中にページがずれないようにしました。リンクを共有したときのプレビュー画像も出ます。",
+      "ko": "첫 화면 표시를 빠르게 하고, 불러오는 동안 페이지가 밀리지 않게 했습니다. 링크를 공유하면 미리보기 이미지도 나옵니다.",
+      "en-GB": "The first screen appears faster and the page no longer jumps while loading; shared links show a preview picture.",
+      "zh-TW": "加快第一個畫面的顯示，載入時頁面不再跳動；分享連結時也會顯示預覽圖。"
+    },
+    {
+      "day": "2026-10-27",
+      "kind": "new",
+      "ja": "韓国語・英語（英国）・中国語（台湾）でも遊べるようにしました。ミッション、ドリル、コマンド辞典も訳しています。",
+      "ko": "한국어·영어(영국)·중국어(대만)로도 즐길 수 있습니다. 미션, 드릴, 명령어 사전도 번역했습니다.",
+      "en-GB": "CoreLab is now in Korean, English (UK) and Chinese (Taiwan), missions, drills and the command reference included.",
+      "zh-TW": "CoreLab 也提供韓文、英文（英國）與中文（台灣），任務、練習題與指令參考也都翻譯了。"
+    }
+  ]
+}

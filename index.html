@@ -150,6 +150,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
           <button class="link-btn" id="resetProgress" type="button">進捗をリセット</button>
         </div>
+        <p class="foot-links"><a href="#/changes">リリースノート</a></p>
         <p class="small-print">表示されるホスト名・IP・ログ・脆弱性・顧客データはすべて訓練用の架空データです。実在の環境・手順書を表すものではありません。</p>
       </footer>
     </section>
@@ -185,6 +186,16 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
         <p class="lead">「このコマンドは何？」も「〇〇したいときは何を打つ？」も、ここで。使用例・関連コマンド・使うレシピ・学習問題・公式ドキュメントまで一度にたどれます。</p>
       </div>
       <div id="refPage"></div>
+    </section>
+
+    <!-- ============================== RELEASE NOTES (changes.json, js/ui/changes.js) -->
+    <section id="viewChanges" class="view" aria-label="リリースノート" hidden>
+      <div class="learn-head">
+        <h1>リリースノート</h1>
+        <p class="lead">CoreLab で変わったことを、新しい順に載せています。番号は GitHub の変更（プルリクエスト）です。</p>
+        <p class="note-more" id="changesPortal" hidden><a href="../changes">ほかのサイトのリリースノート</a></p>
+      </div>
+      <div id="changesBody"></div>
     </section>
 
     <!-- ============================== MISSION -->
@@ -379,6 +390,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/ui/datacenter.js" defer></script>
   <script src="./js/ui/ref.js" defer></script>
   <script src="./js/ui/wrap.js" defer></script>
+  <script src="./js/ui/changes.js" defer></script>
   <script src="./js/ui/app.js" defer></script>
 </body>
 </html>
