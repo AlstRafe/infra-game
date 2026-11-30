@@ -46,7 +46,7 @@
         : `<code data-cmd="${c.replace(/"/g, "&quot;")}" title="${T("クリックでターミナルに入力")}">${c}</code>`,
     );
   }
-  const VIEWS = ["viewHome", "viewLearn", "viewDrill", "viewMission", "viewRef"];
+  const VIEWS = ["viewHome", "viewLearn", "viewDrill", "viewMission", "viewRef", "viewChanges"];
   function showView(id) {
     for (const v of VIEWS) $(v).hidden = v !== id;
   }
@@ -1199,6 +1199,60 @@
     });
   }
 
+  /* ------------------------------------------------------------ release notes (#/changes) */
+  //: PR 番号のリンク先
+  const REPOSITORY = "https://github.com/AlstRafe/infra-game";
+  let changesRead = null; // the promise of changes.json, read once per visit
+  function showChanges() {
+    stashMission();
+    stopMission();
+    run = null;
+    showView("viewChanges");
+    setNav("");
+    renderProfile();
+    window.scrollTo(0, 0);
+    const C = IG.changes;
+    const lang = IG.i18n.lang;
+    document.title = `${C.TITLE[lang]} | CoreLab`;
+    $("changesPortal").hidden = !$("portalLink") || $("portalLink").hidden;
+    const body = $("changesBody");
+    changesRead =
+      changesRead ||
+      fetch("./changes.json", { cache: "no-cache" })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .catch(() => null);
+    changesRead.then((data) => {
+      if ($("viewChanges").hidden) return;
+      if (!data) {
+        changesRead = null; // try again next time
+        body.innerHTML = `<p class="empty">${esc(T("リリースノートを読み込めませんでした。"))}</p>`;
+        return;
+      }
+      const days = C.byDay(C.lines(data));
+      body.innerHTML = days.length
+        ? days
+            .map(
+              ([day, found]) =>
+                `<section class="note-day" id="d${day}"><h2><time datetime="${day}">${esc(C.fullDay(lang, day))}</time></h2><ul>` +
+                found
+                  .map(
+                    (line) =>
+                      `<li class="note-line"><span class="note-kind note-${line.kind}">${esc(C.KIND_NAMES[line.kind][lang])}</span>` +
+                      `<p>${esc(line.texts[lang] || line.texts.ja)}</p>` +
+                      (line.pr.length
+                        ? `<span class="note-prs">${line.pr.map((n) => `<a href="${REPOSITORY}/pull/${n}">#${n}</a>`).join("")}</span>`
+                        : "") +
+                      "</li>",
+                  )
+                  .join("") +
+                "</ul></section>",
+            )
+            .join("")
+        : `<p class="empty">${esc(T("まだ何も載っていません。"))}</p>`;
+      IG.wrap.fix(body);
+    });
+  }
+
   /* ------------------------------------------------------------ events */
   function route() {
     const h = location.hash;
@@ -1214,6 +1268,7 @@
     if ((m = h.match(/^#\/drill\/([\w-]+)\/([\w.-]+)/))) return startDrill(m[1], urlToRef(m[2]));
     if ((m = h.match(/^#\/exam\/([\w.-]+)/))) return startExam(m[1]);
     if ((m = h.match(/^#\/learn(?:\/([\w-]+))?/))) return showLearn(m[1]);
+    if (h === "#/changes") return showChanges();
     showHome();
   }
   window.addEventListener("hashchange", route);

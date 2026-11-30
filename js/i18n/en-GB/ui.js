@@ -369,4 +369,9 @@ IG.i18n.add({
   "やりたいことのレシピ": "Task recipes",
   "分野": "Fields",
   "検索": "Search",
+  "リリースノート": "Release notes",
+  "CoreLab で変わったことを、新しい順に載せています。番号は GitHub の変更（プルリクエスト）です。": "What changed in CoreLab, newest first. The numbers are the changes (pull requests) on GitHub.",
+  "ほかのサイトのリリースノート": "Release notes of the other sites",
+  "リリースノートを読み込めませんでした。": "The release notes could not be loaded.",
+  "まだ何も載っていません。": "Nothing here yet.",
 });

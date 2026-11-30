@@ -5,7 +5,7 @@
   "scripts": {
     "format": "prettier --write .",
     "lint": "prettier --check . && eslint --max-warnings 0 .",
-    "test": "node tests/run-solutions.js && node tests/run-linux.js && node tests/run-i18n.js && node tests/run-learn.js && node tests/run-ref.js"
+    "test": "node tests/run-changes.js && node tests/run-solutions.js && node tests/run-linux.js && node tests/run-i18n.js && node tests/run-learn.js && node tests/run-ref.js"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
