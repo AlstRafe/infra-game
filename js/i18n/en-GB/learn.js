@@ -514,7 +514,7 @@ IG.i18n.add({
   "Harbor が専用のファイルサーバー機能を持つから": "Because Harbor has a dedicated file server feature",
   "Git リポジトリと連携するから": "Because it integrates with Git repositories",
   "Helm chart はイメージに変換されるから": "Because Helm charts are converted into images",
-  "OCI Distribution はコンテナイメージ以外の成果物も扱えます。署名や SBOM はイメージに紐づく artifact として保存されます。": "OCI Distribution handles artefacts other than container images too. Signatures and SBOMs are stored as artifacts linked to an image.",
+  "OCI Distribution はコンテナイメージ以外の成果物も扱えます。署名や SBOM はイメージに紐づく artifact として保存されます。": "OCI Distribution handles artifacts other than container images too. Signatures and SBOMs are stored as artifacts linked to an image.",
   "ガベージコレクションが削除するものは？": "What does garbage collection delete?",
   "どのマニフェストからも参照されていない blob": "Blobs no manifest refers to",
   "古いタグすべて": "All old tags",

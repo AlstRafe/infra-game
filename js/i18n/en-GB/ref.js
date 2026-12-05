@@ -2096,7 +2096,7 @@ IG.i18n.add({
   "プロジェクト 設定": "project settings",
   "プロジェクト内のリポジトリ（イメージ名）を一覧する。": "Lists the repositories (image names) in a project.",
   "リポジトリ イメージ 一覧": "repository image list",
-  "リポジトリのタグ（アーティファクト）と、サイズ・スキャン結果を一覧する。": "Lists a repository's tags (artefacts) with size and scan results.",
+  "リポジトリのタグ（アーティファクト）と、サイズ・スキャン結果を一覧する。": "Lists a repository's tags (artifacts) with size and scan results.",
   "タグとスキャン状況": "Tags and scan status",
   "タグ 一覧 スキャン": "tag list scan",
   "イメージの脆弱性スキャン（Trivy）を実行する。": "Runs a vulnerability scan (Trivy) on an image.",

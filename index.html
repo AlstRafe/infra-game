@@ -58,7 +58,7 @@
       <div class="hero">
         <div class="hero-in">
           <h1 class="name"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>CoreLab</h1>
-          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 25 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
+          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 27 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
           <div class="go">
             <button class="btn primary" id="continueBtn">▶ はじめる</button>
             <a class="go-more" href="#/play/sandbox">フリーラボで遊ぶ<span aria-hidden="true">›</span></a>
@@ -208,6 +208,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
           <span title="経過時間">⏱ <b id="mTimer">0:00</b></span>
           <span title="使ったヒント">💡 <b id="mHints">0</b></span>
           <span class="star-preview" id="mStars" title="現在の評価">★★★</span>
+          <button class="btn ghost small to-term" id="mToTerm" type="button">ターミナルへ ↓</button>
           <button class="btn ghost small" id="mRef" title="コマンドを調べる（Ctrl+K）。環境はそのままです">⌕ コマンド辞典</button>
           <button class="btn ghost small" id="resetMission" title="最初からやり直す">↻ リセット</button>
           <button class="btn ghost small" id="showSolution" title="模範解答を見る（XP なし）">解答</button>
@@ -243,7 +244,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
               <span class="term-title" id="termTitle">operator@bastion</span>
               <span class="term-actions">
                 <button type="button" id="termMax" title="ターミナルを最大化">⛶</button>
-                <button type="button" id="termClear" title="画面をクリア（Ctrl+L）">Clear</button>
+                <button type="button" id="termClear" title="画面をクリア（Ctrl+L）">消去</button>
               </span>
             </div>
             <div class="term-out" id="termOut" role="log" aria-live="polite"></div>

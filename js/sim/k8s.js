@@ -910,8 +910,20 @@
           return Object.assign(unavailable, {
             target: { kind: "route", cluster: this.name, ns: route.metadata.namespace, name: route.metadata.name },
           });
+        // https to a route without TLS: the router answers with its wildcard certificate, but has no route for it
         if (req.scheme === "https" && !route.spec.tls)
-          return { error: `curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to ${req.host}:443` };
+          return Object.assign(unavailable, {
+            target: { kind: "route", cluster: this.name, ns: route.metadata.namespace, name: route.metadata.name },
+          });
+        // plain http to a TLS route: Redirect sends it to https, Allow serves it, None (the default) has no http route
+        if (req.scheme === "http" && route.spec.tls) {
+          const policy =
+            route.spec.tls.termination === "passthrough" ? "" : route.spec.tls.insecureEdgeTerminationPolicy;
+          const target = { kind: "route", cluster: this.name, ns: route.metadata.namespace, name: route.metadata.name };
+          if (policy === "Redirect")
+            return { status: 302, body: "", location: `https://${req.host}${req.path || "/"}`, target };
+          if (policy !== "Allow") return Object.assign(unavailable, { target });
+        }
         const tp = route.spec.port && route.spec.port.targetPort;
         const sp =
           (tp !== undefined && svc.spec.ports.find((p) => p.name === tp || p.targetPort === tp || p.port === tp)) ||

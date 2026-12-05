@@ -4,6 +4,7 @@
   const HOME = "/home/operator";
   const API = "https://api.ocp.lab.local:6443";
   const APPS = "apps.ocp.lab.local";
+  const STORE = "store-store." + APPS;
 
   function ocp(w, B, o = {}) {
     w.features.add("ocp");
@@ -211,6 +212,99 @@
         ["oc get pod <pod> -o yaml", "securityContext / SCC 注釈"],
         ["oc apply -f file", "反映"],
         ["oc get route", "公開 URL"],
+      ],
+    },
+  });
+  IG.registerMission({
+    id: "ocp-03",
+    track: "ocp",
+    order: 3,
+    difficulty: 2,
+    par: 420,
+    xp: 200,
+    title: "HTTPS で開けない",
+    summary: "http だけの Route を edge 終端にして、http は https へ転送する",
+    story: [
+      "オンラインストアの問い合わせ窓口に「https://store-store.apps.ocp.lab.local/ が開けない。http だとブラウザに『保護されていない通信』と出る」と連絡が来ています。",
+      "社内のセキュリティ方針では、公開する URL はすべて HTTPS。http で来た人は https へ転送することになっています。証明書はルーターの既定（*.apps のワイルドカード）を使って構いません。",
+      "プロジェクト store の Route を調べ、方針どおりに直してください。",
+    ],
+    cwd: HOME,
+    setup(w, B) {
+      const cl = ocp(w, B, { namespaces: ["store"] });
+      cl.projectsOf.developer = new Set(["store"]);
+      w.addImage("registry.lab.local/demo/store:2.0", {
+        kind: "app",
+        app: "store",
+        port: 8080,
+        root: false,
+        version: "2.0.1",
+        message: "CoreLab Store",
+      });
+      const d = B.deploy("store", "store", { image: "registry.lab.local/demo/store:2.0", port: 8080, replicas: 2 });
+      const s = B.svc("store", "store", { port: 8080, targetPort: 8080 });
+      const r = B.route("store", "store", {});
+      B.apply(cl, d, s, r);
+      w.addContext(`store/api-ocp-lab-local:6443/developer`, "ocp", "store", "developer");
+      B.files(w, { [HOME + "/manifests/store.yaml"]: [d, s, r].map(B.yaml).join("---\n") });
+    },
+    objectives: [
+      {
+        title: "今の状態を確かめる",
+        detail: "Route の設定を見て、https で接続できないことを確かめる",
+        hints: [
+          "`oc get route` の TERMINATION 欄が空なら、その Route は http だけです。",
+          "`curl -sI https://store-store.apps.ocp.lab.local/` が 503 になるのを確かめます。ルーターは https を受けても、渡す先の Route がありません。",
+        ],
+        check: (w, c) =>
+          c.ran(/\b(oc|kubectl|k)\s+(get|describe)\s+routes?\b/) &&
+          c.http((h) => h.scheme === "https" && h.host === STORE),
+      },
+      {
+        title: "HTTPS で表示する",
+        detail: "Route を edge 終端にして、https://store-store.apps.ocp.lab.local/ で 200 を得る",
+        hints: [
+          "edge は「ルーターで TLS を終端し、Pod へは http で渡す」方式です。アプリ側の変更は要りません。",
+          '同じ名前では作り直せないので `oc delete route store` → `oc create route edge store --service=store`。`oc patch route store -p \'{"spec":{"tls":{"termination":"edge"}}}\'` でも変えられます。',
+        ],
+        check: (w, c) => c.http((h) => h.scheme === "https" && h.host === STORE && h.status === 200),
+      },
+      {
+        title: "http を https へ転送する",
+        detail: "http://store-store.apps.ocp.lab.local/ へのアクセスが 302 で https へ転送される",
+        hints: [
+          "edge の Route は、既定では http を受け付けません（503）。転送させる設定は insecureEdgeTerminationPolicy: Redirect です。",
+          "作るときなら `--insecure-policy=Redirect`。`curl -I http://store-store.apps.ocp.lab.local/` で 302 と Location: https://… を確認します。",
+        ],
+        check: (w, c) => {
+          const r = c.cluster("ocp").get("Route", "store", "store");
+          return (
+            !!(r && r.spec.tls && r.spec.tls.insecureEdgeTerminationPolicy === "Redirect") &&
+            c.http((h) => h.scheme === "http" && h.host === STORE && h.status === 302)
+          );
+        },
+      },
+    ],
+    solution: [
+      "oc get route",
+      `curl -sI https://${STORE}/`,
+      "oc delete route store",
+      "oc create route edge store --service=store --insecure-policy=Redirect",
+      "oc get route",
+      `curl -s https://${STORE}/`,
+      `curl -I http://${STORE}/`,
+    ],
+    debrief: {
+      points: [
+        "Route の TLS 終端は 3 種類。edge（ルーターで終端、Pod へは http）、passthrough（Pod まで暗号化のまま）、reencrypt（ルーターで終端して Pod へ再暗号化）。",
+        "edge では証明書を指定しなければルーターの既定（*.apps のワイルドカード）が使われる。独自ドメインなら --cert / --key で渡す。",
+        "insecureEdgeTerminationPolicy は http の扱い。None（既定）は受け付けない、Redirect は https へ転送、Allow は http のままでも返す。",
+      ],
+      commands: [
+        ["oc get route", "TERMINATION 欄で TLS の有無"],
+        ["oc create route edge <name> --service=<svc>", "edge 終端の Route"],
+        ["--insecure-policy=Redirect", "http を https へ転送"],
+        ["curl -I http://<host>/", "302 と Location を確認"],
       ],
     },
   });

@@ -205,7 +205,7 @@ IG.registerDrills({
       n: 3,
       title: "スケジューリングとトラブルシュート",
       goal: "Pending / CrashLoop / ノード障害を原因から切り分けて直せる",
-      missions: ["k8s-02", "k8s-03", "k8s-05", "k8s-06"],
+      missions: ["k8s-02", "k8s-03", "k8s-05", "k8s-06", "k8s-07"],
       refs: ["resources", "debugpod", "probes", "taints", "eviction", "drain"],
       points: [
         "Pending → describe の Events で FailedScheduling の理由（Insufficient cpu/memory・taint・nodeSelector 不一致・PVC 未バインド）",

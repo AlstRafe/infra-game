@@ -1,6 +1,42 @@
 {
   "changes": [
     {
+      "day": "2026-12-06",
+      "kind": "new",
+      "pr": [16],
+      "ja": "ミッションを 2 本追加しました。OpenShift「HTTPS で開けない」（Route を edge 終端にして http を https へ転送）と、Kubernetes「Ready にならない新バージョン」（readiness probe を直してロールアウトを出し切る）です。",
+      "ko": "미션 2개를 추가했습니다. OpenShift 'HTTPS로 열리지 않는다'(Route를 edge 종단으로 바꾸고 http를 https로 전달)와 Kubernetes 'Ready가 되지 않는 새 버전'(readiness probe를 고쳐 롤아웃을 끝까지 진행)입니다.",
+      "en-GB": "Two new missions: OpenShift “It will not open over HTTPS” (make the Route edge-terminated and redirect http to https) and Kubernetes “A new version that never gets Ready” (fix the readiness probe and finish the rollout).",
+      "zh-TW": "新增 2 個任務：OpenShift「用 HTTPS 打不開」（把 Route 改成 edge 終止，並把 http 轉址到 https），以及 Kubernetes「無法 Ready 的新版本」（修正 readiness probe，完成滾動更新）。"
+    },
+    {
+      "day": "2026-12-06",
+      "kind": "new",
+      "pr": [16],
+      "ja": "ミッション一覧に目標時間（★3 の条件）を、クリア後は自己ベストを表示します。バッジには獲得条件を書きました。",
+      "ko": "미션 목록에 목표 시간(★3 조건)을, 클리어 후에는 최고 기록을 표시합니다. 배지에는 획득 조건을 적었습니다.",
+      "en-GB": "The mission list shows the target time for ★3, and your best time once cleared. Each badge now says how to earn it.",
+      "zh-TW": "任務列表會顯示目標時間（★3 的條件），完成後顯示個人最佳紀錄。徽章也寫上了取得條件。"
+    },
+    {
+      "day": "2026-12-06",
+      "kind": "better",
+      "pr": [16],
+      "ja": "幅 1280px 以下の画面でもイベントと早見表を開けるようにし、スマホのミッション画面に「ターミナルへ」ボタンを付けました。curl -L と wget がリダイレクトをたどります。",
+      "ko": "폭 1280px 이하 화면에서도 이벤트와 치트 시트를 열 수 있게 했고, 스마트폰 미션 화면에 '터미널로' 버튼을 달았습니다. curl -L과 wget이 리디렉션을 따라갑니다.",
+      "en-GB": "Events and the cheat sheet now open on screens 1280px wide or less, and the mission screen on phones has a “To the terminal” button. curl -L and wget follow redirects.",
+      "zh-TW": "寬度 1280px 以下的畫面也能打開事件與速查表，手機的任務畫面加上「前往終端機」按鈕。curl -L 與 wget 會跟隨轉址。"
+    },
+    {
+      "day": "2026-12-06",
+      "kind": "fix",
+      "pr": [16],
+      "ja": "韓国語・英語・中国語で、同じ用語の訳が場所によって違っていたのをそろえました（中国語の「政策」「指令碼」「資訊清單」など約 100 か所）。英語の「1 certifications」などの複数形も直しました。",
+      "ko": "한국어·영어·중국어에서 같은 용어의 번역이 곳에 따라 달랐던 것을 통일했습니다(중국어 '政策'·'指令碼'·'資訊清單' 등 약 100곳). 영어의 '1 certifications' 같은 복수형도 고쳤습니다.",
+      "en-GB": "The same term now has the same translation everywhere in Korean, English and Chinese (about 100 places, such as 政策, 指令碼 and 資訊清單 in Chinese). Counts like “1 certifications” now read correctly.",
+      "zh-TW": "統一了韓文、英文、中文裡同一個用語在不同地方譯法不同的問題（中文的「政策」「指令碼」「資訊清單」等約 100 處）。也修正了英文「1 certifications」這類複數形。"
+    },
+    {
       "day": "2026-11-28",
       "kind": "better",
       "pr": [13, 14],

@@ -160,8 +160,10 @@
         host,
         port,
         path,
+        scheme,
         status: res.status || 0,
         ok: !!res.status && res.status < 400,
+        location: res.location || null,
         from: from.kind,
         src: from.host, // the host the request was sent from (host shells only)
         ns: from.ns,

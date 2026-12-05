@@ -793,7 +793,13 @@
       }
       const prefix =
         multi || targets.some((x) => x.type === "all") ? (SINGULAR[t.type] || t.type).replace(/\..*/, "") + "/" : "";
-      out.push(tableFor(cl, t.type, items, fmt === "wide", allNs, w, a.flags["show-labels"], prefix));
+      const table = tableFor(cl, t.type, items, fmt === "wide", allNs, w, a.flags["show-labels"], prefix);
+      // --no-headers: the rows only (for awk / wc -l)
+      out.push(
+        a.flags["no-headers"] && String(U.first(a.flags["no-headers"])) !== "false" && table
+          ? table.split("\n").slice(1).join("\n")
+          : table,
+      );
     }
     if (objs.length) {
       const doc =
@@ -895,7 +901,7 @@
       if (c.readinessProbe) {
         const h = c.readinessProbe.httpGet || c.readinessProbe.tcpSocket || {};
         lines.push(
-          `    Readiness:      ${c.readinessProbe.httpGet ? `http-get http://:${h.port}${h.path || "/"}` : `tcp-socket :${h.port}`} delay=${c.readinessProbe.initialDelaySeconds || 0}s timeout=1s period=10s #success=1 #failure=3`,
+          `    Readiness:      ${c.readinessProbe.httpGet ? `http-get http://:${h.port}${h.path || "/"}` : `tcp-socket :${h.port}`} delay=${c.readinessProbe.initialDelaySeconds || 0}s timeout=${c.readinessProbe.timeoutSeconds || 1}s period=${c.readinessProbe.periodSeconds || 10}s #success=${c.readinessProbe.successThreshold || 1} #failure=${c.readinessProbe.failureThreshold || 3}`,
         );
       }
       const env = (c.env || []).map(
@@ -1143,6 +1149,7 @@
               `Requested Host:   ${i.o.spec.host}`,
               `Path:             <none>`,
               `TLS Termination:  ${i.o.spec.tls ? i.o.spec.tls.termination : "<none>"}`,
+              `Insecure Policy:  ${(i.o.spec.tls && i.o.spec.tls.insecureEdgeTerminationPolicy) || "<none>"}`,
               `Service:          ${i.o.spec.to.name}`,
               `Endpoints:        ${(() => {
                 const s = cl.get("Service", i.ns, i.o.spec.to.name);
@@ -1209,7 +1216,7 @@
     return cl.apply(d, d.metadata.namespace, { user });
   }
 
-  function cmdCreate(cl, a, ns, ctx, user) {
+  function cmdCreate(cl, a, ns, ctx, user, flavor) {
     const sub = a.pos[1];
     const dry = a.flags["dry-run"];
     const fmt = U.first(a.flags.o || a.flags.output);
@@ -1340,12 +1347,18 @@
         });
       }
       case "routes": {
-        if (!cl.openshift) return fail('error: unknown command "route" for "kubectl create"');
+        if (!cl.openshift)
+          return fail(
+            flavor === "oc"
+              ? `error: the server doesn't have a resource type "routes"\n\nℹ ${IG.t("Route は OpenShift のクラスタにだけあります（いまの接続先: {0}）。", { 0: cl.name })}`
+              : 'error: unknown command "route" for "kubectl create"',
+          );
         const term = a.pos[2],
           rname = a.pos[3];
-        const svc = U.first(a.flags.service) || rname;
+        const svc = (U.first(a.flags.service) !== true && U.first(a.flags.service)) || rname;
         if (!["edge", "passthrough", "reencrypt"].includes(term))
           return fail("error: Please specify the route type: edge, passthrough, reencrypt");
+        if (!svc) return fail("error: you must specify a service name with --service or as the route name");
         if (!cl.get("Service", ns, svc)) return fail(`Error from server (NotFound): services "${svc}" not found`);
         const r = {
           apiVersion: "route.openshift.io/v1",
@@ -1654,7 +1667,7 @@
         return r;
       }
       case "create":
-        return cmdCreate(cl, a, ns, ctx, user);
+        return cmdCreate(cl, a, ns, ctx, user, flavor);
       case "delete":
         return cmdDelete(cl, a, ns, ctx, user);
       case "logs": {

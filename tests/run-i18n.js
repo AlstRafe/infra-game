@@ -6,7 +6,8 @@
  *     mean something else (評価 is "evaluate" in the command reference, not a heading's "Scoring"),
  * (2) a translation keeps the {placeholders} of its Japanese and has no kana left in it,
  * (3) every mission's reference solution still completes (nothing depends on the wording),
- * (4) portal.json (the Home Page card) has the text in the language, starting with the mission's title.
+ * (4) portal.json (the Home Page card) has the text in the language, starting with the mission's title,
+ * (5) one word for one term: a text with a glossary term (GLOSSARY below) uses that term's word.
  * Usage: node tests/run-i18n.js [lang] [-v]  */
 "use strict";
 const fs = require("fs");
@@ -96,6 +97,51 @@ const codeTexts = (() => {
 })();
 const card = JSON.parse(fs.readFileSync(path.join(root, "portal.json"), "utf8"));
 
+// One word for each term in every pack, so the same thing is not called two names (ポリシー was 原則 in
+// one place and 政策 in another). [Japanese (regex), ko, en-GB, zh-TW]; null = no fixed word in that
+// language. A translation may also keep the Japanese term's own spelling (an English product name).
+const GLOSSARY = [
+  ["(?<!アド|パー)ミッション", "미션", "mission", "任務"],
+  ["(?<!画面を|Ctrl\\+L )クリア", "클리어", "clear", "完成"],
+  ["ドリル", "드릴", "drill", "練習"],
+  ["模擬試験", "모의시험", "mock exam", "模擬考"],
+  ["トラック", "트랙", "track", "路線"],
+  ["ヒント", "힌트", "hint", "提示"],
+  ["踏み台", "배스천", "bastion", "跳板"],
+  ["コマンド辞典", "명령어 사전", "command reference", "指令辭典"],
+  ["ポリシー", "정책", "polic", "政策"],
+  ["ラベル", "레이블", "label", "標籤"],
+  ["ノード", "노드", "node", "節點"],
+  ["クラスタ", "클러스터", null, "叢集"],
+  ["コンテナ", "컨테이너", "container", "容器"],
+  ["イメージ", "이미지", "image", "映像"],
+  ["レジストリ", "레지스트리", "registr", "映像倉庫"],
+  ["リポジトリ", "리포지토리", "repositor", "儲存庫"],
+  ["脆弱性", "취약점", null, "弱點"],
+  ["名前空間|ネームスペース", "네임스페이스", "namespace", "命名空間"],
+  ["ディレクトリ", "디렉터리", "director", "目錄"],
+  ["(?<!ブート)プロセス", "프로세스", null, "程序"],
+  ["ファイアウォール", "방화벽", "firewall", "防火牆"],
+  ["セキュリティグループ", "보안 그룹", "security group", "安全群組"],
+  ["バケット", "버킷", "bucket", "儲存貯體"],
+  ["証明書", "인증서", "certificate", "憑證"],
+  ["プロジェクト", "프로젝트", "project", "專案"],
+  ["スナップショット", "스냅숏", "snapshot", "快照"],
+  ["環境変数", "환경 변수", null, "環境變數"],
+  ["パッケージ", "패키지", null, "套件"],
+  ["ボリューム", "볼륨", "volume", "磁碟區"],
+  ["マニフェスト", "매니페스트", "manifest", "資訊清單"],
+  ["ロールバック", "롤백", "roll", "回滾"],
+  ["ロールアウト", "롤아웃", null, "滾動更新"],
+  ["デーモン", "데몬", "daemon", "常駐程式"],
+  ["スクリプト", "스크립트", "script", "指令碼"],
+  ["(?<![スンレサ])ポート", "포트", "port", "連接埠"],
+  ["パスワード", "비밀번호", "password", "密碼"],
+  ["(?<!検索)拡張(?!子|属性|パーティション|統計)", null, null, "擴充"],
+  ["(?<!リード|待機)レプリカ", "레플리카", null, "副本"],
+  ["(?<!プ|カタ|ブ)ログ(?!イン|アウト)", "로그", null, "日誌"],
+];
+
 const langs = only ? [only] : ["ko", "en-GB", "zh-TW"];
 for (const lang of langs) {
   console.log(`\n${lang}`);
@@ -138,6 +184,7 @@ for (const lang of langs) {
       if (holes(ja) !== holes(tr))
         problems.push(`${p}: placeholders ${holes(ja) || "-"} became ${holes(tr) || "-"} in ${short(tr)}`);
       if (KANA.test(tr)) problems.push(`${p}: kana left in ${short(tr)}`);
+      if (lang === "ko" && /[「」]/.test(tr)) problems.push(`${p}: Japanese quotes 「」 in ${short(tr)} (use ' ')`);
       if (!tr.trim()) problems.push(`${p}: empty translation of ${short(ja)}`);
     }
   }
@@ -166,6 +213,20 @@ for (const lang of langs) {
     [...T.missing].map((t) => `no translation: ${short(t)}`),
     "texts shown while playing them",
   );
+
+  // 5. the glossary
+  const words = [];
+  const li = ["ko", "en-GB", "zh-TW"].indexOf(lang) + 1;
+  for (const g of GLOSSARY) {
+    if (!g[li]) continue;
+    const ja = new RegExp(g[0]);
+    const want = new RegExp(g[li], "i");
+    for (const p of T.PACKS)
+      for (const [src, tr] of Object.entries(pack(lang, p)))
+        if (ja.test(src) && !want.test(tr) && !ja.test(tr))
+          words.push(`${p}: ${short(src)} needs "${g[li]}" in ${short(tr)}`);
+  }
+  check("terms", words, `${GLOSSARY.length} terms with one word each`);
 
   // 4. the Home Page card
   const say = (v) => (typeof v === "string" ? v : v && v[lang]);
