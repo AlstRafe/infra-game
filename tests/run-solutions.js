@@ -61,6 +61,15 @@ if (!only) {
     console.log(`${ok ? "PASS" : "FAIL"}  portal.json ${text} -> ${href}`);
   }
 }
+// The home page's lead says how many missions there are: keep it in step with the missions
+if (!only) {
+  const n = IG.missions.filter((m) => !m.sandbox).length;
+  const ok = html.includes(`ミッションは ${n} 本`);
+  if (!ok) failed++;
+  console.log(
+    `${ok ? "PASS" : "FAIL"}  index.html says ${n} missions${ok ? "" : " (update the lead and its translations)"}`,
+  );
+}
 // Clearing every mission gives the データセンター完成 badge (the free lab, never cleared, does not count)
 if (!only) {
   const p = new IG.Progress(null);
@@ -75,6 +84,65 @@ if (!only) {
   console.log(
     `${ok ? "PASS" : "FAIL"}  badges: clearing every mission gives every mission badge (${p.data.badges.join(" ")})`,
   );
+}
+// OpenShift Routes and TLS (ocp-03's world): what http and https get for each insecureEdgeTerminationPolicy,
+// and curl -L / wget following the redirect
+if (!only) {
+  const H = "store-store.apps.ocp.lab.local";
+  const cases = [
+    ["no TLS: https", [], `curl -s -o /dev/null -w "%{http_code}" https://${H}/`, "503"],
+    ["no TLS: http", [], `curl -s -o /dev/null -w "%{http_code}" http://${H}/`, "200"],
+    [
+      "edge, None: http",
+      ["oc delete route store", "oc create route edge store --service=store"],
+      `curl -s -o /dev/null -w "%{http_code}" http://${H}/`,
+      "503",
+    ],
+    [
+      "edge, Redirect: Location",
+      ["oc delete route store", "oc create route edge store --service=store --insecure-policy=Redirect"],
+      `curl -sI http://${H}/ | grep Location`,
+      `Location: https://${H}/`,
+    ],
+    [
+      "edge, Redirect: curl -L",
+      ["oc delete route store", "oc create route edge store --service=store --insecure-policy=Redirect"],
+      `curl -sL -o /dev/null -w "%{http_code}" http://${H}/`,
+      "200",
+    ],
+    [
+      "edge, Redirect: wget",
+      ["oc delete route store", "oc create route edge store --service=store --insecure-policy=Redirect"],
+      `wget -qO - http://${H}/ | grep -c CoreLab`,
+      "1",
+    ],
+    [
+      "edge, Allow: http",
+      ["oc delete route store", "oc create route edge store --service=store --insecure-policy=Allow"],
+      `curl -s -o /dev/null -w "%{http_code}" http://${H}/`,
+      "200",
+    ],
+    [
+      "get route column",
+      [
+        'oc patch route store -p \'{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Redirect"}}}\'',
+      ],
+      "oc get route store --no-headers | awk '{print $5}'",
+      "edge/Redirect",
+    ],
+  ];
+  for (const [name, setup, cmd, want] of cases) {
+    IG.clock.offset = 0;
+    const s = new IG.Session(IG.mission("ocp-03"));
+    for (const c of setup) s.run(c);
+    IG.clock.offset += 15000;
+    const got = String(s.run(cmd).res.out).trim();
+    const ok = got === want;
+    if (!ok) failed++;
+    console.log(
+      `${ok ? "PASS" : "FAIL"}  route tls: ${name}${ok ? "" : ` (got ${JSON.stringify(got)}, want ${JSON.stringify(want)})`}`,
+    );
+  }
 }
 console.log(failed ? `\n${failed} mission(s) failed` : "\nAll missions solvable.");
 process.exit(failed ? 1 : 0);

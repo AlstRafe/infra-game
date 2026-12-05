@@ -629,4 +629,103 @@
       ],
     },
   });
+  IG.registerMission({
+    id: "k8s-07",
+    track: "k8s",
+    order: 7,
+    difficulty: 2,
+    par: 480,
+    xp: 200,
+    title: "Ready にならない新バージョン",
+    summary: "readiness probe の向き先違いで止まったロールアウトを、戻さずに直して出し切る",
+    story: [
+      "注文サービス orders の 3.2（領収書の再発行に対応）を出したところ、新しい Pod が Running のまま 0/1 から進まず、ロールアウトが止まっています。",
+      "古い 3.1 の Pod が残っているので注文は通っていますが、営業は今日中に 3.2 の機能を使いたいそうです。今回は戻さずに、原因を直して 3.2 を出し切ってください。",
+      "マニフェストは ~/lab/manifests/orders-deployment.yaml、3.2 のリリースノートは ~/lab/docs/orders-3.2.md にあります。",
+    ],
+    cwd: HOME,
+    setup(w, B) {
+      const cl = training(w, B, { ns: "shop", namespaces: ["shop"] });
+      for (const [tag, ver] of [
+        ["3.1", "3.1.4"],
+        ["3.2", "3.2.0"],
+      ])
+        w.addImage(`registry.lab.local/shop/orders:${tag}`, { kind: "app", app: "orders", port: 8080, version: ver });
+      const probe = (path) => ({ httpGet: { path, port: 8080 }, periodSeconds: 5 });
+      const v1 = B.deploy("orders", "shop", {
+        image: "registry.lab.local/shop/orders:3.1",
+        port: 8080,
+        replicas: 3,
+        readiness: probe("/healthz"),
+        annotations: { "kubernetes.io/change-cause": "release 3.1" },
+      });
+      B.apply(cl, v1, B.svc("orders", "shop", { port: 80, targetPort: 8080 }));
+      const v2 = IG.util.clone(v1);
+      v2.spec.template.spec.containers[0].image = "registry.lab.local/shop/orders:3.2";
+      v2.spec.template.spec.containers[0].readinessProbe = probe("/ready");
+      v2.metadata.annotations["kubernetes.io/change-cause"] = "release 3.2";
+      B.apply(cl, v2);
+      B.files(w, {
+        [M + "/orders-deployment.yaml"]: B.yaml(v2),
+        [HOME + "/lab/docs/orders-3.2.md"]: IG.t(
+          "# orders 3.2.0\n\n- 領収書の再発行（POST /receipts/{id}/reissue）\n- ヘルスチェックのパスを Kubernetes の慣習に合わせました\n  - 生存確認: /healthz\n  - 受付可能か: /readyz\n",
+        ),
+      });
+    },
+    objectives: [
+      {
+        title: "止まっている理由を確かめる",
+        detail: "Ready にならない Pod を describe して、Events の理由を読む",
+        hints: [
+          "`kubectl get pods` で READY が 0/1 の Pod を探し、`kubectl describe pod <pod名>` の末尾（Events）を見ます。",
+          "Readiness probe failed: … 404 は「probe が叩いたパスがアプリにない」という意味です。",
+        ],
+        check: (w, c) => c.ran(/\bdescribe\s+(po|pods?)\b/),
+      },
+      {
+        title: "probe を直して 3.2 を出し切る",
+        detail: "3.2 のまま readiness probe のパスを直し、3/3 Ready にする",
+        hints: [
+          "アプリが応答するパスはリリースノート（`cat ~/lab/docs/orders-3.2.md`）にあります。rollout undo で戻すと 3.2 の機能は出せません。",
+          "マニフェストの readinessProbe の path を /readyz にして `kubectl apply -f ~/lab/manifests/orders-deployment.yaml`。",
+        ],
+        check: (w, c) => {
+          const cl = c.cluster();
+          const d = cl.get("Deployment", "shop", "orders");
+          return (
+            /:3\.2$/.test(d.spec.template.spec.containers[0].image) &&
+            cl.healthy("shop", "orders", 3) &&
+            cl.deployPods("shop", "orders").length === 3
+          );
+        },
+      },
+      {
+        title: "ロールアウト完了を確認する",
+        detail: "直した後に rollout status で完了を確認する",
+        hints: ["`kubectl rollout status deploy/orders`"],
+        check: (w, c) => c.ranSince(1, /rollout\s+status/),
+      },
+    ],
+    solution: [
+      "kubectl get pods",
+      "kubectl describe pods",
+      "cat ~/lab/docs/orders-3.2.md",
+      "sed -i 's#path: /ready$#path: /readyz#' ~/lab/manifests/orders-deployment.yaml",
+      "kubectl apply -f ~/lab/manifests/orders-deployment.yaml",
+      "kubectl rollout status deploy/orders",
+    ],
+    debrief: {
+      points: [
+        "readinessProbe が失敗している Pod は再起動されず、Service の Endpoints から外れるだけ。だから Running なのに 0/1 のまま止まる。",
+        "RollingUpdate は新しい Pod が Ready にならない限り古い Pod を残す。サービスが止まらなかったのはこのおかげ。",
+        "戻す（rollout undo）か直して進める（fix forward）かは状況次第。原因がはっきりしていて直しが小さいなら、進めるほうが早いこともある。",
+      ],
+      commands: [
+        ["kubectl describe pod <pod>", "Events で probe の失敗理由"],
+        ["kubectl get endpoints <svc>", "Ready な Pod だけが並ぶ"],
+        ["kubectl apply -f <file>", "直したマニフェストを反映"],
+        ["kubectl rollout status deploy/x", "完了確認"],
+      ],
+    },
+  });
 })((globalThis.IG = globalThis.IG || {}));

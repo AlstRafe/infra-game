@@ -144,13 +144,15 @@
           .map((m, i) => {
             const st = progress.stars(m.id),
               open = progress.unlocked(m, unlockAll);
+            // before a clear: the time for ★3; after: one's own best
+            const best = st ? (progress.data.missions[m.id] || {}).best : 0;
             const cls = [st ? "cleared" : "", nx && nx.id === m.id ? "next" : ""].join(" ");
             const num = !open ? LOCK : st ? "✓" : String(i + 1).padStart(2, "0");
             // the button is named by what it shows (title, summary, stars, difficulty), so a voice user can say what they see
             return `<li><button class="mission-row ${cls}" data-play="${m.id}" ${open ? "" : "disabled"}>
             <span class="num" aria-hidden="true">${num}</span>
             <span><strong>${esc(m.title)}</strong>${open ? "" : `<span class="sr-only">${T("（ロック中）")}</span>`}<small>${esc(m.summary)}</small></span>
-            <span class="meta"><span class="stars" role="img" aria-label="★${st}/3">${starText(st)}</span><span class="diff">${T("難易度")} <span role="img" aria-label="${m.difficulty}/3">${"●".repeat(m.difficulty)}${"○".repeat(3 - m.difficulty)}</span></span></span>
+            <span class="meta"><span class="stars" role="img" aria-label="★${st}/3">${starText(st)}</span><span class="par">${best ? T("ベスト {time}", { time: fmtTime(best) }) : T("目標時間 {time}", { time: fmtTime(m.par) })}</span><span class="diff">${T("難易度")} <span role="img" aria-label="${m.difficulty}/3">${"●".repeat(m.difficulty)}${"○".repeat(3 - m.difficulty)}</span></span></span>
           </button></li>`;
           })
           .join("")}</ol></article>`;
@@ -173,7 +175,8 @@
       .map(([id, b]) => {
         const got = progress.data.badges.includes(id);
         const label = got ? b.name : T("{name}（未獲得）", { name: b.name });
-        return `<li class="badge ${got ? "got" : ""}" title="${esc(label)}: ${esc(b.desc)}"><i aria-hidden="true">${b.icon}</i><span aria-hidden="true">${esc(b.name)}</span><span class="sr-only">${esc(label)}: ${esc(b.desc)}</span></li>`;
+        // what earns it is written under the name (a title alone never shows on a phone)
+        return `<li class="badge ${got ? "got" : ""}"><i aria-hidden="true">${b.icon}</i><span aria-hidden="true">${esc(b.name)}</span><small aria-hidden="true">${esc(b.desc)}</small><span class="sr-only">${esc(label)}: ${esc(b.desc)}</span></li>`;
       })
       .join("");
   }
@@ -644,7 +647,7 @@
         "sys",
         m.sandbox
           ? T("help でコマンド一覧 · Ctrl+K でコマンド辞典。README.md に例があります。")
-          : T("help でコマンド一覧 · Tab で補完 · Ctrl+K でコマンド辞典 · 左の「目標」を達成するとクリア"),
+          : T("help でコマンド一覧 · Tab で補完 · Ctrl+K でコマンド辞典 · 「目標」をすべて達成するとクリア"),
       );
       term.history = [];
       term.idx = 0;
@@ -1138,7 +1141,7 @@
       { length: 3 },
       (_, i) => `<span class="${i < r.stars ? "" : "empty"}" style="animation-delay:${0.15 + i * 0.18}s">★</span>`,
     ).join("");
-    $("rTime").textContent = `${fmtTime(r.time)} / ${T("目標")} ${fmtTime(m.par)}`;
+    $("rTime").textContent = `${fmtTime(r.time)} / ${T("目標時間 {time}", { time: fmtTime(m.par) })}`;
     $("rHints").textContent = T("{n} 回", { n: r.hints });
     $("rXp").textContent = session.gaveUp ? "0" : `+${rec.gain}`;
     const extra = [];
@@ -1365,6 +1368,13 @@
   };
   $("searchBtn").onclick = openSearch;
   $("mRef").onclick = () => openRefQuick();
+  // phones: the terminal sits under the briefing; bring it up with the input ready
+  $("mToTerm").onclick = () => {
+    $("terminal").scrollIntoView({
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+    $("termInput").focus({ preventScroll: true });
+  };
   document.addEventListener("keydown", (e) => {
     if (!$("editorModal").hidden) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
@@ -1486,8 +1496,14 @@
     $("termInput").focus();
   };
   $("termMax").onclick = () => toggleMax();
+  // Up to 1280px the events and the cheat sheet sit folded under the briefing (the objectives keep the room):
+  // a tab opens them, the open tab folds them again
+  const side = document.querySelector(".side");
+  side.classList.add("folded");
   document.querySelectorAll(".tabs button").forEach((b) =>
     b.addEventListener("click", () => {
+      const again = b.getAttribute("aria-selected") === "true";
+      side.classList.toggle("folded", again && !side.classList.contains("folded"));
       document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
       $("tabEvents").hidden = b.dataset.tab !== "events";
       $("tabCheat").hidden = b.dataset.tab !== "cheat";

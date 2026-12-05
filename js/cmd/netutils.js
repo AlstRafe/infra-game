@@ -521,7 +521,15 @@
     const head = f.I || f.head;
     const method = f.X || f.request || (head ? "HEAD" : f.d || f.data || f["data-raw"] ? "POST" : "GET");
     const t0 = Date.now();
-    const r = ctx.world.http(/^\w+:\/\//.test(url) ? url : "http://" + url, ctx.from, { method });
+    let r = ctx.world.http(/^\w+:\/\//.test(url) ? url : "http://" + url, ctx.from, { method });
+    // -L follows redirects (up to 10, as a real "Maximum (50) redirects" guard is never reached here); the
+    // headers of each hop are kept for -i / -I
+    const hops = [];
+    while ((f.L || f.location) && r.location && !r.error) {
+      if (hops.length >= 10) return { stdout: "", stderr: "curl: (47) Maximum (10) redirects followed\n", code: 47 };
+      hops.push(r);
+      r = ctx.world.http(r.location, ctx.from, { method });
+    }
     const silent = f.s || f.silent;
     const showErr = f.S || f["show-error"];
     if (r.error) {
@@ -544,11 +552,12 @@
         : /^<(!doctype|html)/i.test(r.body)
           ? "text/html"
           : "text/plain";
-    const headers =
-      `HTTP/1.1 ${r.status} ${REASON[r.status] || ""}\r\n${r.server ? `Server: ${r.server}\r\n` : ""}Date: ${new Date(ctx.world.now()).toUTCString()}\r\nContent-Type: ${ctype}${ctype.startsWith("text") ? "; charset=utf-8" : ""}\r\nContent-Length: ${r.body.length}\r\nConnection: keep-alive\r\n\r\n`.replace(
+    const headOf = (x, type) =>
+      `HTTP/1.1 ${x.status} ${REASON[x.status] || ""}\r\n${x.server ? `Server: ${x.server}\r\n` : ""}Date: ${new Date(ctx.world.now()).toUTCString()}\r\n${x.location ? `Location: ${x.location}\r\n` : ""}Content-Type: ${type}${type.startsWith("text") ? "; charset=utf-8" : ""}\r\nContent-Length: ${x.body.length}\r\nConnection: keep-alive\r\n\r\n`.replace(
         /\r/g,
         "",
       );
+    const headers = hops.map((x) => headOf(x, "text/html")).join("") + headOf(r, ctype);
     let body = head ? "" : r.body;
     let so = "";
     let se = "";
@@ -616,7 +625,13 @@
         code: 4,
       };
     log += `Resolving ${host} (${host})... ${ip}\nConnecting to ${host} (${host})|${ip}|:${(full.match(/:(\d+)/) || [])[1] || (full.startsWith("https") ? 443 : 80)}... `;
-    const r = ctx.world.http(full, ctx.from, { method: f.spider ? "HEAD" : "GET" });
+    let r = ctx.world.http(full, ctx.from, { method: f.spider ? "HEAD" : "GET" });
+    // wget follows redirects by itself (up to 20), logging each Location
+    for (let hop = 0; r.location && !r.error; hop++) {
+      if (hop >= 20) return { stdout: "", stderr: quiet ? "" : log + "20 redirections exceeded.\n", code: 8 };
+      log += `connected.\nHTTP request sent, awaiting response... ${r.status} ${REASON[r.status] || ""}\nLocation: ${r.location} [following]\n--${IG.strftime("%F %T", ctx.world.now())}--  ${r.location}\nConnecting to ${r.location.replace(/^\w+:\/\//, "").split(/[:/]/)[0]}... `;
+      r = ctx.world.http(r.location, ctx.from, { method: f.spider ? "HEAD" : "GET" });
+    }
     if (r.error)
       return {
         stdout: "",

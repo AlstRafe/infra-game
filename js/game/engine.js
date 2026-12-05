@@ -327,7 +327,8 @@
       return this.stars(id) > 0;
     }
     unlocked(m, all) {
-      if (all) return true;
+      // a mission once cleared stays open (cleared with ?unlock=all, or brought in from a progress file)
+      if (all || this.cleared(m.id)) return true;
       const list = IG.missionsOf(m.track);
       const i = list.indexOf(m);
       return i <= 0 || this.cleared(list[i - 1].id);

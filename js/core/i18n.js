@@ -122,6 +122,11 @@
         if (ja in dict) s = dict[ja];
         else if (I.missing && !done.has(ja)) I.missing.add(ja);
       }
+      if (vars && I.lang === "en-GB")
+        // English counts: "{n} questions" with n = 1 reads "1 question" (also "{n} more steps", "{n} certification packs")
+        s = String(s).replace(/\{(\w+)\}((?: [a-z]+)?) ([a-z]*[^s\W])s\b/g, (m, k, mid, word) =>
+          String(vars[k]) === "1" ? `{${k}}${mid} ${word}` : m,
+        );
       return vars
         ? String(s).replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m))
         : s;

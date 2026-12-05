@@ -98,7 +98,7 @@
         n: 2,
         title: "Route・ImageStream・ビルド",
         goal: "TLS 付きで公開し、ソースからビルドして更新できる",
-        missions: ["ocp-01"],
+        missions: ["ocp-01", "ocp-03"],
         refs: ["net", "builds", "images", "cli"],
         points: [
           "Route の TLS 終端: edge（ルーターで終端）/ passthrough（Pod まで暗号化のまま）/ reencrypt（ルーターで終端して再暗号化）",

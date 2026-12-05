@@ -262,4 +262,5 @@ IG.i18n.add({
   "ℹ このシミュレータの oc adm は \"policy add-scc-to-user\" のみ対応しています。": "ℹ 이 시뮬레이터의 oc adm은 \"policy add-scc-to-user\"만 지원합니다.",
   "ℹ oc {0} の対話シェルは未対応です。oc exec <pod> -- <command> を使ってください。": "ℹ oc {0}의 대화형 셸은 지원하지 않습니다. oc exec <pod> -- <command>를 사용하세요.",
   "error: You must be logged in to the server (Unauthorized)\n\nℹ まず oc login <server> -u <user> -p <password> でログインしてください。": "error: You must be logged in to the server (Unauthorized)\n\nℹ 먼저 oc login <server> -u <user> -p <password>로 로그인하세요.",
+  "Route は OpenShift のクラスタにだけあります（いまの接続先: {0}）。": "Route는 OpenShift 클러스터에만 있습니다(현재 접속 대상: {0}).",
 });
