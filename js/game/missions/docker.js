@@ -258,4 +258,116 @@
       ],
     },
   });
+
+  // a network the player made with db running on it (the default bridge has no name lookup)
+  const userNet = (w) => {
+    const db = w.docker.byName("db");
+    if (!db || db.status !== "running") return null;
+    return w.docker.netsOf(db).find((n) => !["bridge", "host", "none"].includes(n)) || null;
+  };
+
+  IG.registerMission({
+    id: "docker-04",
+    track: "docker",
+    order: 4,
+    difficulty: 2,
+    par: 420,
+    xp: 180,
+    title: "コンテナ同士がつながらない",
+    summary: "既定の bridge では名前が引けない API を、ユーザー定義ネットワークで DB につなぐ",
+    story: [
+      "検証環境の Compose をやめて、docker run だけで api と db を動かすことになりました。",
+      "前任者は「DB_HOST=db を渡したから動くはず」と言い残して休暇に入りましたが、api はすぐに止まってしまいます。",
+      "db コンテナは動いています。api が db を見つけられない理由を突き止め、ネットワークを作り直してください。",
+    ],
+    cwd: HOME,
+    setup(w, B) {
+      w.features.add("docker");
+      w.docker.addLocal(
+        "shop-api:1.4",
+        {
+          kind: "app",
+          app: "shop-api",
+          port: 5000,
+          requiresEnv: ["DB_HOST"],
+          hostEnv: ["DB_HOST"],
+          version: "1.4.0",
+          cmd: ["python", "app.py"],
+          entry: "app.py",
+          size: "133MB",
+          vulns: { critical: 0, high: 0, medium: 2, low: 19 },
+        },
+        w.now() - 3 * 86400e3,
+      );
+      B.files(w, {
+        [HOME + "/shop/HANDOVER.md"]: IG.t(
+          "# 引き継ぎメモ\n\nCompose をやめて、次の 2 行で起動するようにしました。\n\n    docker run -d --name db -e POSTGRES_PASSWORD=example-only postgres:16\n    docker run -d --name api -p 5000:5000 -e DB_HOST=db shop-api:1.4\n\nDB_HOST=db を渡しているので、api は db に名前でつながるはずです。\n",
+        ),
+      });
+      B.sh(w, "docker run -d --name db -e POSTGRES_PASSWORD=example-only postgres:16", HOME);
+      B.sh(w, "docker run -d --name api -p 5000:5000 -e DB_HOST=db shop-api:1.4", HOME);
+    },
+    objectives: [
+      {
+        title: "api が止まった理由を読む",
+        detail: "停止しているコンテナを見つけ、そのログを表示する",
+        hints: [
+          "`docker ps -a` で止まったコンテナも表示できます。",
+          "`docker logs api` の最後の行に、名前解決に失敗したことが書かれています。",
+        ],
+        check: (w, c) => c.ran(/docker\s+(container\s+)?logs\b.*\bapi\b/),
+      },
+      {
+        title: "db をユーザー定義ネットワークに入れる",
+        detail: "新しいネットワークを作り、動いている db をそこにつなぐ",
+        hints: [
+          "既定の bridge ネットワークにはコンテナ名の名前解決（DNS）がありません。自分で作ったネットワークにはあります。",
+          "`docker network create shop-net` のあと `docker network connect shop-net db`。",
+        ],
+        check: (w) => !!userNet(w),
+      },
+      {
+        title: "api を起動してヘルスチェック",
+        detail: "api を同じネットワークで動かし、http://localhost:5000/health が 200 を返すことを確認する",
+        hints: [
+          "`docker network connect shop-net api` でつないでから `docker start api`（作り直すなら `docker rm api` して `--network shop-net` 付きで run）。",
+          "`curl -s localhost:5000/health`",
+        ],
+        check: (w, c) => {
+          const api = w.docker.byName("api");
+          const net = userNet(w);
+          return (
+            !!api &&
+            !!net &&
+            api.status === "running" &&
+            w.docker.netsOf(api).includes(net) &&
+            c.http((h) => h.ok && h.port === 5000 && /health/.test(h.path))
+          );
+        },
+      },
+    ],
+    solution: [
+      "docker ps -a",
+      "docker logs api",
+      "docker network create shop-net",
+      "docker network connect shop-net db",
+      "docker network connect shop-net api",
+      "docker start api",
+      "curl -s localhost:5000/health",
+    ],
+    debrief: {
+      points: [
+        "docker run で作ったコンテナは既定の bridge に入る。そこではコンテナ名で名前解決できず、IP でしか届かない。",
+        "docker network create で作ったネットワークには内蔵 DNS があり、同じネットワーク上のコンテナ名がそのままホスト名になる（Compose はこれを自動で作っている）。",
+        "動いているコンテナも docker network connect で後からつなげる。止まったコンテナはつないだあと docker start で起こす。",
+      ],
+      commands: [
+        ["docker network ls", "ネットワーク一覧"],
+        ["docker network create <net>", "ネットワークを作る"],
+        ["docker network connect <net> <ctr>", "コンテナをつなぐ"],
+        ["docker network inspect <net>", "つながっているコンテナと IP"],
+        ["docker run --network <net>", "最初からそのネットワークで起動"],
+      ],
+    },
+  });
 })((globalThis.IG = globalThis.IG || {}));

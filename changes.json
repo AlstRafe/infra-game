@@ -1,6 +1,33 @@
 {
   "changes": [
     {
+      "day": "2026-12-07",
+      "kind": "new",
+      "pr": [17],
+      "ja": "Docker のミッション「コンテナ同士がつながらない」を追加しました（ミッションは 28 本）。docker network の create・connect・disconnect・inspect・rm と docker inspect -f が使えます。",
+      "ko": "Docker 미션 '컨테이너끼리 연결되지 않는다'를 추가했습니다(미션 28개). docker network의 create·connect·disconnect·inspect·rm과 docker inspect -f를 쓸 수 있습니다.",
+      "en-GB": "New Docker mission “Containers that cannot reach each other” (28 missions now). docker network create, connect, disconnect, inspect and rm, and docker inspect -f, now work.",
+      "zh-TW": "新增 Docker 任務「容器之間連不上」（共 28 個任務）。可以使用 docker network 的 create、connect、disconnect、inspect、rm，以及 docker inspect -f。"
+    },
+    {
+      "day": "2026-12-07",
+      "kind": "new",
+      "pr": [17],
+      "ja": "クリア画面で、自分が打ったコマンドと模範解答を並べて見られます。目標を達成した行には ✓ が付きます。",
+      "ko": "클리어 화면에서 내가 입력한 명령어와 모범 답안을 나란히 볼 수 있습니다. 목표를 달성한 줄에는 ✓가 붙습니다.",
+      "en-GB": "When you clear a mission, you can see the commands you typed beside the model answer. Lines that met an objective are marked ✓.",
+      "zh-TW": "完成畫面可以並排查看自己輸入的指令與參考解答。達成目標的那一行會標上 ✓。"
+    },
+    {
+      "day": "2026-12-07",
+      "kind": "fix",
+      "pr": [17],
+      "ja": "パソコンでホームを開くと横スクロールが出ていたのを直しました。スマホのクリア画面で、コマンドの説明が切れていたのも直しました。データセンターの絵は描く回数を半分にして、軽くしました。",
+      "ko": "PC에서 홈을 열면 가로 스크롤이 생기던 문제를 고쳤습니다. 스마트폰 클리어 화면에서 명령어 설명이 잘리던 것도 고쳤습니다. 데이터센터 그림은 그리는 횟수를 절반으로 줄여 가볍게 했습니다.",
+      "en-GB": "The home page no longer scrolls sideways on a computer, and on phones the command meanings on the result screen are no longer cut off. The data centre picture is drawn half as often, so it uses less power.",
+      "zh-TW": "修正了在電腦上打開首頁會出現水平捲動的問題，也修正了手機完成畫面中指令說明被截斷的問題。資料中心的圖減少一半的繪製次數，變得更輕。"
+    },
+    {
       "day": "2026-12-06",
       "kind": "new",
       "pr": [16],

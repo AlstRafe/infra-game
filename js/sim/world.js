@@ -343,6 +343,17 @@
         const ip = this.hostsFile(this.hosts[from.host], name);
         if (ip) return ip;
       }
+      // inside a container: the names of containers on a shared user-defined network (Docker's embedded DNS)
+      if (from && from.kind === "container" && this.docker) {
+        const me = this.docker.byName(from.container);
+        const t = me && this.docker.resolveInNet(name, this.docker.netsOf(me));
+        if (t)
+          return this.docker.ipOf(
+            t,
+            this.docker.netsOf(t).find((n) => n !== "bridge" && this.docker.netsOf(me).includes(n)),
+          );
+        if (me && (name === me.name || name === me.id.slice(0, 12))) return this.docker.ipOf(me, me.network);
+      }
       if (from && from.kind === "pod") {
         const svc = this.clusters[from.cluster].dnsLookup(name, from.ns);
         if (svc) return svc.spec.clusterIP;

@@ -144,5 +144,68 @@ if (!only) {
     );
   }
 }
+// Docker networks (docker-04's world: db running, api stopped, both on the default bridge)
+{
+  const net = ["docker network create shop-net", "docker network connect shop-net db"];
+  const cases = [
+    ["bridge has no DNS", [], "docker exec db getent hosts api; echo $?", "2"],
+    [
+      "user network DNS",
+      [...net, "docker network connect shop-net api", "docker start api"],
+      "docker exec api getent hosts db | awk '{print $1}'",
+      "172.18.0.2",
+    ],
+    [
+      "ls id = create id",
+      ["docker network create t1 > /tmp/id"],
+      'docker network ls | grep -c "^$(cut -c1-12 /tmp/id) "',
+      "1",
+    ],
+    [
+      "run on a missing network",
+      [],
+      "docker run -d --name x --network nope nginx 2>&1 | head -1",
+      "docker: Error response from daemon: network nope not found.",
+    ],
+    ["rm with active endpoints", net, "docker network rm shop-net 2>&1 | grep -c 'active endpoints'", "1"],
+    [
+      "rm a built-in",
+      [],
+      "docker network rm bridge 2>&1",
+      "Error response from daemon: bridge is a pre-defined network and cannot be removed",
+    ],
+    [
+      "inspect -f json",
+      [],
+      "docker inspect -f '{{json .NetworkSettings.Networks}}' db",
+      '{"bridge":{"IPAddress":"172.17.0.2"}}',
+    ],
+    [
+      "inspect -f range",
+      net,
+      "docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' db",
+      "bridge shop-net",
+    ],
+    ["network inspect -f", net, "docker network inspect -f '{{range .Containers}}{{.Name}}{{end}}' shop-net", "db"],
+    [
+      "disconnect",
+      [...net, "docker network disconnect shop-net db"],
+      "docker network inspect -f '{{range .Containers}}{{.Name}}{{end}}' shop-net",
+      "",
+    ],
+    ["connect twice", net, "docker network connect shop-net db 2>&1 | grep -c 'already exists'", "1"],
+  ];
+  for (const [name, setup, cmd, want] of cases) {
+    IG.clock.offset = 0;
+    const s = new IG.Session(IG.mission("docker-04"));
+    for (const c of setup) s.run(c);
+    const got = String(s.run(cmd).res.out).trim();
+    const ok = got === want;
+    if (!ok) failed++;
+    console.log(
+      `${ok ? "PASS" : "FAIL"}  docker network: ${name}${ok ? "" : ` (got ${JSON.stringify(got)}, want ${JSON.stringify(want)})`}`,
+    );
+  }
+}
 console.log(failed ? `\n${failed} mission(s) failed` : "\nAll missions solvable.");
 process.exit(failed ? 1 : 0);
