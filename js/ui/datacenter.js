@@ -82,6 +82,7 @@
       canvas.addEventListener("mousemove", (e) => this.move(e));
       canvas.addEventListener("mouseleave", () => {
         this.hover = null;
+        this.dirty = true;
         this.onHover && this.onHover(null);
       });
       canvas.addEventListener("click", (e) => {
@@ -99,6 +100,7 @@
     }
     setScene(scene) {
       this.scene = scene;
+      this.dirty = true;
     }
     // the layout size (clientWidth), not the box on screen: the page's scroll-linked motion scales the canvas
     resize() {
@@ -108,6 +110,7 @@
       this.c.width = Math.round(this.w * dpr);
       this.c.height = Math.round(this.h * dpr);
       this.dpr = dpr;
+      this.dirty = true;
     }
     move(e) {
       const r = this.c.getBoundingClientRect();
@@ -123,6 +126,7 @@
       }
       if ((found && found.rack) !== (this.hover && this.hover.rack)) {
         this.hover = found;
+        this.dirty = true;
         this.onHover && this.onHover(found ? Object.assign({ x: e.clientX, y: e.clientY }, found) : null);
       } else if (found && this.onHover) this.onHover(Object.assign({ x: e.clientX, y: e.clientY }, found));
       this.c.style.cursor = found && this.onClick ? "pointer" : "default";
@@ -135,7 +139,12 @@
       }
       // a hidden view (the mission's while the map shows) has no size: drawing it would scale by a
       // negative number, and one throw used to end the loop, leaving the view blank when shown again
-      if (!document.hidden && this.seen && this.w > 40 && this.h > 40) {
+      // The LEDs and traffic move slowly, so 30 frames a second look the same as 60 at half the work (a phone's
+      // battery, the page's scrolling). Standing still, it is drawn once a second (a theme change) or when something changed.
+      const due = now - (this.last || 0) >= (still.matches && !this.dirty ? 1000 : 32);
+      if (due && !document.hidden && this.seen && this.w > 40 && this.h > 40) {
+        this.last = now;
+        this.dirty = false;
         try {
           this.draw(still.matches ? 0.3 : (now - this.t0) / 1000);
         } catch (e) {

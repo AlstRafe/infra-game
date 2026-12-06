@@ -33,6 +33,7 @@
     "printf",
     "nslookup",
     "dig",
+    "getent",
     "whoami",
     "id",
     "ping",
@@ -1094,6 +1095,12 @@
         } else if (cmd === "docker" && !cur.startsWith("-")) {
           if (!pos.length) cands = IG.dockerVerbs;
           else if (pos[0] === "compose" && pos.length === 1) cands = ["up", "down", "ps", "logs", "restart", "config"];
+          else if (pos[0] === "network" && pos.length === 1)
+            cands = ["ls", "create", "connect", "disconnect", "inspect", "rm"];
+          else if (pos[0] === "network" && ["connect", "disconnect"].includes(pos[1]) && pos.length === 3)
+            cands = w.docker ? w.docker.containers.map((c) => c.name) : [];
+          else if (pos[0] === "network" && pos.length >= 2 && pos[1] !== "create")
+            cands = w.docker ? w.docker.networks.slice() : [];
           else if (["logs", "start", "stop", "restart", "rm", "exec", "inspect"].includes(pos[0]))
             cands = w.docker ? w.docker.containers.map((c) => c.name) : [];
           else if (["push", "tag", "rmi", "run"].includes(pos[0]))

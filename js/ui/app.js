@@ -1160,6 +1160,25 @@
           `<tr><td><code data-ref-cmd="${esc(c)}" title="${T("コマンド辞典で詳しく見る")}">${esc(c)}</code></td><td>${esc(d)}</td></tr>`,
       )
       .join("");
+    // What the player typed beside the reference solution; the lines that cleared an objective are marked
+    const mine = session.lines.slice(-200),
+      skipped = session.lines.length - mine.length,
+      model = session.solution();
+    const hit = new Map(session.doneLine.map((n, i) => [n - 1, i]));
+    $("rStepsSum").textContent = T("あなたの手順（{n} 行）と模範解答（{m} 行）", {
+      n: session.lines.length,
+      m: model.length,
+    });
+    $("rMine").start = skipped + 1;
+    $("rMine").innerHTML = mine
+      .map((c, k) => {
+        const o = hit.get(k + skipped);
+        return `<li${o === undefined ? "" : ` class="hit" title="${esc(T("目標達成"))}: ${esc(m.objectives[o].title)}"`}><code>${esc(c)}</code>${o === undefined ? "" : ` <span class="ok" aria-label="${esc(T("目標達成"))}">✓</span>`}</li>`;
+      })
+      .join("");
+    $("rModel").innerHTML = model.map((c) => `<li><code>${esc(c)}</code></li>`).join("");
+    $("rSteps").open = false;
+    $("rSteps").hidden = !model.length;
     const list = IG.missionsOf(m.track);
     const nx = list[list.indexOf(m) + 1] || nextMission();
     $("rNext").textContent = nx ? `${T("次へ")}: ${nx.title} →` : `${T("ミッション一覧へ")} →`;
@@ -1178,6 +1197,9 @@
       $("termInput").focus();
     };
     renderProfile();
+    // the last objective's toast would sit on the result's buttons
+    clearTimeout(toastTimer);
+    $("toast").classList.remove("show");
     $("resultModal").hidden = false;
     $("rNext").focus();
   }
