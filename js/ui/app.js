@@ -1284,10 +1284,18 @@
     let m;
     // A dialog belongs to the screen it was opened on (the browser's Back after a mission left its result on top)
     closeAllModals();
+    // a hand-typed or cut-off address (#/ref?q=%E0) is read as written instead of stopping the page
+    const decode = (s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch (e) {
+        return s;
+      }
+    };
     if ((m = h.match(/^#\/ref(?:\/([ct])\/([^?]*))?(?:\?q=(.*))?$/)))
       return showRef(
-        m[1] ? { kind: m[1], id: decodeURIComponent(m[2]) } : null,
-        m[3] !== undefined ? decodeURIComponent(m[3]) : m[1] ? undefined : "",
+        m[1] ? { kind: m[1], id: decode(m[2]) } : null,
+        m[3] !== undefined ? decode(m[3]) : m[1] ? undefined : "",
       );
     if ((m = h.match(/^#\/play\/([\w-]+)/))) return openMission(m[1]);
     if ((m = h.match(/^#\/drill\/([\w-]+)\/([\w.-]+)/))) return startDrill(m[1], urlToRef(m[2]));

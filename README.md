@@ -106,7 +106,8 @@ tests/run-solutions.js 全ミッションの模範解答を自動プレイして
 tests/run-linux.js    Linux シミュレータの回帰テスト（実機の出力・エラー・終了コードと照合）
 tests/run-learn.js    学習問題・資格カタログの検証（出典・配点・採点・模擬試験・進捗）
 tests/run-ref.js      コマンド辞典の検証（全コマンドの収録・リンク・全使用例の実行・検索品質・man/apropos）
-tests/run-i18n.js     翻訳の検証（訳のない文・{名前} の欠け・各言語で全ミッションが解けるか・portal.json・用語集どおりの訳語）
+tests/run-i18n.js     翻訳の検証（訳のない文・{名前} の欠け・各言語で全ミッションが解けるか・portal.json・用語集どおりの訳語・ターミナル出力に日本語が残らないか）
+tests/run-ui.js       実際のブラウザで全画面を操作（4 言語）: スクリプトエラーゼロ、ko / en-GB / zh-TW の画面に日本語が残らないか、壊れたアドレスや壊れた保存データでも止まらないか
 ```
 
 ### テスト
@@ -121,6 +122,9 @@ node tests/run-learn.js -v           # 資格ごとのカバー率つき
 node tests/run-ref.js                # コマンド辞典（約 1,150 の使用例をシミュレータで実行）
 node tests/run-i18n.js               # 3 言語の翻訳（ko / en-GB / zh-TW）
 node tests/run-i18n.js en-GB -v      # 1 言語だけ、全件表示
+npx playwright install chromium      # （初回だけ）run-ui.js 用のブラウザ
+node tests/run-ui.js                 # ブラウザで全画面（4 言語、1 言語約 3 分）
+node tests/run-ui.js ko --quick      # 1 言語、ミッションとドリルを間引いて約 50 秒
 ```
 
 各ミッションについて「開始時点で目標が未達成であること」と「模範解答で全目標を達成できること」を確認します。ミッションやシミュレータを変更したら必ず実行してください。

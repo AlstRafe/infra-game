@@ -1,0 +1,354 @@
+#!/usr/bin/env node
+/* The game in a real browser (Playwright + Chromium), as a visitor uses it, in all four languages:
+ * (1) no script error and no console error on any screen: every page and address (also broken or
+ *     odd ones), every mission played to the end with hints, the terminal's keys (Tab, ↑, Ctrl+R,
+ *     Ctrl+C), the editor, the command search, the solution and reset buttons, every drill level and
+ *     mock exam answered, a progress file exported and a broken one imported, and a stored progress
+ *     that is broken or of the wrong shape,
+ * (2) under ko / en-GB / zh-TW no Japanese is left on the screen: text, title / aria-label /
+ *     placeholder / alt, the tab's title and the head's description and link-preview texts
+ *     (kana in any of them; kanji too under ko and en-GB, where it can only be Japanese).
+ * Needs `npx playwright install chromium` once. CI runs it in its own job.
+ * Usage: node tests/run-ui.js [lang…] [--quick] [-v]   (--quick: a few missions and drills only) */
+"use strict";
+// the functions given to page.evaluate() run in the page
+/* global document, window, location, NodeFilter, IG */
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+const { chromium } = require("playwright");
+
+const root = path.join(__dirname, "..");
+const args = process.argv.slice(2);
+const verbose = args.includes("-v");
+const quick = args.includes("--quick");
+const langs = args.filter((a) => !a.startsWith("-"));
+const LANGS = langs.length ? langs : ["ja", "ko", "en-GB", "zh-TW"];
+
+// A static server for the repository (the game needs nothing else)
+const TYPES = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".png": "image/png",
+};
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  const file = path.join(root, url.endsWith("/") ? url + "index.html" : url);
+  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404);
+    return res.end();
+  }
+  res.writeHead(200, { "Content-Type": (TYPES[path.extname(file)] || "application/octet-stream") + "; charset=utf-8" });
+  fs.createReadStream(file).pipe(res);
+});
+
+// What a visitor reads on the page that is still Japanese (the language menu and the description name
+// the languages in their own words). Only what is shown: a hidden screen is checked when it is opened.
+function leftJapanese(kanjiToo) {
+  const re = kanjiToo ? /[ぁ-ゖァ-ヺ㐀-䶿一-鿿]/ : /[ぁ-ゖァ-ヺ]/;
+  const own = (s) => s.replace(/日本語|中文(（台灣）)?/g, "");
+  const out = [];
+  const where = (el) => {
+    const id = el.closest("[id]");
+    return id ? `#${id.id} ` : "";
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const el = n.parentElement;
+    const t = n.nodeValue.trim();
+    // a changelog line may quote another language's word ('政策' in Chinese): the release notes are checked by run-changes.js
+    if (!el || !t || el.closest("script,style,template,.lang,#changesBody") || !el.checkVisibility()) continue;
+    if (re.test(own(t))) out.push(where(el) + t.slice(0, 120));
+  }
+  for (const el of document.querySelectorAll("[title],[aria-label],[placeholder],[alt]")) {
+    if (el.closest(".lang") || !el.checkVisibility()) continue;
+    for (const a of ["title", "aria-label", "placeholder", "alt"]) {
+      const v = el.getAttribute(a);
+      if (v && re.test(own(v))) out.push(`${where(el)}@${a}: ${v.slice(0, 120)}`);
+    }
+  }
+  if (re.test(own(document.title))) out.push(`<title>: ${document.title}`);
+  for (const m of document.head.querySelectorAll("meta[content]"))
+    if (re.test(own(m.content))) out.push(`<meta ${m.name || m.getAttribute("property")}>: ${m.content.slice(0, 100)}`);
+  return out;
+}
+
+const BROKEN_STORE = [
+  "{",
+  "null",
+  "[]",
+  '"x"',
+  '{"missions":null,"drills":null,"exams":null,"badges":null}',
+  '{"missions":[],"drills":"x","exams":5,"badges":{"a":1},"xp":"12"}',
+  '{"missions":{"basics-01":null,"basics-02":{"stars":"x","best":null}},"xp":-5}',
+  '{"drills":{"linux:1":null,"linux:2":7},"exams":{"lfcs":"x"},"xp":1e999}',
+  '{"__proto__":{"stars":3},"badges":["nope",null,3],"seenIntro":"yes"}',
+];
+const ODD_HASHES = [
+  "#/ref/c/%E0%A4%A",
+  "#/ref?q=%E0%A4%A",
+  "#/ref/t/%",
+  "#/ref/c/__proto__",
+  "#/ref/t/constructor",
+  "#/learn/__proto__",
+  "#/learn/toString",
+  "#/learn/nope",
+  "#/play/__proto__",
+  "#/play/nope",
+  "#/drill/constructor/1",
+  "#/drill/linux/constructor",
+  "#/drill/linux/999",
+  "#/drill/linux/%23nope",
+  "#/drill/nope/1",
+  "#/exam/constructor",
+  "#/exam/nope",
+  "#/nope",
+];
+
+(async () => {
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const BASE = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  let failed = 0;
+  const report = (name, list, detail) => {
+    const uniq = [...new Set(list)];
+    if (uniq.length) failed++;
+    console.log(`${uniq.length ? "FAIL" : "PASS"}  ${name.padEnd(18)} ${detail}`);
+    for (const p of uniq.slice(0, verbose ? 1e9 : 20)) console.log("      " + p);
+    if (!verbose && uniq.length > 20) console.log(`      … ${uniq.length - 20} more (-v)`);
+  };
+
+  for (const lang of LANGS) {
+    console.log(`\n${lang}`);
+    const errors = [];
+    const leaks = new Map(); // text → the screen it was first seen on
+    let where = "";
+    let t0 = Date.now();
+    const stamp = (part) => {
+      if (verbose) console.log(`      (${part}: ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      t0 = Date.now();
+    };
+    async function newPage(init, viewport = { width: 1366, height: 860 }) {
+      const ctx = await browser.newContext({ viewport, acceptDownloads: true });
+      await ctx.addCookies([{ name: "lang", value: lang, url: BASE }]);
+      if (init) await ctx.addInitScript(init);
+      const page = await ctx.newPage();
+      page.on("pageerror", (e) => errors.push(`${where}: ${e.message}`));
+      page.on("console", (m) => {
+        if (m.type() === "error") errors.push(`${where}: console: ${m.text().slice(0, 160)}`);
+      });
+      page.on("dialog", (d) => d.accept());
+      return page;
+    }
+    const settle = (page, ms = 80) => page.waitForTimeout(ms);
+    async function look(page, label) {
+      where = label;
+      await settle(page);
+      if (lang === "ja") return;
+      for (const t of await page.evaluate(leftJapanese, lang !== "zh-TW")) if (!leaks.has(t)) leaks.set(t, label);
+    }
+    async function go(page, hash, label = hash) {
+      where = label;
+      await page.evaluate((h) => (location.hash = h), hash);
+      await settle(page, 120);
+      await look(page, label);
+    }
+    async function type(page, text, key = "Enter") {
+      await page.fill("#termInput", text);
+      await page.press("#termInput", key);
+    }
+
+    const page = await newPage();
+    where = "load";
+    await page.goto(BASE + "?unlock=all#/");
+    await page.waitForFunction(
+      () => window.IG && IG.missions && document.querySelector("#main").textContent.length > 50,
+    );
+    const info = await page.evaluate(() => ({
+      missions: IG.missions.map((m) => m.id),
+      tracks: IG.drillTopics(),
+      drills: IG.drillTopics().flatMap((t) => IG.drillUnits(t).map((u) => `${t}/${u.n || "%23" + u.id}`)),
+      exams: IG.certs.map((c) => c.id),
+      ref: IG.cmdref.entries
+        .map((e) => "c/" + encodeURIComponent(e.name))
+        .concat(IG.cmdref.tasks.map((t) => "t/" + t.id)),
+    }));
+    const pick = (list, n) => (quick ? list.filter((x, i) => i % Math.ceil(list.length / n) === 0) : list);
+
+    // 1. the pages
+    await look(page, "#/");
+    for (const sel of ["#themeBtn", "#howtoBtn"]) {
+      await page.click(sel).catch(() => {});
+      await look(page, `#/ ${sel}`);
+      await page.keyboard.press("Escape");
+    }
+    await page.click("#searchBtn").catch(() => {});
+    await page.keyboard.type("disk");
+    await look(page, "search modal");
+    await page.keyboard.press("Escape");
+    for (const h of ["#/learn", "#/changes", "#/ref", "#/ref?q=disk", "#/ref?q=zzqqzz", ...ODD_HASHES])
+      await go(page, h);
+    for (const t of info.tracks) {
+      await go(page, "#/learn/" + t);
+      await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
+      await look(page, `#/learn/${t} opened`);
+    }
+    // (one entry page is like the next: every 10th; their texts are checked by run-i18n.js)
+    for (const r of info.ref.filter((x, i) => i % (quick ? 40 : 10) === 0)) await go(page, "#/ref/" + r);
+    stamp("pages");
+
+    // 2. the missions, played to the end, with the terminal's keys and the editor
+    for (const id of pick(info.missions, 5)) {
+      await go(page, "#/play/" + id);
+      const hint = await page.$(".hint-btn");
+      if (hint) {
+        await hint.click();
+        await look(page, `${id} hint`);
+      }
+      await type(page, "ls /e", "Tab");
+      await type(page, "ku", "Tab");
+      await page.fill("#termInput", "");
+      await page.press("#termInput", "ArrowUp");
+      await page.press("#termInput", "Control+r");
+      await page.keyboard.type("l");
+      await look(page, `${id} Ctrl+R`);
+      await page.press("#termInput", "Control+c");
+      await type(page, "zzz");
+      await type(page, "help");
+      await type(page, "echo 'unterminated");
+      await type(page, "'");
+      const steps = await page.evaluate((id) => {
+        const s = IG.mission(id).solution || [];
+        return s.map((x) => (typeof x === "function" ? null : x));
+      }, id);
+      for (const s of steps) if (s) await type(page, s);
+      await settle(page, 900);
+      await look(page, `${id} played`);
+      await page.keyboard.press("Escape");
+    }
+    await go(page, "#/play/basics-01");
+    await type(page, "vi /tmp/x.txt");
+    await settle(page, 200);
+    await look(page, "editor");
+    await page.click("#editorCancel").catch(() => {});
+    await page.click("#showSolution").catch(() => {});
+    await look(page, "solution");
+    await page.keyboard.press("Escape");
+    await page.click("#resetMission").catch(() => {});
+    await look(page, "mission reset");
+    const canvas = await page.$("canvas");
+    if (canvas) {
+      const b = await canvas.boundingBox();
+      if (b) for (let i = 1; i < 6; i++) await page.mouse.move(b.x + (b.width * i) / 6, b.y + b.height / 2);
+      await look(page, "datacenter hover");
+    }
+
+    stamp("missions");
+    // 3. every drill level and mock exam, answered (wrong as often as not)
+    for (const h of [
+      ...pick(info.drills, 4).map((d) => "#/drill/" + d),
+      ...pick(info.exams, 2).map((e) => "#/exam/" + e),
+    ]) {
+      await go(page, h);
+      for (let k = 0; k < 60; k++) {
+        const step = await page.evaluate(() => {
+          const choice = document.querySelector("button[data-choice]:not([disabled])");
+          if (choice) {
+            choice.click();
+            const go = document.querySelector("#drillQ form button[type=submit]:not([disabled])");
+            if (go) go.click();
+            return "choice";
+          }
+          const input = document.querySelector("#drillQ input[type=text]:not([disabled])");
+          if (input && input.form) {
+            input.value = "ls";
+            input.form.requestSubmit();
+            return "typed";
+          }
+          const next = document.getElementById("nextQ");
+          if (next) {
+            next.click();
+            return "next";
+          }
+          return "";
+        });
+        if (k === 1) await look(page, `${h} answered`);
+        if (!step) break;
+        await settle(page, 20);
+      }
+      await look(page, `${h} result`);
+      const review = await page.$("#reviewRun");
+      if (review) {
+        await review.click();
+        await look(page, `${h} review`);
+      }
+    }
+    stamp("drills");
+    // the home and learning pages again, now with results, ranks and badges
+    for (const h of ["#/", "#/learn", ...info.tracks.map((t) => "#/learn/" + t)])
+      await go(page, h, `${h} with progress`);
+
+    // 4. progress file: export, a broken import, reset
+    await go(page, "#/");
+    const dl = page.waitForEvent("download", { timeout: 3000 }).catch(() => null);
+    await page.click("#exportProgress").catch(() => {});
+    await dl;
+    await page.setInputFiles("#importFile", {
+      name: "x.json",
+      mimeType: "application/json",
+      buffer: Buffer.from("{bad"),
+    });
+    await look(page, "broken import");
+    await page.setInputFiles("#importFile", {
+      name: "x.json",
+      mimeType: "application/json",
+      buffer: Buffer.from('{"app":"corelab","progress":{"xp":5,"missions":{"basics-01":{"stars":2}},"badges":[]}}'),
+    });
+    await look(page, "import");
+    await page.click("#resetProgress").catch(() => {});
+    await look(page, "progress reset");
+    await page.context().close();
+
+    // 5. a broken stored progress, and storage that cannot be used at all
+    const stores = BROKEN_STORE.map(
+      (v) => `try { localStorage.setItem("corelab.progress.v2", ${JSON.stringify(v)}) } catch (e) {}`,
+    );
+    stores.push("Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked') } })");
+    for (const [i, init] of stores.entries()) {
+      const p = await newPage(init);
+      where = `stored progress ${i + 1}`;
+      await p.goto(BASE + "?unlock=all#/");
+      await settle(p, 400);
+      for (const h of ["#/learn", "#/learn/linux", "#/play/basics-02", "#/drill/linux/1"])
+        await go(p, h, `stored progress ${i + 1} ${h}`);
+      await p.context().close();
+    }
+
+    // 6. a phone
+    const phone = await newPage(null, { width: 390, height: 844 });
+    where = "phone";
+    await phone.goto(BASE + "#/");
+    await settle(phone, 500);
+    await look(phone, "phone #/");
+    for (const h of ["#/play/basics-01", "#/learn", "#/ref"]) await go(phone, h, `phone ${h}`);
+    await phone.context().close();
+
+    stamp("storage, phone");
+    report("errors", errors, "no script or console error on any screen");
+    if (lang !== "ja")
+      report(
+        "japanese",
+        [...leaks].map(([t, at]) => `${t}   (${at})`),
+        "nothing left in Japanese on the screen",
+      );
+  }
+  await browser.close();
+  server.close();
+  console.log(failed ? `\n${failed} check(s) failed` : "\nすべて OK");
+  process.exit(failed ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

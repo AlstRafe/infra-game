@@ -7,7 +7,9 @@
  * (2) a translation keeps the {placeholders} of its Japanese and has no kana left in it,
  * (3) every mission's reference solution still completes (nothing depends on the wording),
  * (4) portal.json (the Home Page card) has the text in the language, starting with the mission's title,
- * (5) one word for one term: a text with a glossary term (GLOSSARY below) uses that term's word.
+ * (5) one word for one term: a text with a glossary term (GLOSSARY below) uses that term's word,
+ * (6) the terminal shows no Japanese: help, usage, errors, the reference's examples, mission files.
+ * The rendered screens are checked in a browser by tests/run-ui.js.
  * Usage: node tests/run-i18n.js [lang] [-v]  */
 "use strict";
 const fs = require("fs");
@@ -77,6 +79,9 @@ const pageTexts = (() => {
   for (const [, , v] of body.matchAll(/\s(title|aria-label|placeholder)="([^"]*)"/g))
     if (JP.test(v)) out.add(entity(v));
   for (const t of body.replace(/<[^>]*>/g, "\n").split("\n")) if (JP.test(t)) out.add(entity(t.trim()));
+  // the head's description and link-preview texts (IG.i18n.page() translates them too)
+  for (const [, v] of html.matchAll(/<meta (?:name="description"|property="og:[\w:]+") content="([^"]*)"/g))
+    if (JP.test(v)) out.add(entity(v));
   return [...out];
 })();
 // (the texts of the screen itself: in js/ui and js/core, besides index.html)
@@ -212,6 +217,55 @@ for (const lang of langs) {
     "play",
     [...T.missing].map((t) => `no translation: ${short(t)}`),
     "texts shown while playing them",
+  );
+
+  // 6. what the terminal prints in this language: every command's help and usage, the runnable
+  // examples of the command reference and each mission's files and reference solution; no Japanese
+  // may be left (kana in any language, kanji too in ko and en-GB)
+  const leftJa = lang === "zh-TW" ? KANA : /[ぁ-ゖァ-ヺ㐀-䶿一-鿿]/;
+  const shown = new Map();
+  const seen = (text, where) => {
+    for (const l of String(text || "").split("\n"))
+      if (leftJa.test(l.replace(/日本語|中文(（台灣）)?/g, "")) && !shown.has(l.trim())) shown.set(l.trim(), where);
+  };
+  const lab = IG.missions.find((m) => m.sandbox);
+  const lines = [];
+  for (const n of new Set(Object.keys(IG.commands).concat(Object.keys(IG.Shell.BUILTINS))))
+    if (
+      !/^(exit|logout|exec|reboot|shutdown|poweroff|halt|yes|top|htop|watch|vi|vim|view|nano|less|more|ssh|sftp|telnet|tmux|screen)$/.test(
+        n,
+      )
+    )
+      lines.push(n, `${n} --help`, `${n} --nope`, `${n} /nope`);
+  for (const e of IG.cmdref.entries) for (const [c, , real] of e.ex) if (!real && !e.nosim) lines.push(c);
+  for (const c of new Set(lines)) {
+    if (
+      /<[^>]+>|\s-f\s*$|--follow|\s-w\b|\b(watch|top|vi|vim|nano|less|more|ssh|tmux|screen|reboot|shutdown|exit|exec)\b/.test(
+        c,
+      )
+    )
+      continue;
+    IG.clock.offset = 0;
+    seen(new IG.Session(lab).run(c).res.out, `$ ${c}`);
+  }
+  for (const m of IG.missions) {
+    IG.clock.offset = 0;
+    const s = new IG.Session(m);
+    for (const [name, h] of Object.entries(s.world.hosts))
+      for (const f of h.vfs.walk("/")) {
+        const text = h.vfs.read(f);
+        if (typeof text === "string") seen(text, `${m.id} ${name}:${f}`);
+      }
+    for (const step of m.solution || []) {
+      IG.clock.offset += 15000;
+      const c = typeof step === "function" ? step(s.world) : step;
+      seen(s.run(c).res.out, `${m.id} $ ${c}`);
+    }
+  }
+  check(
+    "terminal",
+    [...shown].map(([l, where]) => `${short(l)} (${where})`),
+    "command output, help and mission files in the language",
   );
 
   // 5. the glossary

@@ -28,3 +28,22 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run lint
+
+  ui:
+    # The game in Chromium, one language per job: script errors on any screen, and Japanese left on the screen in ko / en-GB / zh-TW.
+    name: Browser (${{ matrix.lang }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [ja, ko, en-GB, zh-TW]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/run-ui.js ${{ matrix.lang }}

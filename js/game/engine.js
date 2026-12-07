@@ -304,10 +304,33 @@
       this.data = { xp: 0, missions: {}, badges: [], seenIntro: false, created: Date.now() };
       try {
         const raw = storage && storage.getItem(KEY);
-        if (raw) Object.assign(this.data, JSON.parse(raw));
+        if (raw) Object.assign(this.data, Progress.clean(JSON.parse(raw)));
       } catch (e) {
-        /* storage unavailable */
+        /* storage unavailable or not JSON: start fresh */
       }
+    }
+    /* What is kept in storage, as far as it has the expected shape: a hand-edited, half-written or
+     * old-version value must not stop the page (a null `missions` broke the home screen). Fields of
+     * the wrong type, and unknown ones, are dropped; each record must be an object. */
+    static clean(raw) {
+      const out = {};
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+      const records = (m) => {
+        const o = {};
+        if (!m || typeof m !== "object" || Array.isArray(m)) return o;
+        for (const [k, r] of Object.entries(m))
+          if (r && typeof r === "object" && !Array.isArray(r) && !["__proto__", "constructor", "prototype"].includes(k))
+            o[k] = r;
+        return o;
+      };
+      if (Number.isFinite(raw.xp) && raw.xp >= 0) out.xp = raw.xp;
+      if ("missions" in raw) out.missions = records(raw.missions);
+      if ("drills" in raw) out.drills = records(raw.drills);
+      if ("exams" in raw) out.exams = records(raw.exams);
+      if (Array.isArray(raw.badges)) out.badges = raw.badges.filter((b) => typeof b === "string");
+      if (typeof raw.seenIntro === "boolean") out.seenIntro = raw.seenIntro;
+      if (Number.isFinite(raw.created)) out.created = raw.created;
+      return out;
     }
     save() {
       try {
