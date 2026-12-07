@@ -33,7 +33,7 @@
    *   { q, code?, c: ['正解', '誤り', …], x: '解説', r: <refs key> }
    *   { q, code?, a: '模範解答', ok: [RegExp…], x, r }
    * A unit is addressed as "<topic>:<n>" (level) or "<topic>:#<id>" (extra pack). */
-  IG.drills = {};
+  IG.drills = Object.create(null); // keyed by a topic from the address: no inherited keys (#/learn/__proto__)
   IG.registerDrills = (d) => {
     IG.drills[d.topic] = IG.i18n.deep(d);
   };

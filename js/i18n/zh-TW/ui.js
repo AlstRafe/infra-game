@@ -380,4 +380,8 @@ IG.i18n.add({
   "目標時間 {time}": "目標時間 {time}",
   "あなたの手順": "你的步驟",
   "あなたの手順（{n} 行）と模範解答（{m} 行）": "你的步驟（{n} 行）與參考解答（{m} 行）",
+  "Kubernetes / Docker / AWS / OpenShift / Harbor の障害対応を、ブラウザの中のシミュレーションで遊びながら学ぶインフラ運用トレーニングゲーム。分野別の学習問題とコマンド辞典つき。": "在瀏覽器中的模擬環境裡邊玩邊學 Kubernetes / Docker / AWS / OpenShift / Harbor 故障處理的基礎架構維運訓練遊戲。附各領域的練習題與指令辭典。",
+  "CoreLab | インフラ運用トレーニングゲーム": "CoreLab | 基礎架構維運訓練遊戲",
+  "Kubernetes・Docker・Harbor・OpenShift・AWS のよくある障害を、ブラウザの中のターミナルで解決しながら学ぶトレーニングゲーム。分野別の学習問題 333 問とコマンド辞典つき。インストール不要・登録不要。日本語・한국어・English・中文。": "在瀏覽器中的終端機解決 Kubernetes・Docker・Harbor・OpenShift・AWS 常見故障、邊做邊學的訓練遊戲。附各領域練習題 333 題與指令辭典。免安裝、免註冊。日本語・한국어・English・中文。",
+  "CoreLab: Linux・Docker・Kubernetes・OpenShift・Harbor・AWS のターミナルで障害を直すトレーニングゲーム": "CoreLab：在 Linux・Docker・Kubernetes・OpenShift・Harbor・AWS 的終端機中修復故障的訓練遊戲",
 });

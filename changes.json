@@ -2,6 +2,15 @@
   "changes": [
     {
       "day": "2026-12-07",
+      "kind": "fix",
+      "pr": [18],
+      "ja": "アドレスが壊れているとき（#/ref?q=%E0 など）や、保存された進捗が壊れているときに、画面が止まっていたのを直しました。韓国語・英語・中国語で開いたときの、ページの説明文とリンクのプレビュー文が日本語のままだったのも直しました。",
+      "ko": "주소가 깨졌을 때(#/ref?q=%E0 등)나 저장된 진행 상황이 손상됐을 때 화면이 멈추던 문제를 고쳤습니다. 한국어·영어·중국어로 열었을 때 페이지 설명과 링크 미리보기 문구가 일본어로 남아 있던 것도 고쳤습니다.",
+      "en-GB": "The page no longer stops on a broken address (such as #/ref?q=%E0) or when the saved progress is damaged. In Korean, English and Chinese, the page description and link preview text are no longer left in Japanese.",
+      "zh-TW": "修正了網址損毀時（例如 #/ref?q=%E0）或儲存的進度損壞時，畫面會停住的問題。以韓文、英文、中文開啟時，頁面說明與連結預覽文字仍是日文的問題也已修正。"
+    },
+    {
+      "day": "2026-12-07",
       "kind": "new",
       "pr": [17],
       "ja": "Docker のミッション「コンテナ同士がつながらない」を追加しました（ミッションは 28 本）。docker network の create・connect・disconnect・inspect・rm と docker inspect -f が使えます。",

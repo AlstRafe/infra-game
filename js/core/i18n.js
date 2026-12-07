@@ -164,6 +164,14 @@
         for (const a of ["title", "aria-label", "placeholder"])
           if (el.hasAttribute(a) && JP.test(el.getAttribute(a))) el.setAttribute(a, I.t(el.getAttribute(a)));
       });
+      // the head's description and link-preview texts (a shared link or a bookmark shows them)
+      if (root === doc.body) {
+        doc.head.querySelectorAll("meta[name=description],meta[property^='og:']").forEach((el) => {
+          if (JP.test(el.content)) el.content = I.t(el.content);
+        });
+        const locale = doc.head.querySelector("meta[property='og:locale']");
+        if (locale) locale.content = { "ko": "ko_KR", "en-GB": "en_GB", "zh-TW": "zh_TW" }[I.lang];
+      }
     },
     /** The language menu (the same on every site of the Home Page server). */
     menu() {
