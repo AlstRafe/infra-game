@@ -45,5 +45,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # packages.microsoft.com の apt 源は使わないのに、止まると apt-get update ごと落ちる（2026-12-14 403）
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
       - run: npx playwright install --with-deps chromium
       - run: node tests/run-ui.js ${{ matrix.lang }}
