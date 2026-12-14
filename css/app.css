@@ -9,7 +9,7 @@
  * home's dark section — are dark plates in both themes: they take the dark palette again below.
  * Colours go through these variables rather than literals in rules, so the two palettes stay in step. */
 :root {
-  --r-s: 2px; /* buttons, inputs: the only rounded things */
+  --r: 2px; /* buttons, inputs: the only rounded things */
   --r-m: 0; /* menus, tiles */
   --r-l: 0; /* plates and big blocks */
   --r-pill: 2px; /* tags and chips are controls too */
@@ -21,7 +21,7 @@
   --follow: cubic-bezier(0.3, 0.6, 0.3, 1);
   --gutter: 16px;
   --wide: 65rem;
-  --font: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
+  --sans: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
   --mono: "Cascadia Mono", "JetBrains Mono", Consolas, "SFMono-Regular", Menlo, "Noto Sans Mono CJK JP", monospace;
   /* the dark plates: near-black in both themes (a little deeper in dark) */
   --plate: #0b0b0c;
@@ -52,13 +52,13 @@
 }
 /* Fonts that have the language's own letters (the same lists as the site list's) */
 :lang(ko) {
-  --font: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --sans: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
 }
 :lang(zh-TW) {
-  --font: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+  --sans: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
 }
 :lang(en) {
-  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 /* Dark: the device's setting unless the player chose with the top bar's button. Near-black, not black; off-white
    ink, not white. The plates take these values in both themes. */
@@ -71,18 +71,18 @@
 .code,
 .vim-cmd {
   --bg: #0f0f10;
-  --bg2: #161618; /* --alt: every other section, a hover's fill on --bg */
-  --panel: #1c1c1f; /* --screen: inside a frame, fields, menus, code */
+  --alt: #161618; /* every other section, a hover's fill on --bg */
+  --screen: #1c1c1f; /* inside a frame, fields, menus, code */
   --panel2: #26272b;
   --line: #2a2b2f; /* hairlines */
-  --line2: #6b6d73; /* --edge: borders that must show (3:1) */
+  --edge: #6b6d73; /* borders that must show (3:1) */
   --ink-rule: #ececed;
-  --text: #ececed;
-  --muted: #a3a5ab;
+  --ink: #ececed;
+  --soft: #a3a5ab;
   --dim: #9a9ca2;
-  --accent: #7fa8f5; /* --link: links, the main button, the current item */
+  --link: #7fa8f5; /* links, the main button, the current item */
   --brand: #ec915e; /* CoreLab's orange: small marks only */
-  --mark: #242427; /* a hover's fill on a frame (--panel) */
+  --mark: #242427; /* a hover's fill on a frame (--screen) */
   --on-mark: #ececed;
   --accent2: #7fa8f5;
   --ok: #8cc98e;
@@ -102,11 +102,11 @@
   --code-dim: #a3a5ab;
   --hint: #a9c4f7;
   --hi: #fff;
-  --on-accent: #0f0f10; /* text on an --accent / --ok / --bad fill */
+  --on-link: #0f0f10; /* text on an --link / --ok / --bad fill */
   --on-ok: #0f0f10;
   --on-bad: #0f0f10;
   --scrim: rgb(0 0 0 / 0.6); /* behind a dialog */
-  --primary: var(--accent); /* the main button: link blue, ink on hover */
+  --primary: var(--link); /* the main button: link blue, ink on hover */
   --on-primary: #0f0f10;
   --primary-hover: #ececed;
   --on-primary-hover: #0f0f10;
@@ -115,16 +115,16 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --bg: #fbfbfa;
-    --bg2: #f0f0ee;
-    --panel: #ffffff;
+    --alt: #f0f0ee;
+    --screen: #ffffff;
     --panel2: #e8e8e5;
     --line: #d6d6d3;
-    --line2: #7d7f84;
+    --edge: #7d7f84;
     --ink-rule: #1a1a1c;
-    --text: #1a1a1c;
-    --muted: #5f6166;
+    --ink: #1a1a1c;
+    --soft: #5f6166;
     --dim: #5f6166;
-    --accent: #1f5fd1;
+    --link: #1f5fd1;
     --brand: #ac3f0e;
     --mark: #ececea;
     --on-mark: #1a1a1c;
@@ -146,11 +146,11 @@
     --code-dim: #5f6166;
     --hint: #1a4fb8;
     --hi: #000;
-    --on-accent: #fff;
+    --on-link: #fff;
     --on-ok: #fff;
     --on-bad: #fff;
     --scrim: rgb(15 15 16 / 0.42);
-    --primary: var(--accent);
+    --primary: var(--link);
     --on-primary: #fff;
     --primary-hover: #1a1a1c;
     --on-primary-hover: #fbfbfa;
@@ -159,16 +159,16 @@
 }
 :root[data-theme="light"] {
   --bg: #fbfbfa;
-  --bg2: #f0f0ee;
-  --panel: #ffffff;
+  --alt: #f0f0ee;
+  --screen: #ffffff;
   --panel2: #e8e8e5;
   --line: #d6d6d3;
-  --line2: #7d7f84;
+  --edge: #7d7f84;
   --ink-rule: #1a1a1c;
-  --text: #1a1a1c;
-  --muted: #5f6166;
+  --ink: #1a1a1c;
+  --soft: #5f6166;
   --dim: #5f6166;
-  --accent: #1f5fd1;
+  --link: #1f5fd1;
   --brand: #ac3f0e;
   --mark: #ececea;
   --on-mark: #1a1a1c;
@@ -190,11 +190,11 @@
   --code-dim: #5f6166;
   --hint: #1a4fb8;
   --hi: #000;
-  --on-accent: #fff;
+  --on-link: #fff;
   --on-ok: #fff;
   --on-bad: #fff;
   --scrim: rgb(15 15 16 / 0.42);
-  --primary: var(--accent);
+  --primary: var(--link);
   --on-primary: #fff;
   --primary-hover: #1a1a1c;
   --on-primary-hover: #fbfbfa;
@@ -204,7 +204,7 @@
 .home .plate,
 .terminal,
 .dc-panel {
-  --accent: #8fb3ff;
+  --link: #8fb3ff;
   --primary: #8fb3ff;
   --on-primary: #121315;
 }
@@ -215,7 +215,7 @@
 .terminal,
 .code,
 .vim-cmd {
-  color: var(--text);
+  color: var(--ink);
 }
 @media (min-width: 768px) {
   :root {
@@ -246,8 +246,8 @@ html {
 }
 body {
   background: var(--bg);
-  color: var(--text);
-  font: 15px/1.7 var(--font);
+  color: var(--ink);
+  font: 15px/1.7 var(--sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -311,11 +311,11 @@ small,
   letter-spacing: -0.01em;
 }
 ::selection {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--link);
+  color: var(--on-link);
 }
 a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: underline;
   text-decoration-color: transparent;
   text-decoration-thickness: 1px;
@@ -357,10 +357,10 @@ kbd {
   font-size: 0.92em;
 }
 kbd {
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
   padding: 0 5px;
-  background: var(--panel);
+  background: var(--screen);
 }
 [hidden] {
   display: none !important;
@@ -369,17 +369,17 @@ kbd {
   position: absolute;
   left: -999px;
   top: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--link);
+  color: var(--on-link);
   padding: 6px 12px;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   z-index: 99;
 }
 .skip:focus {
   left: 8px;
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 
@@ -391,11 +391,11 @@ kbd {
   justify-content: center;
   gap: 6px;
   min-height: 44px;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   padding: 0 18px;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   cursor: pointer;
   font-weight: 700;
   text-decoration: none;
@@ -433,30 +433,30 @@ kbd {
 .btn.small {
   min-height: 34px;
   padding: 0 12px;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   font-size: 14px;
 }
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
 }
 .icon-btn {
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   transition:
     color var(--t),
     background-color var(--t);
 }
 .icon-btn:hover {
-  color: var(--text);
+  color: var(--ink);
   background: var(--mark);
 }
 /* A "›" link: the underline fades in and the chevron steps aside */
@@ -467,7 +467,7 @@ kbd {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link);
   font-size: 17px;
   cursor: pointer;
   text-decoration: underline;
@@ -523,7 +523,7 @@ html.i18n-wait body {
 .link-btn {
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--soft);
   text-decoration: underline;
   text-underline-offset: 0.22em;
   cursor: pointer;
@@ -531,20 +531,20 @@ html.i18n-wait body {
   font-size: 14px;
 }
 .link-btn:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* the name over a page's title (CoreLab's orange), and the small label at the head of a plate or dialog */
 .eyebrow,
 .kicker {
   margin: 0;
-  font: 700 14px/1.2 var(--font);
+  font: 700 14px/1.2 var(--sans);
   letter-spacing: 0.08em;
   color: var(--brand);
 }
 .kicker {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--soft);
 }
 
 /* ------------------------------------------------ top bar
@@ -586,7 +586,7 @@ html.i18n-wait body {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--text);
+  color: var(--ink);
 }
 /* the logo: three stacked layers, the middle one in CoreLab's orange */
 .brand-mark {
@@ -603,7 +603,7 @@ html.i18n-wait body {
 }
 .brand-mark i:nth-child(1) {
   top: 0;
-  background: var(--muted);
+  background: var(--soft);
 }
 .brand-mark i:nth-child(2) {
   top: 7px;
@@ -611,7 +611,7 @@ html.i18n-wait body {
 }
 .brand-mark i:nth-child(3) {
   top: 14px;
-  background: var(--text);
+  background: var(--ink);
 }
 .brand-text {
   font-weight: 800;
@@ -627,7 +627,7 @@ html.i18n-wait body {
 .brand-text small {
   font-size: 10px;
   letter-spacing: 0.2em;
-  color: var(--muted);
+  color: var(--soft);
   font-weight: 600;
 }
 /* The way back to the site list: first in the bar on every page (on phones, the first tab at the bottom) */
@@ -638,8 +638,8 @@ html.i18n-wait body {
   min-height: 36px;
   padding: 0 12px 0 8px;
   margin-left: -8px;
-  border-radius: var(--r-s);
-  color: var(--text);
+  border-radius: var(--r);
+  color: var(--ink);
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -676,7 +676,7 @@ html.i18n-wait body {
   flex: none;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--soft);
   padding: 7px 12px;
   border-radius: 0;
   cursor: pointer;
@@ -686,12 +686,12 @@ html.i18n-wait body {
 }
 .topnav a:hover,
 .topnav button:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 /* the current page: ink, and a short bar under its name */
 .topnav a.active {
   position: relative;
-  color: var(--text);
+  color: var(--ink);
 }
 .topnav a.active::after {
   content: "";
@@ -700,7 +700,7 @@ html.i18n-wait body {
   right: 12px;
   bottom: 0;
   height: 2px;
-  background: var(--text);
+  background: var(--ink);
 }
 .profile {
   margin-left: auto;
@@ -708,7 +708,7 @@ html.i18n-wait body {
   align-items: center;
   gap: 10px;
   padding: 4px 10px 4px 4px;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   transition: background-color var(--t);
 }
 .profile:hover {
@@ -721,7 +721,7 @@ html.i18n-wait body {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--pct, 0%), var(--line) 0);
+  background: conic-gradient(var(--link) var(--pct, 0%), var(--line) 0);
   font-weight: 800;
   font-size: 12px;
   position: relative;
@@ -750,7 +750,7 @@ html.i18n-wait body {
   font-size: 13px;
 }
 .profile-text small {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 12px;
 }
 .xpbar {
@@ -764,12 +764,12 @@ html.i18n-wait body {
   display: block;
   height: 100%;
   width: 0;
-  background: var(--accent);
+  background: var(--link);
   transition: width 0.6s var(--settle);
 }
 
 /* ------------------------------------------------ home: a product page
-   One thing per screen, each section on its own ground (--bg, --bg2, one dark plate), never ruled off:
+   One thing per screen, each section on its own ground (--bg, --alt, one dark plate), never ruled off:
    the opening (the name, what the game is, the way in), the data center on the dark plate, the missions, the
    learning, the command dictionary, the free lab, the career, then the small print. Each section is headed by its
    plain name, no slogan, and everything is left-aligned at every width (2026-11-27: the centred product-page look
@@ -800,13 +800,13 @@ html.i18n-wait body {
 }
 .home .band {
   /* a hover's fill one step darker than the band itself */
-  --mark: color-mix(in srgb, var(--text) 7%, var(--bg2));
-  background: var(--bg2);
+  --mark: color-mix(in srgb, var(--ink) 7%, var(--alt));
+  background: var(--alt);
 }
 .home .plate {
   --mark: #202124;
   background: var(--plate);
-  color: var(--text);
+  color: var(--ink);
 }
 /* the name over a section: CoreLab's orange, the one colour beside the link blue */
 .home .name {
@@ -832,7 +832,7 @@ html.i18n-wait body {
   font-weight: 800;
   line-height: 1.04;
   letter-spacing: -0.035em;
-  color: var(--text);
+  color: var(--ink);
 }
 /* the mark is drawn in px: scaled up to the heading's size, with room kept on both sides */
 .home h1.name .brand-mark {
@@ -871,7 +871,7 @@ html.i18n-wait body {
 .lead {
   margin-top: 0;
   margin-bottom: 0;
-  color: var(--muted);
+  color: var(--soft);
 }
 /* How to go in: one filled button, then "›" links */
 .home .go {
@@ -888,7 +888,7 @@ html.i18n-wait body {
   font-size: 16px;
 }
 .home .go .note {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 15px;
 }
 /* "▶ 続きから: <the next mission>": one line however long the title, so the page does not move when app.js fills it */
@@ -907,7 +907,7 @@ html.i18n-wait body {
   max-width: 40rem;
   margin-top: 40px;
   padding: 18px 52px 18px 22px;
-  background: var(--bg2);
+  background: var(--alt);
   text-align: left;
 }
 .first-run strong {
@@ -915,7 +915,7 @@ html.i18n-wait body {
 }
 .first-run p {
   margin: 4px 0 0;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 15px;
 }
 .first-run .go-more {
@@ -948,8 +948,8 @@ html.i18n-wait body {
   z-index: 40;
   max-width: 300px;
   padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid var(--line2);
+  background: var(--screen);
+  border: 1px solid var(--edge);
   font-size: 14px;
   text-align: left;
 }
@@ -963,7 +963,7 @@ html.i18n-wait body {
 .dc-tip ul {
   margin: 4px 0 0;
   padding-left: 16px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .dc-tip li {
   line-height: 1.45;
@@ -1007,7 +1007,7 @@ html.i18n-wait body {
 .hero-stats dt {
   margin-top: 6px;
   font-size: 16px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .hero-stats dd {
   font-size: clamp(1.75rem, 1.3rem + 1.4vw, 2.5rem);
@@ -1038,12 +1038,12 @@ html.i18n-wait body {
 }
 .track-head p {
   margin: 0;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 15px;
 }
 .track-count {
   font: 600 14px var(--mono);
-  color: var(--muted);
+  color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
 /* a track's icon: a line drawing in the text's colour (CSS mask, so no emoji colours) */
@@ -1093,13 +1093,13 @@ html.i18n-wait body {
   padding: 18px 8px;
   border: 0;
   background: none;
-  color: var(--text);
+  color: var(--ink);
   cursor: pointer;
   transition: background-color var(--t);
 }
 .mission-row::after {
   content: "›";
-  color: var(--muted);
+  color: var(--soft);
   font-size: 18px;
   transition:
     color var(--t),
@@ -1109,19 +1109,19 @@ html.i18n-wait body {
   background: var(--mark);
 }
 .mission-row:hover:not(:disabled)::after {
-  color: var(--accent);
+  color: var(--link);
   transform: translateX(0.2em);
 }
 .mission-row:disabled {
   cursor: not-allowed;
-  color: var(--muted);
+  color: var(--soft);
 }
 .mission-row:disabled::after {
   content: "";
 }
 .mission-row .num {
   font: 600 14px var(--mono);
-  color: var(--muted);
+  color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
 .mission-row .num svg {
@@ -1138,10 +1138,10 @@ html.i18n-wait body {
 }
 /* the next mission: a bar of link blue at its edge */
 .mission-row.next {
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 2px 0 0 var(--link);
 }
 .mission-row.next .num {
-  color: var(--accent);
+  color: var(--link);
 }
 .mission-row strong {
   display: block;
@@ -1151,7 +1151,7 @@ html.i18n-wait body {
 .mission-row small {
   display: block;
   margin-top: 2px;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -1173,7 +1173,7 @@ html.i18n-wait body {
 .diff,
 .par {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .par {
   font-variant-numeric: tabular-nums;
@@ -1218,7 +1218,7 @@ html.i18n-wait body {
 .home .screen {
   margin-top: clamp(40px, 16px + 4vw, 64px);
   border: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--screen);
   text-align: left;
 }
 .screen .bar {
@@ -1242,7 +1242,7 @@ html.i18n-wait body {
 }
 .screen .sub {
   font-size: 14px;
-  color: var(--muted);
+  color: var(--soft);
 }
 /* rows: a numbered list, each row a link with "›" */
 .rows {
@@ -1260,13 +1260,13 @@ html.i18n-wait body {
   align-items: center;
   gap: 4px 14px;
   padding: 16px 18px;
-  color: var(--text);
+  color: var(--ink);
   text-decoration: none;
   transition: background-color var(--t);
 }
 .rows a::after {
   content: "›";
-  color: var(--muted);
+  color: var(--soft);
   transition:
     color var(--t),
     transform var(--t);
@@ -1275,7 +1275,7 @@ html.i18n-wait body {
   background: var(--mark);
 }
 .rows a:hover::after {
-  color: var(--accent);
+  color: var(--link);
   transform: translateX(0.2em);
 }
 .rows .track-icon {
@@ -1288,7 +1288,7 @@ html.i18n-wait body {
 }
 .rows small {
   display: block;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 /* a topic's five levels: five short bars, filled when passed */
@@ -1302,10 +1302,10 @@ html.i18n-wait body {
   background: var(--line);
 }
 .lv5 i.on {
-  background: var(--text);
+  background: var(--ink);
 }
 .lv5 i.tried {
-  background: var(--line2);
+  background: var(--edge);
 }
 /* tiles joined by hairlines: what a visitor may want to do, and the command for it */
 .tiles {
@@ -1327,7 +1327,7 @@ html.i18n-wait body {
   gap: 6px;
   height: 100%;
   padding: 18px 18px 20px;
-  color: var(--text);
+  color: var(--ink);
   text-decoration: none;
   transition: background-color var(--t);
 }
@@ -1340,11 +1340,11 @@ html.i18n-wait body {
 }
 .tiles b::after {
   content: " ›";
-  color: var(--muted);
+  color: var(--soft);
 }
 .tiles code {
   font: 13px var(--mono);
-  color: var(--muted);
+  color: var(--soft);
   overflow-wrap: anywhere;
 }
 /* a search box: one field and a button joined in one frame */
@@ -1354,12 +1354,12 @@ html.i18n-wait body {
   min-width: 0;
   max-width: 24rem;
   margin-left: auto;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
-  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--screen);
 }
 .find:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 .find input {
@@ -1370,12 +1370,12 @@ html.i18n-wait body {
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: 16px;
 }
 .find input::placeholder {
-  color: var(--muted);
+  color: var(--soft);
   opacity: 1;
 }
 .find button {
@@ -1385,16 +1385,16 @@ html.i18n-wait body {
   width: 42px;
   padding: 0;
   border: 0;
-  border-radius: 0 var(--r-s) var(--r-s) 0;
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: 0 var(--r) var(--r) 0;
+  background: var(--link);
+  color: var(--on-link);
   cursor: pointer;
   transition:
     background-color var(--t),
     color var(--t);
 }
 .find button:hover {
-  background: var(--text);
+  background: var(--ink);
   color: var(--bg);
 }
 .find svg {
@@ -1459,19 +1459,19 @@ html.i18n-wait body {
   gap: 16px;
   padding: 12px 4px;
   border-bottom: 1px solid var(--line);
-  color: var(--muted);
+  color: var(--soft);
 }
 .rank-ladder li span:last-child {
   font: 14px var(--mono);
   white-space: nowrap;
 }
 .rank-ladder li.reached {
-  color: var(--text);
+  color: var(--ink);
 }
 .rank-ladder li.current {
-  color: var(--text);
+  color: var(--ink);
   font-weight: 700;
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 2px 0 0 var(--link);
   padding-left: 14px;
 }
 /* minmax(0, …): the tiles would otherwise keep the column at their emoji's size and widen a 360px phone */
@@ -1497,7 +1497,7 @@ html.i18n-wait body {
   font-size: 13px;
   line-height: 1.35;
   text-align: center;
-  color: var(--muted);
+  color: var(--soft);
 }
 .badge i {
   font-style: normal;
@@ -1509,10 +1509,10 @@ html.i18n-wait body {
 .badge small {
   font-size: 12px;
   font-weight: 400;
-  color: var(--muted);
+  color: var(--soft);
 }
 .badge.got {
-  color: var(--text);
+  color: var(--ink);
   font-weight: 600;
 }
 .badge.got i {
@@ -1535,7 +1535,7 @@ html.i18n-wait body {
 .home-foot {
   padding: 40px var(--gutter) 56px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .home-foot > * {
   max-width: var(--wide);
@@ -1554,7 +1554,7 @@ html.i18n-wait body {
 }
 .small-print {
   font-size: 14px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .small-print p {
   margin: 0 0 8px;
@@ -1676,24 +1676,24 @@ html.i18n-wait body {
 .track-chip {
   padding: 2px 9px;
   border-radius: var(--r-pill);
-  font: 600 13px var(--font);
-  color: var(--muted);
+  font: 600 13px var(--sans);
+  color: var(--soft);
   background: transparent;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
 }
 .mission-meta {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 14px;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .to-term {
   display: none;
 }
 .mission-meta b {
-  color: var(--text);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .star-preview {
@@ -1719,11 +1719,11 @@ html.i18n-wait body {
   cursor: pointer;
   font-weight: 700;
   font-size: 14px;
-  color: var(--text);
+  color: var(--ink);
 }
 .story p {
   margin: 8px 0 0;
-  color: var(--text);
+  color: var(--ink);
   font-size: 14px;
 }
 .section-label {
@@ -1732,7 +1732,7 @@ html.i18n-wait body {
   margin: 20px 2px 8px;
   font-size: 14px;
   font-weight: 700;
-  color: var(--muted);
+  color: var(--soft);
 }
 .objectives {
   list-style: none;
@@ -1748,14 +1748,14 @@ html.i18n-wait body {
   transition: background-color var(--t);
 }
 .obj.done strong {
-  color: var(--muted);
+  color: var(--soft);
 }
 .obj.flash {
   animation: flash 1.2s linear;
 }
 @keyframes flash {
   from {
-    background-color: color-mix(in srgb, var(--accent) 16%, var(--panel));
+    background-color: color-mix(in srgb, var(--link) 16%, var(--screen));
   }
 }
 .obj-head {
@@ -1769,10 +1769,10 @@ html.i18n-wait body {
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   border-radius: 50%;
   font: 700 12.5px var(--mono);
-  color: var(--muted);
+  color: var(--soft);
 }
 .obj.done .obj-check {
   background: var(--ok);
@@ -1785,7 +1785,7 @@ html.i18n-wait body {
 }
 .obj small {
   display: block;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -1797,10 +1797,10 @@ html.i18n-wait body {
 }
 .hint {
   font-size: 14px;
-  background: var(--bg2);
-  border-left: 2px solid var(--accent);
+  background: var(--alt);
+  border-left: 2px solid var(--link);
   padding: 8px 10px;
-  color: var(--text);
+  color: var(--ink);
 }
 .hint code {
   background: var(--chip);
@@ -1817,7 +1817,7 @@ html.i18n-wait body {
   align-self: flex-start;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link);
   padding: 2px 0;
   font-size: 14px;
   cursor: pointer;
@@ -1833,7 +1833,7 @@ html.i18n-wait body {
   text-decoration-color: currentColor;
 }
 .sandbox-note {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .stage {
@@ -1847,7 +1847,7 @@ html.i18n-wait body {
 .panel {
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--screen);
 }
 .dc-panel {
   position: relative;
@@ -1883,7 +1883,7 @@ html.i18n-wait body {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .legend i {
@@ -1930,7 +1930,7 @@ html.i18n-wait body {
   position: fixed;
   inset: calc(var(--nav) + 8px) 12px 12px;
   z-index: 30;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
 }
 .term-head {
   display: flex;
@@ -1947,7 +1947,7 @@ html.i18n-wait body {
 .term-title {
   font: 700 12.5px var(--mono);
   letter-spacing: 0.04em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .term-actions {
   margin-left: auto;
@@ -1957,15 +1957,15 @@ html.i18n-wait body {
 .term-actions button {
   border: 1px solid rgb(255 255 255 / 0.14);
   background: none;
-  color: var(--muted);
-  border-radius: var(--r-s);
+  color: var(--soft);
+  border-radius: var(--r);
   padding: 2px 8px;
   font-size: 14px;
   cursor: pointer;
 }
 .term-actions button:hover {
-  color: var(--text);
-  border-color: var(--line2);
+  color: var(--ink);
+  border-color: var(--edge);
 }
 .term-out {
   flex: 1;
@@ -2021,7 +2021,7 @@ html.i18n-wait body {
   color: var(--dim);
 }
 .term-out .opts {
-  color: var(--muted);
+  color: var(--soft);
 }
 .term-in {
   display: flex;
@@ -2044,7 +2044,7 @@ html.i18n-wait body {
   background: none;
   color: var(--term-cmd);
   font: 13px var(--mono);
-  caret-color: var(--accent);
+  caret-color: var(--link);
 }
 #termInput::placeholder {
   color: var(--term-ph);
@@ -2072,15 +2072,15 @@ html.i18n-wait body {
   min-width: 44px;
   min-height: 36px;
   padding: 0 10px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
   background: var(--panel2);
-  color: var(--text);
+  color: var(--ink);
   font: 600 13px var(--mono);
   cursor: pointer;
 }
 .term-keys button:active {
-  background: var(--line2);
+  background: var(--edge);
 }
 @media (pointer: coarse) {
   .term-keys {
@@ -2111,7 +2111,7 @@ html.i18n-wait body {
   border: 0;
   background: none;
   padding: 10px;
-  color: var(--muted);
+  color: var(--soft);
   cursor: pointer;
   font-weight: 600;
   font-size: 14px;
@@ -2121,7 +2121,7 @@ html.i18n-wait body {
     border-color var(--t);
 }
 .tabs button[aria-selected="true"] {
-  color: var(--text);
+  color: var(--ink);
   border-bottom-color: var(--ink-rule);
 }
 .tab-body {
@@ -2144,14 +2144,14 @@ html.i18n-wait body {
   gap: 8px;
   padding: 6px 8px;
   border-left: 3px solid var(--info);
-  background: var(--panel);
+  background: var(--screen);
 }
 .events li.WARN {
   border-left-color: var(--warn);
 }
 .events li.GOAL {
   border-left-color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 9%, var(--panel));
+  background: color-mix(in srgb, var(--ok) 9%, var(--screen));
 }
 .events time {
   white-space: nowrap;
@@ -2160,13 +2160,13 @@ html.i18n-wait body {
 }
 .events span {
   word-break: break-word;
-  color: var(--muted);
+  color: var(--soft);
 }
 .cheat h3 {
   margin: 12px 0 6px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .cheat h3:first-child {
   margin-top: 0;
@@ -2182,7 +2182,7 @@ html.i18n-wait body {
   cursor: pointer;
 }
 .cheat dt:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 .cheat dd {
   margin: 0 0 6px;
@@ -2222,7 +2222,7 @@ html.i18n-wait body {
   margin-left: auto;
 }
 .modal .muted {
-  color: var(--muted);
+  color: var(--soft);
   padding: 0 18px;
   font-size: 14px;
 }
@@ -2288,7 +2288,7 @@ html.i18n-wait body {
   border: 0;
   outline: 0;
   background: none;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
 }
 .editor footer {
@@ -2298,7 +2298,7 @@ html.i18n-wait body {
   padding: 10px 14px;
   border-top: 1px solid var(--line);
   font-size: 14px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .spacer {
   flex: 1;
@@ -2324,7 +2324,7 @@ html.i18n-wait body {
   animation: pop 0.6s var(--settle) backwards;
 }
 .big-stars .empty {
-  color: color-mix(in srgb, var(--dim) 80%, var(--panel));
+  color: color-mix(in srgb, var(--dim) 80%, var(--screen));
 }
 @keyframes pop {
   from {
@@ -2354,12 +2354,12 @@ html.i18n-wait body {
 }
 .result-stats dd {
   margin: 0;
-  font: 800 22px/1.3 var(--font);
+  font: 800 22px/1.3 var(--sans);
   font-variant-numeric: tabular-nums;
 }
 .result-extra {
   text-align: center;
-  color: var(--accent);
+  color: var(--link);
   font-weight: 700;
   min-height: 8px;
   padding: 0 20px;
@@ -2370,16 +2370,16 @@ html.i18n-wait body {
   gap: 6px;
   margin: 4px;
   padding: 4px 10px;
-  background: var(--bg2);
+  background: var(--alt);
   border: 1px solid var(--line);
-  color: var(--text);
+  color: var(--ink);
   font-weight: 600;
 }
 .result h3 {
   margin: 18px 22px 6px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .debrief {
   margin: 0 22px;
@@ -2404,7 +2404,7 @@ html.i18n-wait body {
   white-space: nowrap;
 }
 .cmd-table td:last-child {
-  color: var(--muted);
+  color: var(--soft);
 }
 /* Your steps beside the reference solution, folded under the debrief */
 .result .steps {
@@ -2425,7 +2425,7 @@ html.i18n-wait body {
 .steps-cols h4 {
   margin: 4px 0;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .steps-cols ol {
   margin: 0;
@@ -2506,7 +2506,7 @@ html.i18n-wait body {
   display: block;
 }
 .howto-steps span {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .toast {
@@ -2671,10 +2671,10 @@ html.i18n-wait body {
 .note-kind {
   font-size: 14px;
   font-weight: 700;
-  color: var(--muted);
+  color: var(--soft);
 }
 .note-new {
-  color: var(--accent);
+  color: var(--link);
 }
 .note-prs {
   display: flex;
@@ -2684,7 +2684,7 @@ html.i18n-wait body {
   font-variant-numeric: tabular-nums;
 }
 .note-prs a {
-  color: var(--muted);
+  color: var(--soft);
 }
 @media (min-width: 64rem) {
   .note-day {
@@ -2755,7 +2755,7 @@ html.i18n-wait body {
 }
 .learn-card p {
   margin: 0;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .learn-card footer {
@@ -2777,9 +2777,9 @@ html.i18n-wait body {
 .level-dots li {
   flex: 1;
   text-align: center;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   padding: 5px 2px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .level-dots li + li {
   border-left-width: 0;
@@ -2799,8 +2799,8 @@ html.i18n-wait body {
   color: var(--warn);
 }
 .level-dots li.passed {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--ink);
+  border-color: var(--ink);
   color: var(--bg);
 }
 .section-label.big {
@@ -2812,7 +2812,7 @@ html.i18n-wait body {
   margin: 0 0 12px;
 }
 .muted {
-  color: var(--muted);
+  color: var(--soft);
 }
 .units {
   display: grid;
@@ -2837,7 +2837,7 @@ html.i18n-wait body {
   font-size: 15px;
 }
 .unit header small {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .unit-badge {
@@ -2861,7 +2861,7 @@ html.i18n-wait body {
 .points {
   margin: 10px 0;
   padding-left: 20px;
-  color: var(--text);
+  color: var(--ink);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -2880,7 +2880,7 @@ html.i18n-wait body {
   margin: 8px 0;
   padding-left: 20px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .src-list a {
   color: var(--info);
@@ -2906,11 +2906,11 @@ html.i18n-wait body {
 .need-know {
   margin-top: 24px;
   padding: 14px 14px 16px;
-  background: var(--bg2);
+  background: var(--alt);
 }
 .need-know p {
   margin: 0 0 8px;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .need-know .section-label {
@@ -2928,14 +2928,14 @@ html.i18n-wait body {
   align-items: center;
   border: 1px solid var(--line);
   padding: 7px 9px;
-  background: var(--panel);
-  color: var(--text);
+  background: var(--screen);
+  color: var(--ink);
   transition:
     border-color var(--t),
     background var(--t);
 }
 .need-link:hover {
-  border-color: var(--line2);
+  border-color: var(--edge);
   background: var(--mark);
 }
 .need-link strong {
@@ -2943,7 +2943,7 @@ html.i18n-wait body {
   font-size: 14px;
 }
 .need-link small {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .need-link .need-lv {
@@ -2959,7 +2959,7 @@ html.i18n-wait body {
 }
 .need-link.more .need-lv {
   background: var(--panel2);
-  color: var(--muted);
+  color: var(--soft);
 }
 /* certification cards */
 .certs {
@@ -2983,27 +2983,27 @@ html.i18n-wait body {
 }
 .cert-code {
   font: 700 12.5px var(--mono);
-  color: var(--accent);
+  color: var(--link);
 }
 .cert-name {
   font-size: 14px;
 }
 .cert-name small {
   display: block;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .cov {
   position: relative;
   height: 16px;
   background: var(--panel2);
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   overflow: hidden;
 }
 .cov i {
   position: absolute;
   inset: 0 auto 0 0;
-  background: color-mix(in srgb, var(--accent) 30%, var(--panel2));
+  background: color-mix(in srgb, var(--link) 30%, var(--panel2));
 }
 .cov b {
   position: absolute;
@@ -3011,7 +3011,7 @@ html.i18n-wait body {
   display: grid;
   place-items: center;
   font: 700 12.5px var(--mono);
-  color: var(--text);
+  color: var(--ink);
 }
 .cert-body {
   padding: 0 14px 14px;
@@ -3024,7 +3024,7 @@ html.i18n-wait body {
 }
 .dom-table th {
   text-align: left;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
   letter-spacing: 0.08em;
   border-bottom: 1px solid var(--line);
@@ -3063,7 +3063,7 @@ html.i18n-wait body {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--muted);
+  color: var(--soft);
   font: 700 12.5px var(--mono);
 }
 .drill-progress {
@@ -3077,7 +3077,7 @@ html.i18n-wait body {
   display: block;
   height: 100%;
   width: 0;
-  background: var(--accent);
+  background: var(--link);
   transition: width 0.4s var(--settle);
 }
 .drill-layout {
@@ -3096,11 +3096,11 @@ html.i18n-wait body {
   margin: 2px 0 8px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .qcard {
-  border: 1px solid var(--line2);
-  background: var(--panel);
+  border: 1px solid var(--edge);
+  background: var(--screen);
   padding: 18px 20px;
 }
 .qnum {
@@ -3115,8 +3115,8 @@ html.i18n-wait body {
   padding: 2px 8px;
   border-radius: var(--r-pill);
   background: var(--panel2);
-  border: 1px solid var(--line2);
-  color: var(--muted);
+  border: 1px solid var(--edge);
+  color: var(--soft);
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -3149,8 +3149,8 @@ html.i18n-wait body {
   width: 100%;
   text-align: left;
   padding: 11px 12px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
   background: var(--bg);
   cursor: pointer;
   font-size: 14px;
@@ -3160,7 +3160,7 @@ html.i18n-wait body {
     background var(--t);
 }
 .choice:hover:not(:disabled) {
-  border-color: var(--line2);
+  border-color: var(--edge);
   background: var(--mark);
 }
 .choice:disabled {
@@ -3172,9 +3172,9 @@ html.i18n-wait body {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   font: 700 12.5px var(--mono);
-  color: var(--muted);
+  color: var(--soft);
 }
 .choice.right {
   border-color: var(--ok);
@@ -3203,21 +3203,21 @@ html.i18n-wait body {
 }
 .typed label {
   width: 100%;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .typed input {
   flex: 1;
   min-width: 220px;
   padding: 10px 12px;
-  border-radius: var(--r-s);
-  border: 1px solid var(--line2);
-  background: var(--panel);
-  color: var(--text);
+  border-radius: var(--r);
+  border: 1px solid var(--edge);
+  background: var(--screen);
+  color: var(--ink);
   font: 16px var(--mono);
 }
 .typed input:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 .typed input:disabled {
@@ -3244,7 +3244,7 @@ html.i18n-wait body {
 .feedback .src {
   margin: 0 0 12px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .feedback .src a {
   color: var(--info);
@@ -3255,17 +3255,17 @@ html.i18n-wait body {
 }
 .result-card .score {
   font: 700 15px var(--mono);
-  color: var(--accent);
+  color: var(--link);
 }
 .result-card h3 {
   margin: 18px 0 8px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .result-card .levelup {
   margin: 4px 0;
-  color: var(--accent);
+  color: var(--link);
   font-weight: 700;
 }
 .missed {
@@ -3279,7 +3279,7 @@ html.i18n-wait body {
 .missed .ans,
 .missed .why {
   display: block;
-  color: var(--muted);
+  color: var(--soft);
   margin-top: 3px;
   line-height: 1.6;
 }
@@ -3371,10 +3371,10 @@ html.i18n-wait body {
   margin-left: auto;
   min-height: 34px;
   padding: 0 10px 0 12px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
   background: transparent;
-  color: var(--muted);
+  color: var(--soft);
   cursor: pointer;
   font-size: 14px;
   transition:
@@ -3385,7 +3385,7 @@ html.i18n-wait body {
 .search-btn:hover {
   color: var(--on-mark);
   background: var(--mark);
-  border-color: var(--line2);
+  border-color: var(--edge);
 }
 .search-btn > span:first-child {
   font-size: 17px;
@@ -3408,9 +3408,9 @@ html.i18n-wait body {
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   cursor: pointer;
   transition:
     color var(--t),
@@ -3420,7 +3420,7 @@ html.i18n-wait body {
 .theme-btn:hover {
   color: var(--on-mark);
   background: var(--mark);
-  border-color: var(--line2);
+  border-color: var(--edge);
 }
 .theme-btn svg {
   display: none;
@@ -3450,9 +3450,9 @@ html.i18n-wait body {
   min-height: 36px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--r-s);
+  border-radius: var(--r);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   cursor: pointer;
   font-size: 14px;
   list-style: none;
@@ -3469,10 +3469,10 @@ html.i18n-wait body {
 .lang[open] summary {
   color: var(--on-mark);
   background: var(--mark);
-  border-color: var(--line2);
+  border-color: var(--edge);
 }
 .lang summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 .lang svg {
@@ -3491,9 +3491,9 @@ html.i18n-wait body {
   margin: 0;
   padding: 4px 0;
   list-style: none;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
-  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--screen);
 }
 .lang li + li {
   border-top: 1px solid var(--line);
@@ -3503,7 +3503,7 @@ html.i18n-wait body {
   justify-content: space-between;
   gap: 16px;
   padding: 9px 14px;
-  color: var(--text);
+  color: var(--ink);
   font-size: 14px;
 }
 .lang a:focus-visible {
@@ -3514,7 +3514,7 @@ html.i18n-wait body {
   color: var(--on-mark);
 }
 .lang a[aria-current] {
-  color: var(--accent);
+  color: var(--link);
   font-weight: 700;
 }
 .lang a[aria-current]::after {
@@ -3532,18 +3532,18 @@ html.i18n-wait body {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-s);
-  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--screen);
   padding: 0 8px 0 14px;
 }
 .ref-search:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 .ref-glass {
   font-size: 20px;
-  color: var(--muted);
+  color: var(--soft);
 }
 .ref-q {
   flex: 1;
@@ -3552,8 +3552,8 @@ html.i18n-wait body {
   border: 0;
   outline: 0;
   background: none;
-  color: var(--text);
-  font: 16px var(--font);
+  color: var(--ink);
+  font: 16px var(--sans);
 }
 .ref-q::-webkit-search-cancel-button {
   filter: invert(0.6);
@@ -3565,9 +3565,9 @@ html.i18n-wait body {
   margin: 10px 0 12px;
 }
 .ref-topics button {
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   background: none;
-  color: var(--muted);
+  color: var(--soft);
   border-radius: var(--r-pill);
   padding: 3px 12px;
   cursor: pointer;
@@ -3577,7 +3577,7 @@ html.i18n-wait body {
 .ref-topics button:hover {
   color: var(--on-mark);
   background: var(--mark);
-  border-color: var(--line2);
+  border-color: var(--edge);
 }
 .ref-topics button[aria-pressed="true"] {
   color: var(--on-primary);
@@ -3607,7 +3607,7 @@ html.i18n-wait body {
   margin: 4px 2px 8px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .ref-h ~ .ref-h {
   margin-top: 18px;
@@ -3632,7 +3632,7 @@ html.i18n-wait body {
   background: none;
   padding: 8px 8px;
   cursor: pointer;
-  color: var(--text);
+  color: var(--ink);
   transition: background var(--t);
 }
 .ref-item:hover,
@@ -3661,7 +3661,7 @@ html.i18n-wait body {
   font-size: 14px;
 }
 .ref-item small {
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3675,9 +3675,9 @@ html.i18n-wait body {
   display: inline-block;
   justify-self: start;
   padding: 1px 6px;
-  font: 700 12.5px var(--font);
+  font: 700 12.5px var(--sans);
   letter-spacing: 0.04em;
-  color: var(--text);
+  color: var(--ink);
   border: 1px solid transparent;
   background: transparent;
   white-space: nowrap;
@@ -3689,9 +3689,9 @@ html.i18n-wait body {
   display: inline-block;
   margin-left: 8px;
   padding: 0 6px;
-  border: 1px solid var(--line2);
-  color: var(--muted);
-  font: 600 12.5px var(--font);
+  border: 1px solid var(--edge);
+  color: var(--soft);
+  font: 600 12.5px var(--sans);
   font-style: normal;
   vertical-align: 1px;
 }
@@ -3712,21 +3712,21 @@ html.i18n-wait body {
 }
 .ref-cats-name {
   width: 100%;
-  font: 700 12.5px var(--font);
-  color: var(--text);
+  font: 700 12.5px var(--sans);
+  color: var(--ink);
   letter-spacing: 0.06em;
 }
 .ref-cats button {
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   border-radius: var(--r-pill);
   padding: 4px 11px;
   cursor: pointer;
   font-size: 14px;
 }
 .ref-cats button:hover {
-  border-color: var(--line2);
+  border-color: var(--edge);
   background: var(--mark);
   color: var(--on-mark);
 }
@@ -3758,7 +3758,7 @@ html.i18n-wait body {
   font-size: 14px;
 }
 .ref-dh h2 {
-  font-family: var(--font);
+  font-family: var(--sans);
   margin: 0 0 6px;
   font-size: 24px;
   line-height: 1.3;
@@ -3794,7 +3794,7 @@ html.i18n-wait body {
   margin: 0 0 6px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .ref-syn {
   margin: 0;
@@ -3817,7 +3817,7 @@ html.i18n-wait body {
 .ref-ex > li > span {
   display: block;
   margin: 2px 2px 0;
-  color: var(--muted);
+  color: var(--soft);
   font-size: 14px;
 }
 .ref-steps {
@@ -3879,7 +3879,7 @@ html.i18n-wait body {
 }
 .ref-opts dd {
   margin: 0;
-  color: var(--muted);
+  color: var(--soft);
 }
 .ref-chips {
   display: flex;
@@ -3887,9 +3887,9 @@ html.i18n-wait body {
   gap: 6px;
 }
 .ref-chip {
-  border: 1px solid var(--line2);
+  border: 1px solid var(--edge);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   border-radius: var(--r-pill);
   padding: 3px 10px;
   cursor: pointer;
@@ -3899,13 +3899,13 @@ html.i18n-wait body {
   font-size: 14px;
 }
 .ref-chip:hover {
-  border-color: var(--line2);
+  border-color: var(--edge);
   background: var(--mark);
   color: var(--on-mark);
 }
 .ref-chip.nosim {
   border-style: dashed;
-  color: var(--muted);
+  color: var(--soft);
 }
 .ref-links {
   list-style: none;
@@ -3924,7 +3924,7 @@ html.i18n-wait body {
   text-align: left;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link);
   padding: 3px 2px;
   cursor: pointer;
   font-size: 14px;
@@ -3964,7 +3964,7 @@ html.i18n-wait body {
   margin: 16px 0 8px;
   font-size: 14px;
   letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--soft);
 }
 .ref-guide p {
   margin: 0 0 8px;
@@ -4078,7 +4078,7 @@ html.i18n-wait body {
 }
 .unit-cmds code {
   padding: 1px 6px;
-  background: var(--panel);
+  background: var(--screen);
   border: 1px solid var(--line);
   color: var(--code-ink);
 }
@@ -4086,11 +4086,11 @@ html.i18n-wait body {
 code[data-ref-cmd]:hover {
   color: var(--on-mark);
   background: var(--mark);
-  border-color: var(--line2);
+  border-color: var(--edge);
 }
 .cmd-table code[data-ref-cmd] {
   color: var(--code-ink);
-  text-decoration: underline dotted color-mix(in srgb, var(--accent) 60%, transparent);
+  text-decoration: underline dotted color-mix(in srgb, var(--link) 60%, transparent);
   text-underline-offset: 3px;
 }
 @media (max-width: 520px) {
@@ -4202,9 +4202,9 @@ code[data-ref-cmd]:hover {
     height: 36px;
     padding: 0;
     border: 0;
-    border-radius: var(--r-s);
+    border-radius: var(--r);
     background: transparent;
-    color: var(--text);
+    color: var(--ink);
     cursor: pointer;
     transition: background-color var(--t);
   }
@@ -4273,7 +4273,7 @@ code[data-ref-cmd]:hover {
   }
   /* the current tab: link blue (no bar under its name here) */
   .topnav a.active {
-    color: var(--accent);
+    color: var(--link);
   }
   .topnav a.active::after {
     content: none;
