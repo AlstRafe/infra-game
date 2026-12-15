@@ -22,6 +22,17 @@ const all = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)].map((m) => m[1]
 const scripts = all.filter((s) => !s.startsWith("js/ui/"));
 const JP = /[぀-ヿ㐀-鿿！-～]/;
 const KANA = /[ぁ-ゖァ-ヺ]/;
+// Every kanji Big5 (Traditional Chinese) has: a zh-TW text with any other one has Simplified or Japanese forms in it.
+const BIG5 = (() => {
+  const bytes = [];
+  for (let lead = 0x81; lead <= 0xfe; lead++)
+    for (const [from, to] of [
+      [0x40, 0x7e],
+      [0xa1, 0xfe],
+    ])
+      for (let t = from; t <= to; t++) bytes.push(lead, t);
+  return new Set(new TextDecoder("big5").decode(new Uint8Array(bytes)));
+})();
 
 const args = process.argv.slice(2);
 const verbose = args.includes("-v");
@@ -189,6 +200,9 @@ for (const lang of langs) {
       if (holes(ja) !== holes(tr))
         problems.push(`${p}: placeholders ${holes(ja) || "-"} became ${holes(tr) || "-"} in ${short(tr)}`);
       if (KANA.test(tr)) problems.push(`${p}: kana left in ${short(tr)}`);
+      if (tr.includes("・")) problems.push(`${p}: Japanese middle dot ・ in ${short(tr)}`);
+      const notBig5 = lang === "zh-TW" ? [...tr].filter((c) => /[㐀-䶿一-鿿]/.test(c) && !BIG5.has(c)) : [];
+      if (notBig5.length) problems.push(`${p}: not Traditional Chinese (${notBig5.join("")}) in ${short(tr)}`);
       if (lang === "ko" && /[「」]/.test(tr)) problems.push(`${p}: Japanese quotes 「」 in ${short(tr)} (use ' ')`);
       if (!tr.trim()) problems.push(`${p}: empty translation of ${short(ja)}`);
     }
@@ -226,7 +240,7 @@ for (const lang of langs) {
   const shown = new Map();
   const seen = (text, where) => {
     for (const l of String(text || "").split("\n"))
-      if (leftJa.test(l.replace(/日本語|中文(（台灣）)?/g, "")) && !shown.has(l.trim())) shown.set(l.trim(), where);
+      if (leftJa.test(l.replace(/日本語|中文/g, "")) && !shown.has(l.trim())) shown.set(l.trim(), where);
   };
   const lab = IG.missions.find((m) => m.sandbox);
   const lines = [];

@@ -165,10 +165,10 @@
     {
       "day": "2026-10-27",
       "kind": "new",
-      "ja": "韓国語・英語（英国）・中国語（台湾）でも遊べるようにしました。ミッション、ドリル、コマンド辞典も訳しています。",
-      "ko": "한국어·영어(영국)·중국어(대만)로도 즐길 수 있습니다. 미션, 드릴, 명령어 사전도 번역했습니다.",
-      "en-GB": "CoreLab is now in Korean, English (UK) and Chinese (Taiwan), missions, drills and the command reference included.",
-      "zh-TW": "CoreLab 也提供韓文、英文（英國）與中文（台灣），任務、練習題與指令參考也都翻譯了。"
+      "ja": "韓国語・英語・中国語でも遊べるようにしました。ミッション、ドリル、コマンド辞典も訳しています。",
+      "ko": "한국어·영어·중국어로도 즐길 수 있습니다. 미션, 드릴, 명령어 사전도 번역했습니다.",
+      "en-GB": "CoreLab is now in Korean, English and Chinese, missions, drills and the command reference included.",
+      "zh-TW": "CoreLab 也提供韓文、英文與中文，任務、練習題與指令參考也都翻譯了。"
     }
   ]
 }
