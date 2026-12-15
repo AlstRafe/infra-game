@@ -48,7 +48,7 @@ const server = http.createServer((req, res) => {
 // the languages in their own words). Only what is shown: a hidden screen is checked when it is opened.
 function leftJapanese(kanjiToo) {
   const re = kanjiToo ? /[ぁ-ゖァ-ヺ㐀-䶿一-鿿]/ : /[ぁ-ゖァ-ヺ]/;
-  const own = (s) => s.replace(/日本語|中文(（台灣）)?/g, "");
+  const own = (s) => s.replace(/日本語|中文/g, "");
   const out = [];
   const where = (el) => {
     const id = el.closest("[id]");

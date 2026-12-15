@@ -13,7 +13,7 @@
 (function (IG) {
   "use strict";
   const LANGS = ["ja", "ko", "en-GB", "zh-TW"];
-  const NAMES = { "ja": "日本語", "ko": "한국어", "en-GB": "English (UK)", "zh-TW": "中文（台灣）" };
+  const NAMES = { "ja": "日本語", "ko": "한국어", "en-GB": "English", "zh-TW": "中文" };
   const PACKS = ["ui", "sim", "missions", "learn", "ref"];
   const JP = /[぀-ヿ㐀-鿿！-～]/;
   // Data keys that are never shown as prose (ids, commands, answers typed into the terminal)
