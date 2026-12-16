@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "day": "2026-12-17",
+      "kind": "new",
+      "pr": [23],
+      "ja": "ターミナルの jq が本物になりました。Rust で書かれた jq（jaq）を WebAssembly にしてブラウザの中で動かすので、reduce・def・paths・@csv・--arg・-s など、仕事で使う書き方がそのまま通ります。止まらないフィルタは 2 秒で止めます。",
+      "ko": "터미널의 jq가 진짜가 되었습니다. Rust로 작성된 jq(jaq)를 WebAssembly로 만들어 브라우저 안에서 실행하므로 reduce, def, paths, @csv, --arg, -s 등 실무에서 쓰는 방식이 그대로 통합니다. 끝나지 않는 필터는 2초 만에 멈춥니다.",
+      "en-GB": "The terminal's jq is now the real thing: jaq, a jq written in Rust, runs in the browser as WebAssembly, so reduce, def, paths, @csv, --arg, -s and the rest work as they do at work. A filter that never ends is stopped after 2 seconds.",
+      "zh-TW": "終端機的 jq 變成真正的 jq 了。以 Rust 寫成的 jq（jaq）編譯成 WebAssembly 在瀏覽器中執行，reduce、def、paths、@csv、--arg、-s 等工作上的寫法都能直接使用。不會結束的篩選器會在 2 秒後停止。"
+    },
+    {
       "day": "2026-12-16",
       "kind": "better",
       "pr": [22],

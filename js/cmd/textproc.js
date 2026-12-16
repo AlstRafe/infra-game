@@ -3470,9 +3470,78 @@
     }
     return compact ? JSON.stringify(v) : JSON.stringify(v, null, indent);
   }
+  // jq's own options: --arg / --argjson take two values, short flags combine (-rc).
+  function jqOpts(argv) {
+    const f = {},
+      pos = [],
+      args = {};
+    const LONG = {
+      "raw-output": "r",
+      "compact-output": "c",
+      "sort-keys": "S",
+      "join-output": "j",
+      "null-input": "n",
+      "exit-status": "e",
+      "slurp": "s",
+      "ascii-output": "a",
+      "color-output": "C",
+      "monochrome-output": "M",
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "--") {
+        pos.push(...argv.slice(i + 1));
+        break;
+      }
+      if (a === "--arg" || a === "--argjson") {
+        const name = argv[++i],
+          v = argv[++i];
+        if (v === undefined) return { bad: `jq: error: ${a} takes two parameters (e.g. ${a} varname value)` };
+        if (a === "--arg") args[name] = v;
+        else
+          try {
+            args[name] = JSON.parse(v);
+          } catch (e) {
+            return { bad: `jq: Invalid JSON text passed to --argjson` };
+          }
+      } else if (a === "--indent") f.indent = Number(argv[++i]);
+      else if (a === "--tab") f.tab = true;
+      else if (LONG[a.slice(2)] && a.startsWith("--")) f[LONG[a.slice(2)]] = true;
+      else if (/^-[a-zA-Z]+$/.test(a)) for (const ch of a.slice(1)) f[ch] = true;
+      else pos.push(a);
+    }
+    return { f, pos, args };
+  }
+  // The real jq (jaq in WebAssembly, js/cmd/jqwasm.js) once it is loaded.
+  function jqReal(o, f, filter, texts, args) {
+    const W = IG.jqWasm;
+    let flags = 0;
+    for (const k of ["r", "c", "S", "j", "n", "e", "tab", "s"]) if (f[k]) flags |= W.FLAG[k];
+    const indent = Number.isInteger(f.indent) && f.indent >= 0 ? f.indent : 2;
+    if (indent === 0) flags |= W.FLAG.c;
+    const res = W.run(filter, texts.join("\n"), Object.keys(args).length ? args : null, flags, indent);
+    if (res.stopped) {
+      o.e(IG.t("ℹ 実行ステップ数か出力量の上限に達したため中断しました（無限ループの可能性）。\n"), 5);
+      return o.r();
+    }
+    let text = res.out;
+    // -a: everything outside ASCII as \uXXXX (jaq has no such option)
+    if (f.a) text = text.replace(/[^\x00-\x7f]/g, (ch) => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+    if (text) o.o(text);
+    if (res.err) o.e(res.err.replace(/\n$/, ""), res.code);
+    o.code = res.code;
+    return o.r();
+  }
   C.jq = (argv, ctx) => {
-    const { f, pos } = opts(argv, "", ["arg", "argjson", "indent"]);
+    const W = IG.jqWasm;
+    if (W) W.start();
+    const parsed = jqOpts(argv);
     const o = out();
+    if (parsed.bad) {
+      o.e(parsed.bad, 2);
+      return o.r();
+    }
+    const { f, pos, args } = parsed;
     const filter = pos.shift() ?? ".";
     const r = inputs(ctx, pos, "jq");
     if (r.errs.length) {
@@ -3484,6 +3553,14 @@
       );
       return o.r();
     }
+    if (W && W.ready)
+      return jqReal(
+        o,
+        f,
+        filter,
+        r.texts.map((t) => t.text),
+        args,
+      );
     const docs = [];
     for (const t of r.texts) {
       const text = t.text.trim();

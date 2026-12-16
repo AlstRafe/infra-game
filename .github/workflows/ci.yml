@@ -29,6 +29,25 @@ jobs:
       - run: npm test
       - run: npm run lint
 
+  wasm:
+    # wasm/corelab-jq.wasm (the terminal's jq, Rust) is committed so the VM never builds it: it must be what the
+    # source in wasm/jq/ makes, byte for byte, with the Rust version pinned in wasm/jq/rust-toolchain.toml.
+    name: jq WebAssembly (Rust)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: wasm/jq
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --release --target wasm32-unknown-unknown -- -D warnings
+      - run: sh build.sh
+      - name: The committed .wasm is the one this source makes
+        run: git diff --exit-code --stat -- ../corelab-jq.wasm
+
   ui:
     # The game in Chromium, one language per job: script errors on any screen, and Japanese left on the screen in ko / en-GB / zh-TW.
     name: Browser (${{ matrix.lang }})
