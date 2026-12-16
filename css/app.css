@@ -4622,3 +4622,8 @@ code[data-ref-cmd]:hover {
     transition: none !important;
   }
 }
+
+/* the terminal's scripts are still loading (app.js withTerminal) */
+body.loading {
+  cursor: progress;
+}

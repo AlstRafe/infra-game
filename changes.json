@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "day": "2026-12-16",
+      "kind": "better",
+      "pr": [22],
+      "ja": "最初の画面が速く出るようにしました。ターミナルの部分（スクリプトの 6 割）は画面が出てから読み込みます。",
+      "ko": "첫 화면이 빨리 뜨도록 했습니다. 터미널 부분(스크립트의 60%)은 화면이 뜬 뒤에 불러옵니다.",
+      "en-GB": "The first screen now appears sooner: the terminal (three fifths of the scripts) loads after it.",
+      "zh-TW": "第一個畫面現在更快出現：終端機的部分（指令碼的六成）會在畫面出現後才載入。"
+    },
+    {
       "day": "2026-12-15",
       "kind": "better",
       "pr": [21],

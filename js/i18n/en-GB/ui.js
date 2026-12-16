@@ -373,6 +373,7 @@ IG.i18n.add({
   "CoreLab で変わったことを、新しい順に載せています。番号は GitHub の変更（プルリクエスト）です。": "What changed in CoreLab, newest first. The numbers are the changes (pull requests) on GitHub.",
   "ほかのサイトのリリースノート": "Release notes of the other sites",
   "リリースノートを読み込めませんでした。": "The release notes could not be loaded.",
+  "読み込めませんでした。ページを再読み込みしてください。": "Could not load the page. Please reload it.",
   "まだ何も載っていません。": "Nothing here yet.",
   "ターミナルへ ↓": "To the terminal ↓",
   "消去": "Clear",
