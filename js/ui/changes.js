@@ -88,4 +88,4 @@
   }
 
   IG.changes = { LANGS, KINDS, KIND_NAMES, TITLE, problems, lines, byDay, fullDay };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

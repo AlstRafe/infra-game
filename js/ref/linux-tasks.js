@@ -147,4 +147,4 @@
       { q: 'その場で簡単な Web サーバーを立てる', k: 'テスト 動作確認 ファイル配布', do: [['python3 -m http.server 8000', 'カレントディレクトリを 8000 番で公開'], ['nc -l 9000', '9000 番で待ち受けるだけ（疎通確認用）', 1]] },
     ],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

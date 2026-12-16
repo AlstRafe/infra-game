@@ -23,7 +23,7 @@
     const root = doc.documentElement;
     if (theme === "light" || theme === "dark") root.dataset.theme = theme;
     else delete root.dataset.theme;
-    doc.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    doc.querySelectorAll('meta[name="theme-color"]').forEach((/** @type {HTMLMetaElement} */ m) => {
       m.content = PAINT[theme === "auto" ? (m.media.includes("dark") ? "dark" : "light") : theme];
     });
   }
@@ -61,4 +61,4 @@
 
   IG.theme = { get, apply, button };
   apply(get());
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -18,6 +18,7 @@
  * `same` points an alias (egrep, k …) at the entry that documents it. */
 (function (IG) {
   'use strict';
+  /** @type {Record<string, any>} */
   const R = IG.cmdref = { entries: [], byName: Object.create(null), tasks: [], byTask: Object.create(null), cats: {}, cheats: {}, topics: [] };
   let index = null, links = null;
   const list = s => (Array.isArray(s) ? s : String(s || '').split(',')).map(x => x.trim()).filter(Boolean);
@@ -390,4 +391,4 @@
     const tasks = plain ? R.search(q, { kind: 'task', limit: 3 }).map(h => h.item) : [];
     return { cmds, tasks, plain };
   };
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

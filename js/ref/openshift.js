@@ -36,4 +36,4 @@
     ],
     cheat: [['oc login <api> -u <user> -p <pw>', 'ログイン'], ['oc new-project <name>', 'プロジェクト作成'], ['oc new-app <image> --name=<n>', 'アプリ作成'], ['oc expose service/<n>', 'Route 作成'], ['oc get route', '公開 URL']],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

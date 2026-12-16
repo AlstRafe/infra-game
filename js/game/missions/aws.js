@@ -369,4 +369,4 @@
     solution: [],
     debrief: { points: [], commands: [] },
   });
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -189,12 +189,12 @@
     return (Number(s) > v + 1e-9 ? "<" : "") + s + (long ? " " + u.toUpperCase() + "iB" : u);
   };
   const compact = (b) => {
-    for (const [u, f] of [
+    for (const [u, f] of /** @type {[string, number][]} */ ([
       ["TB", 1e12],
       ["GB", 1e9],
       ["MB", 1e6],
       ["kB", 1e3],
-    ])
+    ]))
       if (b >= 10 * f) {
         const v = b / f;
         return v.toFixed(Math.max(0, 2 - Math.floor(Math.log10(v)))) + u;
@@ -602,7 +602,7 @@
         rows.push(
           Object.assign({}, n, {
             pre: f.l || f.list ? "" : pre === null ? "" : pre + (last ? "└─" : "├─"),
-            name: f.p || f.paths ? n.path || "/dev/" + n.name : n.name,
+            name: f.p || f.paths ? /** @type {any} */ (n).path || "/dev/" + n.name : n.name,
             bytesMode: f.b || f.bytes,
           }),
         );
@@ -612,7 +612,7 @@
       rows.push(
         Object.assign({}, n, {
           pre: "",
-          name: f.p || f.paths ? n.path || "/dev/" + n.name : n.name,
+          name: f.p || f.paths ? /** @type {any} */ (n).path || "/dev/" + n.name : n.name,
           bytesMode: f.b || f.bytes,
         }),
       );
@@ -2904,4 +2904,4 @@
   };
   const VFSbase = (p) => String(p).replace(/^\//, "").replace(/\//g, "-");
   const unitName = (t) => (t === "/" ? "-" : t.replace(/^\//, "").replace(/\//g, "-")) + ".mount";
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

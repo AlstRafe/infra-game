@@ -79,4 +79,4 @@
     ],
     cheat: [['docker ps -a', '全コンテナ'], ['docker logs <name>', 'ログ'], ['docker run -d --name n -p 8080:80 <img>', '起動'], ['docker build -t name:tag .', 'ビルド'], ['docker compose ps -a', 'Compose の状態'], ['docker compose up -d', 'Compose 起動・更新']],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

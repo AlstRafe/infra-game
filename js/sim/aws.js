@@ -959,4 +959,4 @@
   IG.AWS = AWS;
   IG.awsJmes = jmes;
   IG.commands.aws = aws;
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

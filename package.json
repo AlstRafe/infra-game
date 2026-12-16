@@ -1,18 +1,20 @@
 {
   "name": "infra-game",
   "private": true,
-  "description": "Tools for working on CoreLab (Prettier, ESLint, the tests). The game itself needs no build and no packages.",
+  "description": "Tools for working on CoreLab (Prettier, ESLint, TypeScript's type check, the tests). The game itself needs no build and no packages.",
   "scripts": {
     "format": "prettier --write .",
-    "lint": "prettier --check . && eslint --max-warnings 0 .",
+    "lint": "prettier --check . && eslint --max-warnings 0 . && tsc -p .",
     "test": "node tests/run-changes.js && node tests/run-jq.js && node tests/run-solutions.js && node tests/run-linux.js && node tests/run-i18n.js && node tests/run-learn.js && node tests/run-ref.js",
-    "test:ui": "node tests/run-ui.js"
+    "test:ui": "node tests/run-ui.js",
+    "typecheck": "tsc -p ."
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.17.0",
     "globals": "17.15.0",
     "playwright": "1.66.0",
-    "prettier": "3.10.3"
+    "prettier": "3.10.3",
+    "typescript": "7.0.2"
   }
 }

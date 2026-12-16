@@ -375,4 +375,4 @@
   }
 
   IG.World = World;
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

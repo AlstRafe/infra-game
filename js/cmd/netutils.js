@@ -1546,7 +1546,7 @@
         code: 0,
       };
     const ports = [22, 80, 443, 3306, 5432, 6379, 8080, 9090, 10250];
-    const open = ports.map((p) => [p, tcpConnect(ctx, host, p)]).filter(([, r]) => r.ok);
+    const open = ports.map((p) => [p, tcpConnect(ctx, host, p)]).filter(([, r]) => typeof r === "object" && r.ok);
     return `Starting Nmap 7.94 ( https://nmap.org ) at ${IG.strftime("%F %R UTC", ctx.world.now())}\nNmap scan report for ${host} (${ip})\nHost is up (0.00041s latency).\nNot shown: ${1000 - open.length} closed tcp ports (conn-refused)\nPORT     STATE SERVICE\n${open.map(([p]) => `${(p + "/tcp").padEnd(8)} open  ${SVC_NAME[p] && SVC_NAME[p] !== "*" ? SVC_NAME[p] : "unknown"}`).join("\n")}\n\nNmap done: 1 IP address (1 host up) scanned in 0.11 seconds`;
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

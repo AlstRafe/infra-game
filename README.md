@@ -140,11 +140,13 @@ Home Page・News Site と共通のルールです（1 行 120 字・ダブルク
 ```bash
 npm install       # 初回だけ（Prettier と ESLint。ゲーム自体はパッケージ不要）
 npm run format    # Prettier で整形
-npm run lint      # 整形済みかの確認と ESLint（警告 0 件まで）
+npm run lint      # 整形済みかの確認と ESLint（警告 0 件まで）と TypeScript の型チェック（tsc -p .）
 npm test          # 上のテストをすべて
 ```
 
 GitHub に push すると Actions（`.github/workflows/ci.yml`）が `npm test` と `npm run lint`（警告 0 件まで）を通します。VM は master を 1 分以内に配信するので、赤くなったらすぐ直してください。
+
+型は JSDoc（`/** @type {HTMLElement} */` など）と `types/globals.d.ts` に書きます。JS はビルドせずそのまま配信し、TypeScript（tsconfig.json の `checkJs`）は確かめるだけです。
 
 jq の Rust を変えたら `sh wasm/jq/build.sh`（rustup があれば版とターゲットは `wasm/jq/rust-toolchain.toml` が入れる）で `wasm/corelab-jq.wasm` を作り直してコミットします。CI は同じ手順で作って 1 バイトも違わないことを確かめます（`cargo fmt --check`・`clippy -D warnings` も）。Rust の版を上げるときは rust-toolchain.toml と Cargo.toml の rust-version を一緒に。
 

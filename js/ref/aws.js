@@ -51,4 +51,4 @@
     ],
     cheat: [['aws sts get-caller-identity', '自分は誰？'], ['aws ec2 describe-instances', 'EC2 一覧'], ['aws ec2 describe-security-groups', 'SG ルール'], ['aws s3 ls', 'バケット一覧'], ['aws eks update-kubeconfig --name <n>', 'EKS 接続']],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

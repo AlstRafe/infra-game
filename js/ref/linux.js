@@ -538,4 +538,4 @@
       c('redis-cli', 'dev', 1, 'Redis command line interface', 'Redis に接続してコマンドを実行する。', 'redis-cli [options] [cmd [arg...]]', [['redis-cli -h cache01 ping', '疎通（PONG が返る）'], ['redis-cli info memory', 'メモリ使用量']], 'nc', 'redis キャッシュ 接続', { doc: 'https://redis.io/docs/latest/develop/tools/cli/' }),
     ],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

@@ -1630,7 +1630,7 @@
           const day = dt.getUTCDay() || 7;
           dt.setUTCDate(dt.getUTCDate() + 4 - day);
           const y1 = Date.UTC(dt.getUTCFullYear(), 0, 1);
-          return p(Math.ceil(((dt - y1) / 86400e3 + 1) / 7));
+          return p(Math.ceil(((dt.getTime() - y1) / 86400e3 + 1) / 7));
         }
       }
       return m;
@@ -2093,4 +2093,4 @@
     }
     return o.r();
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));
