@@ -201,7 +201,7 @@
         case "#":
           return String(this.positional().length);
         case "0":
-          return this.scriptName || "bash";
+          return /** @type {any} */ (this).scriptName || "bash";
         case "-":
           return "himBHs";
         case "RANDOM":
@@ -1981,4 +1981,4 @@
     }
     return line.split(/\s+/).filter(Boolean);
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

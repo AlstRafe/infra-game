@@ -200,4 +200,4 @@
     observer.observe(document.body, { childList: true, characterData: true, subtree: true });
   }
   IG.wrap = { fix, start, phrases };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

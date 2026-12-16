@@ -217,4 +217,4 @@
       return [`INFO  starting ${meta.app || "app"} ${meta.version || ""}`.trim(), `INFO  listening on 0.0.0.0:${port}`];
     return [];
   }
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -88,4 +88,4 @@
     ],
     cheat: [['kubectl get pods -o wide', 'Pod とノード'], ['kubectl describe pod <pod>', '詳細と Events'], ['kubectl logs <pod>', 'ログ'], ['kubectl get events', '最近の出来事'], ['kubectl apply -f <file>', 'マニフェスト反映'], ['kubectl rollout status deploy/<n>', 'ロールアウト確認'], ['kubectl exec deploy/<n> -- curl -s <url>', 'Pod 内から通信確認']],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

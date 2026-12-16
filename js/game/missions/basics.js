@@ -238,4 +238,4 @@
       ],
     },
   });
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

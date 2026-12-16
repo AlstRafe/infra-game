@@ -83,6 +83,7 @@
     return out;
   }
   IG.posixRe = posix;
+  /** @param {string} src @param {{ere?: boolean, fixed?: boolean, icase?: boolean, word?: boolean, line?: boolean, g?: boolean, perl?: boolean}} [o] */
   function mkRe(src, { ere, fixed, icase, word, line, g, perl } = {}) {
     let s = fixed ? src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : perl ? src : posix(src, ere);
     if (word) s = `(?<![A-Za-z0-9_])(?:${s})(?![A-Za-z0-9_])`;
@@ -1547,6 +1548,8 @@
   class AwkExit {
     constructor(code) {
       this.code = code;
+      /** set when exit ran inside an END block */
+      this.inEnd = false;
     }
   }
   class AwkNext {}
@@ -2594,7 +2597,7 @@
       const m = spec.match(/^(\d+)-(\d+)$/);
       if (!m || Number(m[1]) > Number(m[2]))
         return { stdout: "", stderr: `shuf: invalid input range: ‘${spec}’\n`, code: 1 };
-      const [a, size] = [Number(m[1]), m[2] - m[1] + 1];
+      const [a, size] = [Number(m[1]), Number(m[2]) - Number(m[1]) + 1];
       if (size > 1e6) {
         // a few numbers out of a huge range: drawn one by one, never listing the range
         if (!n || n > 1e6) throw new IG.bash.Flow("abort", 0, 130);
@@ -3170,6 +3173,7 @@
         }
         if (s[i] === '"') {
           const k = strLit();
+          if (typeof k !== "string") throw new Error("string interpolation in a key is not supported");
           return (v) => [v == null ? null : (v[k] ?? null)];
         }
         return (v) => [v];
@@ -3520,7 +3524,7 @@
     const indent = Number.isInteger(f.indent) && f.indent >= 0 ? f.indent : 2;
     if (indent === 0) flags |= W.FLAG.c;
     const res = W.run(filter, texts.join("\n"), Object.keys(args).length ? args : null, flags, indent);
-    if (res.stopped) {
+    if (!("out" in res)) {
       o.e(IG.t("ℹ 実行ステップ数か出力量の上限に達したため中断しました（無限ループの可能性）。\n"), 5);
       return o.r();
     }
@@ -3990,4 +3994,4 @@
     ctx.world.reconcile();
     return o.r();
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -1773,4 +1773,4 @@
   const BIN = ["=", "==", "!=", "=~", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef"];
 
   IG.bash = { lex, parse, Interp, Flow, Incomplete, BashSyntax, globRe, arith, mkIn, readAll };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

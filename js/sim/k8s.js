@@ -987,4 +987,4 @@
   }
 
   IG.k8s = { Cluster, ApiError, KINDS, matches, stable };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

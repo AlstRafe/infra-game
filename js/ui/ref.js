@@ -358,21 +358,23 @@
   }
   function copy(text) {
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-    return new Promise((ok, ng) => {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.append(ta);
-      ta.select();
-      try {
-        document.execCommand("copy") ? ok() : ng();
-      } catch (err) {
-        ng(err);
-      } finally {
-        ta.remove();
-      }
-    });
+    return new Promise(
+      /** @param {(v?: unknown) => void} ok */ (ok, ng) => {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.append(ta);
+        ta.select();
+        try {
+          document.execCommand("copy") ? ok() : ng();
+        } catch (err) {
+          ng(err);
+        } finally {
+          ta.remove();
+        }
+      },
+    );
   }
   IG.RefView = RefView;
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

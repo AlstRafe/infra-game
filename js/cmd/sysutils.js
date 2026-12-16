@@ -1304,6 +1304,7 @@
     const h = ctx.host;
     if (!root(ctx) && h.os === "ubuntu")
       return { stdout: "", stderr: "dmesg: read kernel buffer failed: Operation not permitted\n", code: 1 };
+    /** @type {any[]} */
     const base = [
       [
         0.0,
@@ -2683,6 +2684,7 @@
     if (a[0] && !a[0].startsWith("-") && /^[cxtrufzjJvpCO]+$/.test(a[0])) a[0] = "-" + a[0];
     let mode = null,
       file = null,
+      /** @type {boolean | string} */
       gz = false,
       verbose = false,
       dir = null;
@@ -3355,4 +3357,4 @@
     };
   };
   C.sh = C.bash;
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

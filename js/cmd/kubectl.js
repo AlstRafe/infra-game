@@ -2634,4 +2634,4 @@ Global flags: -n NAMESPACE, -A, -o wide|yaml|json|name|jsonpath=..., -l key=valu
     "status",
     "adm",
   ]);
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

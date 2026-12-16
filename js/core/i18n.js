@@ -166,10 +166,12 @@
       });
       // the head's description and link-preview texts (a shared link or a bookmark shows them)
       if (root === doc.body) {
-        doc.head.querySelectorAll("meta[name=description],meta[property^='og:']").forEach((el) => {
-          if (JP.test(el.content)) el.content = I.t(el.content);
-        });
-        const locale = doc.head.querySelector("meta[property='og:locale']");
+        doc.head
+          .querySelectorAll("meta[name=description],meta[property^='og:']")
+          .forEach((/** @type {HTMLMetaElement} */ el) => {
+            if (JP.test(el.content)) el.content = I.t(el.content);
+          });
+        const locale = /** @type {HTMLMetaElement | null} */ (doc.head.querySelector("meta[property='og:locale']"));
         if (locale) locale.content = { "ko": "ko_KR", "en-GB": "en_GB", "zh-TW": "zh_TW" }[I.lang];
       }
     },
@@ -192,7 +194,7 @@
   // visitor in another language does not see it in Japanese first.
   // Japanese and Chinese also get the model of where their lines may break between phrases (js/ui/wrap.js).
   if (doc && doc.readyState === "loading" && doc.currentScript) {
-    const base = doc.currentScript.src.replace(/js\/core\/i18n\.js(\?.*)?$/, "");
+    const base = /** @type {HTMLScriptElement} */ (doc.currentScript).src.replace(/js\/core\/i18n\.js(\?.*)?$/, "");
     if (I.lang !== "ja") {
       doc.documentElement.classList.add("i18n-wait");
       for (const p of PACKS)
@@ -201,4 +203,4 @@
     if (I.lang === "ja" || I.lang === "zh-TW")
       doc.write(`<script src="${base}js/phrases/${I.lang}.js" defer></script>`);
   }
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

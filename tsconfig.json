@@ -1,0 +1,17 @@
+{
+  // TypeScript checks CoreLab's JavaScript as it is (npm run typecheck): no build, the browser still gets these files.
+  // Types come from JSDoc comments and types/*.d.ts.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": [],
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": false,
+    "strict": false
+  },
+  "include": ["js/**/*.js", "types/*.d.ts"]
+}

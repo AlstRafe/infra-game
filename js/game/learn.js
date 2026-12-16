@@ -356,4 +356,4 @@
   P.recordDrill = function (topic, n, result) {
     return this.recordRun({ meta: { kind: "drill", key: `${topic}:${n}`, unit: { n } } }, result);
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

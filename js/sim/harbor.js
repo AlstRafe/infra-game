@@ -462,10 +462,10 @@
         return fail(`Error: unknown command "${group}" for "harbor"\nRun 'harbor help' for usage.`);
     }
   }
-  Harbor.prototype.robotSecret = function (project, name) {
+  /** @type {any} */ (Harbor.prototype).robotSecret = function (project, name) {
     return "h" + U.hex("robot-secret:" + project + ":" + name, 31);
   };
 
   IG.Harbor = Harbor;
   IG.commands.harbor = harbor;
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

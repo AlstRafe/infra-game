@@ -824,4 +824,4 @@
   }
 
   IG.DC = { View, sceneFromWorld, sceneFromProgress, STATE };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

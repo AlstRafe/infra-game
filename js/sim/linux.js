@@ -1378,4 +1378,4 @@ alias k='kubectl'
 
   IG.linux = { Host, SVC, PKG, CMD_PKG, PKG_VER, SERVICE_OF_PKG, cidrHas, BASHRC };
   IG.Host = Host;
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

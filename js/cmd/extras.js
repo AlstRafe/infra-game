@@ -265,6 +265,7 @@
     for (let n = 2; primes.length < 80; n++) if (primes.every((p) => n % p)) primes.push(n);
     const K = primes.map((p) => iroot(BigInt(p) << 192n, 3) & M);
     const IV = (ps) => ps.map((p) => iroot(BigInt(p) << 128n, 2) & M);
+    /** @type {(x: bigint, n: number) => bigint} */
     const rotr = (x, n) => ((x >> BigInt(n)) | (x << BigInt(64 - n))) & M;
     function run(str, H0, words) {
       const b = bytesOf(str);
@@ -278,7 +279,9 @@
         m[i] = Number(bits & 255n);
         bits >>= 8n;
       }
+      /** @type {bigint[]} */
       const H = H0.slice();
+      /** @type {bigint[]} */
       const W = new Array(80);
       for (let o = 0; o < total; o += 128) {
         for (let i = 0; i < 16; i++) {
@@ -1351,6 +1354,7 @@
     if (!root(ctx) && p.user !== ctx.user) return `${pid}:   ${p.cmd}\n total             0K\n`;
     const bin = String(p.cmd).split(/\s/)[0].split("/").pop();
     const base = 0x55d1c0a00000 + (U.hash(pid) % 4096) * 4096;
+    /** @type {[number, number, string, string][]} */
     const r = [
       [base, 152, "r----", bin],
       [base + 0x26000, 1024, "r-x--", bin],
@@ -2391,4 +2395,4 @@
   C.iperf3 = () => hint(IG.t("iperf3 による帯域測定は、訓練環境に測定相手のサーバーがないため再現していません。"));
   C.socat = () =>
     hint(IG.t("socat はこのシミュレータでは未対応です。接続確認は nc -zv <ホスト> <ポート> を使ってください。"));
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -31,4 +31,4 @@
     ],
     cheat: [['docker login harbor.lab.local -u <user> -p <pw>', 'レジストリ認証'], ['harbor project list', 'プロジェクト一覧'], ['harbor artifact list <p>/<r>', 'タグとスキャン結果'], ['harbor artifact vulnerabilities <p>/<r>:<t>', '脆弱性一覧'], ['harbor robot create <n> --project <p>', 'robot 作成']],
   });
-})(globalThis.IG = globalThis.IG || {});
+})(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

@@ -1041,4 +1041,4 @@
       return sec.join("\n") + "\n";
     },
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

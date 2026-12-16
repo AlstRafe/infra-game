@@ -3,6 +3,7 @@
 (function (IG) {
   "use strict";
   const U = IG.util;
+  /** @type {(id: string) => any} element by id (what the screen needs of it is not typed yet) */
   const $ = (id) => document.getElementById(id);
   const esc = U.escapeHtml;
   const T = IG.t;
@@ -56,7 +57,7 @@
     return null;
   }
   function setNav(which) {
-    document.querySelectorAll("[data-nav]").forEach((a) => {
+    document.querySelectorAll("[data-nav]").forEach((/** @type {HTMLElement} */ a) => {
       a.classList.toggle("active", a.dataset.nav === which);
       if (a.dataset.nav === which) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -359,8 +360,8 @@
           : ""
       }`;
     if (location.hash.includes("#cert-")) {
-      const el = document.getElementById(
-        location.hash.split("#cert-")[1] ? "cert-" + location.hash.split("#cert-")[1] : "",
+      const el = /** @type {HTMLDetailsElement | null} */ (
+        document.getElementById(location.hash.split("#cert-")[1] ? "cert-" + location.hash.split("#cert-")[1] : "")
       );
       if (el) {
         el.open = true;
@@ -661,7 +662,7 @@
     tick = setInterval(onTick, 500);
     onTick();
     $("termInput").value = "";
-    if (document.activeElement && window.innerWidth <= 820) document.activeElement.blur();
+    if (document.activeElement && window.innerWidth <= 820) /** @type {HTMLElement} */ (document.activeElement).blur();
     window.scrollTo(0, 0);
     requestAnimationFrame(() => window.scrollTo(0, 0));
     if (window.innerWidth > 820) setTimeout(() => $("termInput").focus({ preventScroll: true }), 50);
@@ -1219,7 +1220,7 @@
     $("solutionModal").hidden = false;
   }
   function closeAllModals() {
-    document.querySelectorAll(".modal-backdrop").forEach((m) => {
+    document.querySelectorAll(".modal-backdrop").forEach((/** @type {HTMLElement} */ m) => {
       if (m.id !== "editorModal") m.hidden = true;
     });
   }
@@ -1356,15 +1357,17 @@
   }
   window.addEventListener("hashchange", route);
 
-  document.addEventListener("click", (e) => {
-    const play = e.target.closest("[data-play]");
+  document.addEventListener("click", (/** @type {MouseEvent & {target: HTMLElement}} */ e) => {
+    /** @type {(sel: string) => HTMLButtonElement | null} the nearest element (a button, a link...) clicked inside */
+    const up = (sel) => e.target.closest(sel);
+    const play = up("[data-play]");
     if (play && !play.disabled) {
       const id = play.dataset.play;
       if (location.hash === `#/play/${id}`) openMission(id, true);
       else location.hash = `#/play/${id}`;
       return;
     }
-    const hint = e.target.closest("[data-hint]");
+    const hint = up("[data-hint]");
     if (hint && session) {
       const i = Number(hint.dataset.hint);
       const h = session.hint(i);
@@ -1375,29 +1378,29 @@
       }
       return;
     }
-    const cmd = e.target.closest("[data-cmd]");
+    const cmd = up("[data-cmd]");
     if (cmd) {
       insertCommand(cmd.dataset.cmd);
       return;
     }
-    const rc = e.target.closest("[data-ref-cmd]");
+    const rc = up("[data-ref-cmd]");
     if (rc) {
       openRefFor(rc.dataset.refCmd);
       return;
     }
-    if (e.target.closest("[data-open-ref]")) {
+    if (up("[data-open-ref]")) {
       openRefQuick();
       return;
     }
-    const ins = e.target.closest("[data-insert]");
+    const ins = up("[data-insert]");
     if (ins) {
       $("solutionModal").hidden = true;
       insertCommand(ins.dataset.insert);
       return;
     }
-    const close = e.target.closest("[data-close]");
+    const close = up("[data-close]");
     if (close) {
-      close.closest(".modal-backdrop").hidden = true;
+      /** @type {HTMLElement} */ (close.closest(".modal-backdrop")).hidden = true;
       return;
     }
     if (e.target.classList.contains("modal-backdrop") && e.target.id !== "editorModal" && e.target.id !== "resultModal")
@@ -1424,7 +1427,7 @@
     }
     answerCurrent(input.value);
   });
-  document.addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", (/** @type {KeyboardEvent & {target: HTMLElement}} */ e) => {
     if ($("viewDrill").hidden || !run) return;
     if (e.target.id === "typedInput") return;
     const it = run.current;
@@ -1455,7 +1458,7 @@
     });
     $("termInput").focus({ preventScroll: true });
   };
-  document.addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", (/** @type {KeyboardEvent & {target: HTMLElement}} */ e) => {
     if (!$("editorModal").hidden) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
@@ -1469,7 +1472,7 @@
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey &&
-      ![...document.querySelectorAll(".modal-backdrop")].some((x) => !x.hidden)
+      ![.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".modal-backdrop"))].some((x) => !x.hidden)
     ) {
       e.preventDefault();
       openSearch();
@@ -1484,7 +1487,7 @@
     if (a) a.href = `?lang=${a.hreflang}${location.hash}`;
   });
   // Closed by a click elsewhere or Escape (back on its button), as on every site of the list
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", (/** @type {MouseEvent & {target: HTMLElement}} */ e) => {
     if (!e.target.closest("#langMenu")) $("langMenu").open = false;
   });
   $("langMenu").addEventListener("keydown", (e) => {
@@ -1580,7 +1583,7 @@
   // a tab opens them, the open tab folds them again
   const side = document.querySelector(".side");
   side.classList.add("folded");
-  document.querySelectorAll(".tabs button").forEach((b) =>
+  document.querySelectorAll(".tabs button").forEach((/** @type {HTMLElement} */ b) =>
     b.addEventListener("click", () => {
       const again = b.getAttribute("aria-selected") === "true";
       side.classList.toggle("folded", again && !side.classList.contains("folded"));
@@ -1753,7 +1756,7 @@
   $("editorClose").onclick = () => closeEditor(false);
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    const open = [...document.querySelectorAll(".modal-backdrop")]
+    const open = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".modal-backdrop"))]
       .reverse()
       .find((m) => !m.hidden && m.id !== "editorModal");
     if (open) {
@@ -1773,4 +1776,4 @@
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
   if (document.readyState === "complete") idle(() => later().catch(() => {}));
   else window.addEventListener("load", () => idle(() => later().catch(() => {})), { once: true });
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

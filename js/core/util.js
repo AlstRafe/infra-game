@@ -968,4 +968,4 @@
       return hexOf(H, true);
     },
   };
-})((globalThis.IG = globalThis.IG || {}));
+})((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));
