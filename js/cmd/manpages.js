@@ -837,9 +837,16 @@
     [
       ["-r", "output raw strings"],
       ["-c", "compact output"],
+      ["-n", "use null as the single input"],
+      ["-s", "read all inputs into one array"],
+      ["-S", "sort object keys"],
+      ["-e", "exit status from the last output"],
+      ["--arg name v", "$name is the string v (--argjson: JSON)"],
       ["'.items[].metadata.name'", "iterate arrays"],
       ["'select(.state==\"running\")'", "filter"],
       ["'map(.name)'", "transform"],
+      ["'reduce .[] as $x (0; . + $x)'", "fold"],
+      ["'def f: ...; f'", "your own functions"],
     ],
     IG.t("JSON 加工"),
   );

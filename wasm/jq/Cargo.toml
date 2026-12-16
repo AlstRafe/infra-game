@@ -1,0 +1,22 @@
+[package]
+name = "corelab-jq"
+description = "CoreLab の端末で動く本物の jq（jaq を WebAssembly にしたもの）"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jaq-core = "3.1.2"
+jaq-json = "2.0.3"
+jaq-std = "3.0.4"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

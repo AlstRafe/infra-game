@@ -90,6 +90,9 @@ js/cmd/bash.js        bash の字句解析・構文木・展開・実行
 js/cmd/shell.js       シェル本体（コマンド実行・権限・ssh/sudo のスタック・Tab 補完）
 js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js   Linux コマンド群
 js/cmd/kubectl.js     kubectl / oc
+js/cmd/jqwasm.js      本物の jq（下の wasm/corelab-jq.wasm）を読み込んで呼ぶ。読み込み前は textproc.js の JS 版 jq が答える
+wasm/jq/              jq の Rust 側（jaq を WebAssembly に。時間 2 秒・メモリ 256 MB・出力 1 MB で止める）
+wasm/corelab-jq.wasm  その成果物（コミットする。VM ではビルドしない）
 js/game/engine.js     トラック・ランク・バッジ・セッション（目標判定/採点）・進捗保存
 js/game/learn.js      ラーニング層（段階・問題集・資格カタログ・ドリル/模擬試験の実行と採点）
 js/game/drills/*.js   学習問題（段階別は <分野>.js、資格対策の補講は extra-<分野>.js）
@@ -115,6 +118,7 @@ tests/run-ui.js       実際のブラウザで全画面を操作（4 言語）: 
 ```bash
 node tests/run-solutions.js          # 全ミッション
 node tests/run-solutions.js k8s-03 -v # 1 本を出力付きで
+node tests/run-jq.js                 # jq（WebAssembly 版と JS 版）
 node tests/run-linux.js              # Linux の回帰テスト（約 450 件）
 node tests/run-linux.js lvm -v       # 名前に lvm を含むケースだけ
 node tests/run-learn.js              # 学習問題と資格カタログ
@@ -141,6 +145,8 @@ npm test          # 上のテストをすべて
 ```
 
 GitHub に push すると Actions（`.github/workflows/ci.yml`）が `npm test` と `npm run lint`（警告 0 件まで）を通します。VM は master を 1 分以内に配信するので、赤くなったらすぐ直してください。
+
+jq の Rust を変えたら `sh wasm/jq/build.sh`（rustup があれば版とターゲットは `wasm/jq/rust-toolchain.toml` が入れる）で `wasm/corelab-jq.wasm` を作り直してコミットします。CI は同じ手順で作って 1 バイトも違わないことを確かめます（`cargo fmt --check`・`clippy -D warnings` も）。Rust の版を上げるときは rust-toolchain.toml と Cargo.toml の rust-version を一緒に。
 
 index.html（本文が翻訳を引くキー）と js/ref・js/i18n（1 行 1 項目の表）は整形しません（`.prettierignore`）。
 
