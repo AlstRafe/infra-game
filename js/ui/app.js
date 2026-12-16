@@ -1278,6 +1278,47 @@
     });
   }
 
+  /* ------------------------------------------------------------ the terminal's scripts, after the first screen */
+  // js/sim and js/cmd (over half of the code; <template id="later"> in index.html, one bundle on the server)
+  // load after the first screen is up, in their order; a screen that runs commands waits for them.
+  let laterLoad = null;
+  function later() {
+    if (IG.Shell) return Promise.resolve();
+    if (!laterLoad) {
+      const list = $("later") ? [...$("later").content.querySelectorAll("script[src]")] : [];
+      laterLoad = Promise.all(
+        list.map(
+          (tag) =>
+            new Promise((done, fail) => {
+              const s = document.createElement("script");
+              s.src = tag.getAttribute("src");
+              s.async = false; // run in the written order, as deferred scripts do
+              s.onload = done;
+              s.onerror = () => fail(new Error(tag.getAttribute("src")));
+              document.head.appendChild(s);
+            }),
+        ),
+      ).catch((e) => {
+        laterLoad = null; // tried again on the next screen that needs them
+        throw e;
+      });
+    }
+    return laterLoad;
+  }
+  /** Shows a screen that needs the terminal's scripts: at once when they are in, else when they are (if the
+   * address is still the same), or a note to reload when they could not be fetched. */
+  function withTerminal(show) {
+    if (IG.Shell) return show();
+    const hash = location.hash;
+    document.body.classList.add("loading");
+    later()
+      .then(() => {
+        if (location.hash === hash) show();
+      })
+      .catch(() => toast(T("読み込めませんでした。ページを再読み込みしてください。")))
+      .finally(() => document.body.classList.remove("loading"));
+  }
+
   /* ------------------------------------------------------------ events */
   function route() {
     const h = location.hash;
@@ -1292,14 +1333,23 @@
         return s;
       }
     };
-    if ((m = h.match(/^#\/ref(?:\/([ct])\/([^?]*))?(?:\?q=(.*))?$/)))
-      return showRef(
-        m[1] ? { kind: m[1], id: decode(m[2]) } : null,
-        m[3] !== undefined ? decode(m[3]) : m[1] ? undefined : "",
-      );
-    if ((m = h.match(/^#\/play\/([\w-]+)/))) return openMission(m[1]);
-    if ((m = h.match(/^#\/drill\/([\w-]+)\/([\w.-]+)/))) return startDrill(m[1], urlToRef(m[2]));
-    if ((m = h.match(/^#\/exam\/([\w.-]+)/))) return startExam(m[1]);
+    if ((m = h.match(/^#\/ref(?:\/([ct])\/([^?]*))?(?:\?q=(.*))?$/))) {
+      const sel = m[1] ? { kind: m[1], id: decode(m[2]) } : null;
+      const q = m[3] !== undefined ? decode(m[3]) : m[1] ? undefined : "";
+      return withTerminal(() => showRef(sel, q)); // man pages (js/cmd) fill in each command's options
+    }
+    if ((m = h.match(/^#\/play\/([\w-]+)/))) {
+      const id = m[1];
+      return withTerminal(() => openMission(id));
+    }
+    if ((m = h.match(/^#\/drill\/([\w-]+)\/([\w.-]+)/))) {
+      const [topic, unit] = [m[1], urlToRef(m[2])];
+      return withTerminal(() => startDrill(topic, unit));
+    }
+    if ((m = h.match(/^#\/exam\/([\w.-]+)/))) {
+      const id = m[1];
+      return withTerminal(() => startExam(id));
+    }
     if ((m = h.match(/^#\/learn(?:\/([\w-]+))?/))) return showLearn(m[1]);
     if (h === "#/changes") return showChanges();
     showHome();
@@ -1719,4 +1769,8 @@
   });
 
   route();
+  // Fetched while the visitor reads the first screen, so a mission opens at once
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+  if (document.readyState === "complete") idle(() => later().catch(() => {}));
+  else window.addEventListener("load", () => idle(() => later().catch(() => {})), { once: true });
 })((globalThis.IG = globalThis.IG || {}));

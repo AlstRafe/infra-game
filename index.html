@@ -338,23 +338,6 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   </div>
 
   <script src="./js/core/util.js" defer></script>
-  <script src="./js/sim/images.js" defer></script>
-  <script src="./js/sim/linux.js" defer></script>
-  <script src="./js/sim/world.js" defer></script>
-  <script src="./js/sim/k8s.js" defer></script>
-  <script src="./js/sim/docker.js" defer></script>
-  <script src="./js/sim/harbor.js" defer></script>
-  <script src="./js/sim/aws.js" defer></script>
-  <script src="./js/cmd/bash.js" defer></script>
-  <script src="./js/cmd/shell.js" defer></script>
-  <script src="./js/cmd/coreutils.js" defer></script>
-  <script src="./js/cmd/textproc.js" defer></script>
-  <script src="./js/cmd/sysutils.js" defer></script>
-  <script src="./js/cmd/storage.js" defer></script>
-  <script src="./js/cmd/netutils.js" defer></script>
-  <script src="./js/cmd/extras.js" defer></script>
-  <script src="./js/cmd/manpages.js" defer></script>
-  <script src="./js/cmd/kubectl.js" defer></script>
   <script src="./js/ref/cmdref.js" defer></script>
   <script src="./js/ref/linux.js" defer></script>
   <script src="./js/ref/linux-tasks.js" defer></script>
@@ -394,5 +377,26 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/ui/wrap.js" defer></script>
   <script src="./js/ui/changes.js" defer></script>
   <script src="./js/ui/app.js" defer></script>
+  <!-- The terminal (js/sim, js/cmd: over half of the game's code) is not needed for the first screen: app.js
+       loads these after it, in this order, and a mission, drill or the reference waits for them. -->
+  <template id="later">
+    <script src="./js/sim/images.js" defer></script>
+    <script src="./js/sim/linux.js" defer></script>
+    <script src="./js/sim/world.js" defer></script>
+    <script src="./js/sim/k8s.js" defer></script>
+    <script src="./js/sim/docker.js" defer></script>
+    <script src="./js/sim/harbor.js" defer></script>
+    <script src="./js/sim/aws.js" defer></script>
+    <script src="./js/cmd/bash.js" defer></script>
+    <script src="./js/cmd/shell.js" defer></script>
+    <script src="./js/cmd/coreutils.js" defer></script>
+    <script src="./js/cmd/textproc.js" defer></script>
+    <script src="./js/cmd/sysutils.js" defer></script>
+    <script src="./js/cmd/storage.js" defer></script>
+    <script src="./js/cmd/netutils.js" defer></script>
+    <script src="./js/cmd/extras.js" defer></script>
+    <script src="./js/cmd/manpages.js" defer></script>
+    <script src="./js/cmd/kubectl.js" defer></script>
+  </template>
 </body>
 </html>
