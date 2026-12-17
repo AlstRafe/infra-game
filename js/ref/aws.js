@@ -7,8 +7,9 @@
   const a = (n, cat, en, ja, syn, ex, rel, k, more) => Object.assign({ n, cat, doc: adoc(n), en, ja, syn, ex, rel, k }, more || {});
   IG.registerCommands({
     topic: 'aws',
-    cats: { base: '認証・設定', ec2: 'EC2・ネットワーク', s3: 'S3', eks: 'EKS', ops: '運用（ログ・接続）' },
+    cats: { base: '認証・設定', ec2: 'EC2・ネットワーク', s3: 'S3', eks: 'EKS', ops: '運用（ログ・接続）', iac: 'コードで管理（Terraform）' },
     cmds: [
+      { n: 'terraform', cat: 'iac', doc: 'https://developer.hashicorp.com/terraform/cli/commands', en: 'Terraform: build, change and destroy infrastructure as code', ja: 'インフラを HCL のコードで書き、plan で差分を確かめてから apply で反映する。作った物は terraform.tfstate に記録され、手作業のずれも plan で見える。', syn: 'terraform [-chdir=DIR] <init | validate | fmt | plan | apply | destroy | output | state | show> [options]', ex: [['terraform init', 'プロバイダを用意'], ['terraform plan', '差分とずれを見る'], ['terraform plan -out=tfplan', '計画をファイルに保存'], ['terraform apply -auto-approve', '確認なしで反映'], ['terraform state list', '管理している物の一覧'], ['terraform output -raw web_public_ip', '出力値を 1 つだけ'], ['terraform fmt -check', '書式のずれを確認']], rel: 'aws, ansible', k: 'iac コード インフラ hcl tfstate ドリフト' },
       a('aws', 'base', 'The AWS Command Line Interface', 'AWS を操作する CLI。aws <サービス> <操作> の形。--query で出力を絞り、--output table/text/json で形式を変える。', 'aws [options] <command> <subcommand> [parameters]', [['aws sts get-caller-identity', '誰として操作しているか'], ['aws ec2 describe-instances --output table', '表形式で']], 'aws configure, aws sts get-caller-identity', 'aws クラウド cli'),
       a('aws configure', 'base', 'Configure AWS CLI options', '認証情報と既定のリージョン・出力形式を設定・確認する。', 'aws configure [list | get NAME | set NAME VALUE]', [['aws configure list', '使われている設定と出どころ'], ['aws configure get region', 'リージョン'], ['aws configure set region ap-northeast-1', '東京リージョンに']], 'aws sts get-caller-identity', '設定 リージョン 認証情報 プロファイル'),
       a('aws sts get-caller-identity', 'base', 'Returns details about the IAM user or role whose credentials are used to call the operation', '今の認証情報が「どのアカウントの誰か」を表示する。権限エラーの最初の確認。', 'aws sts get-caller-identity', [['aws sts get-caller-identity', 'Account・Arn を確認']], 'aws configure', '誰 アカウント 権限 accessdenied 確認'),

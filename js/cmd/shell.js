@@ -608,7 +608,24 @@
         err: (t) => this.writeTo(io, 2, t),
       };
       let r;
-      const selfHelp = ["kubectl", "k", "oc", "docker", "docker-compose", "aws", "harbor", "bash", "sh"];
+      const selfHelp = [
+        "kubectl",
+        "k",
+        "oc",
+        "docker",
+        "docker-compose",
+        "aws",
+        "harbor",
+        "bash",
+        "sh",
+        "helm",
+        "kustomize",
+        "terraform",
+        "ansible",
+        "ansible-playbook",
+        "ansible-inventory",
+        "ansible-doc",
+      ];
       if (args.includes("--help") && !selfHelp.includes(name) && IG.manpages) {
         const help = IG.manpages.help(name);
         this.writeTo(
