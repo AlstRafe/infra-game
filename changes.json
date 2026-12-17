@@ -3,6 +3,15 @@
     {
       "day": "2026-12-17",
       "kind": "new",
+      "pr": [25],
+      "ja": "学習を続けやすくしました。毎日の「今日の 5 問」と連続日数、間違えた問題が 1・2・4・8・16 日後に戻る復習、CKA・RHCSA・SAA の資格別ロードマップ、時間制限つきの本番モード模擬試験（出題範囲ごとの正答率つき）、ミッション・問題・資格・コマンドをまとめて探す検索、バッジ 7 個を追加しました。",
+      "ko": "학습을 꾸준히 이어 가기 쉽게 했습니다. 매일의 '오늘의 5문제'와 연속 일수, 틀린 문제가 1·2·4·8·16일 후에 돌아오는 복습, CKA·RHCSA·SAA 자격별 로드맵, 시간 제한이 있는 실전 모드 모의시험(출제 범위별 정답률 포함), 미션·문제·자격·명령어를 한꺼번에 찾는 검색, 배지 7개를 추가했습니다.",
+      "en-GB": "Studying is easier to keep up: Today's 5 with a daily streak, a review that brings questions you got wrong back after 1, 2, 4, 8 and 16 days, roadmaps for CKA, RHCSA and SAA, a timed mode for mock exams (with a score per exam domain), one search across missions, questions, certifications and commands, and 7 new badges.",
+      "zh-TW": "讓學習更容易持續：每天的「今日 5 題」與連續天數、答錯的題目在 1、2、4、8、16 天後回來的複習、CKA、RHCSA、SAA 的證照學習路線圖、限時的正式模式模擬考試（附各出題範圍的答對率）、一次搜尋任務、題目、證照與指令，以及 7 個新徽章。"
+    },
+    {
+      "day": "2026-12-17",
+      "kind": "new",
       "pr": [23],
       "ja": "ターミナルの jq が本物になりました。Rust で書かれた jq（jaq）を WebAssembly にしてブラウザの中で動かすので、reduce・def・paths・@csv・--arg・-s など、仕事で使う書き方がそのまま通ります。止まらないフィルタは 2 秒で止めます。",
       "ko": "터미널의 jq가 진짜가 되었습니다. Rust로 작성된 jq(jaq)를 WebAssembly로 만들어 브라우저 안에서 실행하므로 reduce, def, paths, @csv, --arg, -s 등 실무에서 쓰는 방식이 그대로 통합니다. 끝나지 않는 필터는 2초 만에 멈춥니다.",
