@@ -4863,3 +4863,20 @@ a.study-tile:hover {
   flex-direction: column;
   gap: 4px;
 }
+.hint-stage {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 6px;
+  font: 700 12.5px var(--mono);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-pill);
+  color: var(--soft);
+}
+.hint.answer code {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  cursor: pointer;
+}
+.steps-save {
+  margin: 12px 0 0;
+}

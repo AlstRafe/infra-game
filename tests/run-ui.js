@@ -253,6 +253,15 @@ const ODD_HASHES = [
     await settle(page, 200);
     await look(page, "editor");
     await page.click("#editorCancel").catch(() => {});
+    // the staged hints up to the answer, and 巻き戻し
+    for (let k = 0; k < 4; k++) {
+      await page.click("[data-hint='0'], [data-answer='0']").catch(() => {});
+      await settle(page, 50);
+    }
+    await look(page, "hints and answer");
+    await type(page, "ls");
+    await page.click("#termUndo").catch(() => {});
+    await look(page, "rewind");
     await page.click("#showSolution").catch(() => {});
     await look(page, "solution");
     await page.keyboard.press("Escape");
