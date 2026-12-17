@@ -200,6 +200,12 @@
       this.doneLine = mission.objectives.map(() => 0);
       this.hintsShown = mission.objectives.map(() => 0);
       this.hintsUsed = 0;
+      this.answersShown = mission.objectives.map(() => false);
+      // everything typed (with its time) and every file saved in the editor, so the session can be
+      // played again up to any point (巻き戻し)
+      this.inputs = [];
+      this.edits = [];
+      this.rewinds = 0;
       this.startedAt = IG.clock.now();
       this.completed = false;
       this.gaveUp = false;
@@ -227,7 +233,10 @@
       };
     }
     run(line) {
+      const at = IG.clock.now();
       const res = this.shell.exec(line);
+      this.inputs.push({ line: String(line), at, complete: !res.incomplete });
+      if (res.editor) res.editor.input = this.inputs.length - 1;
       if (res.incomplete) return { res, newly: [], completed: false };
       // ANSI colour codes are for the terminal view only; checks and tests see plain text
       if (res.out) res.out = res.out.replace(/\x1b\[[\d;]*m(\x1b\[K)?/g, "");
@@ -262,6 +271,111 @@
       }
       return newly;
     }
+    /* A file saved in the editor opened by a command (vi, crontab -e, kubectl edit...): written, then
+     * the command's own onSave (it applies a manifest, installs a crontab). Throws when it cannot write. */
+    saveFile(req, text) {
+      const host = this.world.hosts[req.host || this.shell.host.name];
+      const exists = host.vfs.exists(req.path);
+      host.vfs.write(
+        req.path,
+        text,
+        exists || !req.owner ? {} : { owner: req.owner, group: req.group, mode: 0o666 & ~(req.umask ?? 0o002) },
+      );
+      if (req.input !== undefined) this.edits.push({ input: req.input, text, at: IG.clock.now() });
+      const r = req.onSave ? req.onSave(text) : null;
+      this.world.reconcile();
+      return r;
+    }
+    // How many commands can be taken back: none once the mission is over
+    canRewind() {
+      return !this.completed && this.inputs.some((x) => x.complete && x.line.trim());
+    }
+    /* 巻き戻し: a new session in which everything up to the last command is played again at the times it
+     * was first run (names and ages come out the same), files saved in the editor included. Hints seen
+     * and the time spent stay as they were. Returns { session, undone } or null. */
+    rewind() {
+      if (!this.canRewind()) return null;
+      let end = this.inputs.length;
+      while (end > 0 && !(this.inputs[end - 1].complete && this.inputs[end - 1].line.trim())) end--;
+      let start = end - 1;
+      while (start > 0 && !this.inputs[start - 1].complete) start--;
+      const undone = this.inputs
+        .slice(start, end)
+        .map((x) => x.line)
+        .join("\n");
+      const clock = IG.clock;
+      const realNow = clock.now;
+      let fake = this.startedAt;
+      clock.now = () => fake;
+      let next;
+      try {
+        next = new Session(this.m);
+        next.startedAt = this.startedAt;
+        for (let k = 0; k < start; k++) {
+          const x = this.inputs[k];
+          fake = x.at;
+          const r = next.run(x.line);
+          if (r.res.editor)
+            for (const e of this.edits.filter((ed) => ed.input === k)) {
+              fake = e.at;
+              try {
+                next.saveFile(r.res.editor, e.text);
+              } catch (err) {
+                /* it could not be written the first time either */
+              }
+            }
+        }
+      } finally {
+        clock.now = realNow;
+      }
+      next.hintsShown = this.hintsShown.slice();
+      next.hintsUsed = this.hintsUsed;
+      next.answersShown = this.answersShown.slice();
+      next.rewinds = this.rewinds + 1;
+      return { session: next, undone };
+    }
+    /* The last step of the staged hints: the model answer's commands for this objective, found by
+     * playing the reference solution in a fresh world and noting where each objective clears. */
+    answerFor(i) {
+      if (!this.m.objectives[i]) return null;
+      if (!this.answerSteps) {
+        const clock = IG.clock;
+        const offset = clock.offset;
+        const steps = this.m.objectives.map(() => []);
+        try {
+          const s = new Session(this.m);
+          let from = 0;
+          const all = [];
+          (this.m.solution || []).forEach((step, k) => {
+            clock.offset += 15e3; // let rollouts and containers settle between commands, as the tests do
+            const cmd = typeof step === "function" ? step(s.world) : step;
+            all.push(cmd);
+            const before = s.done.slice();
+            s.run(cmd);
+            const slice = all.slice(from, k + 1);
+            s.done.forEach((d, j) => {
+              if (d && !before[j]) {
+                steps[j] = slice; // two objectives cleared by one command share its steps
+                from = k + 1;
+              }
+            });
+          });
+        } catch (e) {
+          /* no solution for this mission: nothing to show */
+        } finally {
+          clock.offset = offset;
+        }
+        this.answerSteps = steps;
+      }
+      return this.answerSteps[i];
+    }
+    showAnswer(i) {
+      const a = this.answerFor(i);
+      if (!a || !a.length || this.answersShown[i]) return a;
+      this.answersShown[i] = true;
+      if (!this.completed) this.hintsUsed += 2; // the answer itself: as much as two hints
+      return a;
+    }
     hint(i) {
       const o = this.m.objectives[i];
       const n = this.hintsShown[i];
@@ -287,6 +401,7 @@
         xp: stars ? Math.round(this.m.xp * (0.5 + stars / 6)) : 0,
         endedAt: IG.clock.now(),
         fast: time <= this.m.par / 2,
+        rewound: this.rewinds > 0,
       };
       return this.result;
     }

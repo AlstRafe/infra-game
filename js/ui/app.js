@@ -25,7 +25,7 @@
   let run = null; // the drill / mock exam being played
   let stash = null; // a mission left for a drill, so it can resume where it was
   const term = { history: [], idx: 0, lastTab: "", pending: null, search: null };
-  const editor = { path: null, host: null, original: "", onSave: null, readonly: false };
+  const editor = { path: null, host: null, original: "", onSave: null, readonly: false, req: null };
 
   /* ------------------------------------------------------------ helpers */
   function toast(msg, good) {
@@ -943,10 +943,15 @@
       .map((o, i) => {
         const shown = o.hints.slice(0, session.hintsShown[i]);
         const left = o.hints.length - session.hintsShown[i];
+        const stage = (k) => T("ヒント {n}/{all}", { n: k + 1, all: o.hints.length + 1 });
+        const answer = session.answersShown[i] ? session.answerFor(i) : null;
+        const canAnswer = !left && !session.done[i] && !session.answersShown[i] && !m.sandbox;
         return `<li class="obj ${session.done[i] ? "done" : ""}" id="obj${i}">
         <div class="obj-head"><span class="obj-check">${session.done[i] ? "✓" : i + 1}</span><div><strong>${esc(o.title)}</strong><small>${esc(o.detail)}</small></div></div>
-        <div class="obj-hints">${shown.map((h) => `<div class="hint">💡 ${inlineCode(h)}</div>`).join("")}
-        ${left > 0 && !session.done[i] ? `<button class="hint-btn" data-hint="${i}" title="${T("ヒントを見ると評価の★が減ります")}">${T("ヒントを見る（残り {n}）", { n: left })}</button>` : ""}</div></li>`;
+        <div class="obj-hints">${shown.map((h, k) => `<div class="hint"><span class="hint-stage">${stage(k)}</span>${inlineCode(h)}</div>`).join("")}
+        ${answer && answer.length ? `<div class="hint answer"><span class="hint-stage">${T("答え")}</span>${answer.map((c) => `<code data-cmd="${esc(c)}" title="${T("クリックでターミナルに入力")}">${esc(c)}</code>`).join("")}</div>` : ""}
+        ${left > 0 && !session.done[i] ? `<button class="hint-btn" data-hint="${i}" title="${T("ヒントを見ると評価の★が減ります")}">${session.hintsShown[i] ? T("次のヒント（{n}/{all}）", { n: session.hintsShown[i] + 1, all: o.hints.length + 1 }) : T("ヒントを見る（残り {n}）", { n: left + 1 })}</button>` : ""}
+        ${canAnswer ? `<button class="hint-btn" data-answer="${i}" title="${T("答えを見るとヒント 2 回分として数えます")}">${T("答えを見る（{n}/{all}）", { n: o.hints.length + 1, all: o.hints.length + 1 })}</button>` : ""}</div></li>`;
       })
       .join("");
   }
@@ -1171,6 +1176,22 @@
     }
     if (done && !wasComplete) setTimeout(showResult, 900);
   }
+  // 巻き戻し: the world as it was before the last command (the session is played again without it)
+  function rewindOne() {
+    if (!session || !session.canRewind()) {
+      toast(T("取り消せるコマンドがありません"));
+      return;
+    }
+    const r = session.rewind();
+    if (!r) return;
+    session = r.session;
+    printLine("sys", T("↶ 巻き戻しました（取り消したコマンド: {cmd}）", { cmd: r.undone }));
+    addEvent(T("巻き戻し: {cmd}", { cmd: r.undone }), "WARN");
+    renderObjectives();
+    updatePrompt();
+    onTick();
+    $("termInput").focus();
+  }
   function toggleMax(force) {
     const t = $("terminal");
     const on = force === undefined ? !t.classList.contains("max") : force;
@@ -1193,6 +1214,7 @@
 
   /* ------------------------------------------------------------ editor */
   function openEditor(req) {
+    editor.req = req;
     const host = session.world.hosts[req.host || session.shell.host.name];
     editor.path = req.path;
     editor.host = host;
@@ -1235,15 +1257,9 @@
       toast(T("E45: 読み取り専用です。システムファイルは sudo vi <file> で開いてください"));
       return false;
     }
+    let r;
     try {
-      const exists = editor.host.vfs.exists(editor.path);
-      editor.host.vfs.write(
-        editor.path,
-        text,
-        exists || !editor.owner
-          ? {}
-          : { owner: editor.owner, group: editor.group, mode: 0o666 & ~(editor.umask ?? 0o002) },
-      );
+      r = session.saveFile(editor.req, text); // kept by the session, so 巻き戻し can save it again
     } catch (e) {
       toast(T("E212: 書き込みできません（ディレクトリが存在しない）"));
       return false;
@@ -1251,13 +1267,11 @@
     editor.original = text;
     gutter();
     if (editor.onSave) {
-      const r = editor.onSave(text);
       if (r && r.out) printLine(r.err ? "err" : "out", r.out);
       if (r && r.err) {
         toast(T("適用に失敗しました（ターミナルを確認）"));
       }
     } else toast(`"${IG.VFS.base(editor.path)}" ${text.split("\n").length}L written`);
-    session.world.reconcile();
     const before = session.completed;
     handleProgress(session.evaluate(), before);
     if (close) closeEditor(true);
@@ -1388,6 +1402,8 @@
       r = session.result;
     if (!r) return;
     const rec = session.gaveUp ? { gain: 0, newBadges: [], rankUp: null } : progress.record(m, r);
+    progress.addHistory(session);
+    progress.save();
     $("resultTitle").textContent = T(
       session.gaveUp ? "復旧完了（解答参照）" : ["", "復旧完了！", "ナイス対応！", "完璧な障害対応！"][r.stars],
     );
@@ -1640,6 +1656,16 @@
       }
       return;
     }
+    const ans = up("[data-answer]");
+    if (ans && session) {
+      const i = Number(ans.dataset.answer);
+      if (session.showAnswer(i)) {
+        addEvent(`${T("答えを表示")}: ${session.m.objectives[i].title}`, "WARN");
+        renderObjectives();
+        onTick();
+      }
+      return;
+    }
     const cmd = up("[data-cmd]");
     if (cmd) {
       insertCommand(cmd.dataset.cmd);
@@ -1808,6 +1834,29 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(T("進捗を書き出しました（{file}）", { file: a.download }), true);
+  };
+  function download(text, name, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $("exportHistory").onclick = () => {
+    if (!(progress.data.history || []).length) {
+      toast(T("まだ履歴がありません。ミッションをクリアすると、打ったコマンドがここに残ります。"));
+      return;
+    }
+    const name = `corelab-history-${new Date().toISOString().slice(0, 10)}.md`;
+    download(IG.historyMarkdown(progress), name, "text/markdown");
+    toast(T("コマンド履歴を書き出しました（{file}）", { file: name }), true);
+  };
+  $("rSave").onclick = () => {
+    const h = (progress.data.history || [])[0];
+    if (!h) return;
+    download(IG.historyScript(h), `corelab-${h.id}.sh`, "text/x-shellscript");
   };
   $("importProgress").onclick = () => $("importFile").click();
   $("importFile").onchange = async (e) => {
@@ -2014,6 +2063,7 @@
     }
   });
   $("editorSave").onclick = () => saveEditor(true);
+  $("termUndo").onclick = () => rewindOne();
   $("editorCancel").onclick = () => runVim("q!");
   $("editorClose").onclick = () => closeEditor(false);
   document.addEventListener("keydown", (e) => {

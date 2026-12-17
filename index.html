@@ -147,6 +147,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
         <div class="backup-actions">
           <button class="btn ghost small" id="exportProgress" type="button">進捗を書き出す</button>
           <button class="btn ghost small" id="importProgress" type="button">ファイルから読み込む</button>
+          <button class="btn ghost small" id="exportHistory" type="button">コマンド履歴を書き出す</button>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
           <button class="link-btn" id="resetProgress" type="button">進捗をリセット</button>
         </div>
@@ -243,6 +244,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
               <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="term-title" id="termTitle">operator@bastion</span>
               <span class="term-actions">
+                <button type="button" id="termUndo" title="直前のコマンドを取り消して、その前の状態に戻す">↶ 戻す</button>
                 <button type="button" id="termMax" title="ターミナルを最大化">⛶</button>
                 <button type="button" id="termClear" title="画面をクリア（Ctrl+L）">消去</button>
               </span>
@@ -302,7 +304,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
       <ul class="debrief" id="rPoints"></ul>
       <h3>覚えておきたいコマンド</h3>
       <table class="cmd-table" id="rCommands"></table>
-      <details class="steps" id="rSteps"><summary id="rStepsSum"></summary><div class="steps-cols"><div><h4>あなたの手順</h4><ol id="rMine"></ol></div><div><h4>模範解答</h4><ol id="rModel"></ol></div></div></details>
+      <details class="steps" id="rSteps"><summary id="rStepsSum"></summary><div class="steps-cols"><div><h4>あなたの手順</h4><ol id="rMine"></ol></div><div><h4>模範解答</h4><ol id="rModel"></ol></div></div><p class="steps-save"><button class="btn ghost small" id="rSave" type="button">あなたの手順をファイルに保存（.sh）</button></p></details>
       <footer><button class="btn ghost" id="rStay">環境に残る</button><button class="btn ghost" id="rRetry">もう一度</button><button class="btn primary" id="rNext">次のミッション →</button></footer>
     </section>
   </div>

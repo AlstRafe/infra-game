@@ -1197,6 +1197,18 @@
           cands = this.pathCands(cur).filter((c) => c.endsWith("/"));
         else cands = null;
       }
+      // Options (-l, --all…) of any command, from its manual page and the dictionary's examples;
+      // the first word after a command with subcommands (ip addr, nmcli con, firewall-cmd --reload…)
+      const cmd0 = prev.length ? prev[0] : "";
+      if (cmd0 && cur.startsWith("-")) {
+        const more = this.optionCands(cmd0, prev);
+        if (more.length) cands = (cands || []).concat(more);
+      } else if (cmd0 && cands === null && !cur.includes("/")) {
+        const subs = this.subCands(cmd0, prev);
+        if (subs.length) cands = subs.concat(this.pathCands(cur));
+      } else if (cmd0 === "sudo" && prev.length === 1) {
+        cands = Object.keys(C).filter((c) => this.host.hasCommand(c) && !c.includes("_"));
+      }
       if (cands === null || (cands && cands.length === 0 && prev.length)) cands = this.pathCands(cur);
       let opts = [...new Set(cands)].filter((c) => c.startsWith(cur)).sort();
       if (!opts.length && cur.startsWith("$"))
@@ -1222,6 +1234,60 @@
               : o,
         ),
       };
+    }
+    // "-a, --all" / "--sort=WORD" / "-n NUM" in a manual page → -a --all --sort=; plus the options its examples use
+    optionCands(cmd, prev) {
+      const out = new Set();
+      for (const [o] of (IG.manpages && IG.manpages.opts(cmd)) || [])
+        for (const part of String(o).split(/,\s*/)) {
+          const m = part.match(/^(--?[\w][\w-]*)(=)?/);
+          if (m) out.add(m[1] + (m[2] ? "=" : ""));
+        }
+      // with a subcommand (kubectl get, docker run), only the examples of that subcommand
+      const sub = prev.slice(1).find((w) => !w.startsWith("-"));
+      const pos0 = (l) =>
+        l
+          .split(/\s+/)
+          .slice(1)
+          .find((w) => !w.startsWith("-"));
+      let lines = this.exampleLines(cmd);
+      if (sub && lines.some((l) => pos0(l) === sub)) lines = lines.filter((l) => pos0(l) === sub);
+      for (const line of lines)
+        for (const w of line.split(/\s+/).slice(1)) {
+          const m = w.match(/^(-[a-zA-Z]|--[a-z][\w-]*)(=|$)/); // -hT (two at once) is not one option
+          if (m) out.add(m[1] + (m[2] ? "=" : ""));
+        }
+      // an option already given is not offered again (short ones can repeat: -v -v)
+      return [...out].filter((o) => !(o.startsWith("--") && prev.includes(o)));
+    }
+    // the words that follow `cmd [sub ...]` in the dictionary's examples: ip → addr link route…
+    subCands(cmd, prev) {
+      const words = prev.slice(1).filter((w) => !w.startsWith("-"));
+      if (words.length > 1) return [];
+      const out = new Set();
+      for (const line of this.exampleLines(cmd)) {
+        const ws = line
+          .split(/\s+/)
+          .slice(1)
+          .filter((w) => !w.startsWith("-"));
+        if (words.length && ws[0] !== words[0]) continue;
+        const w = ws[words.length];
+        if (w && /^[a-z][a-z0-9-]*$/.test(w) && !/^(sudo|grep|head|tail|less|wc)$/.test(w)) out.add(w);
+      }
+      // only when the examples show real subcommands (two or more), not file names
+      return out.size >= 2 ? [...out] : [];
+    }
+    exampleLines(cmd) {
+      const R = IG.cmdref;
+      const e = R && R.get && R.get(cmd);
+      if (!e) return [];
+      const name = e.alias || e.name;
+      const lines = (e.ex || []).map(([c]) => String(c));
+      for (const t of R.tasks || []) for (const [c] of t.do || []) lines.push(String(c));
+      return lines
+        .flatMap((l) => l.split(/\s*(?:\||&&|;)\s*/))
+        .map((l) => l.replace(/^sudo\s+/, "").trim())
+        .filter((l) => l.split(/\s+/)[0] === cmd || l.split(/\s+/)[0] === name);
     }
     pathCands(cur, execOnly) {
       const fs = this.vfs();

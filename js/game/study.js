@@ -303,6 +303,56 @@
     return [...out.values()];
   };
 
+  /* ------------------------------------------------------------ play history (export) */
+  P.addHistory = function (session) {
+    const r = session.result || {};
+    const h = (this.data.history = this.data.history || []);
+    h.unshift({
+      id: session.m.id,
+      at: IG.clock.now(),
+      stars: r.stars || 0,
+      time: r.time || 0,
+      hints: r.hints || 0,
+      rewinds: session.rewinds || 0,
+      gaveUp: !!session.gaveUp,
+      lines: session.lines.slice(-300),
+    });
+    h.length = Math.min(h.length, IG.Progress.HISTORY_MAX);
+  };
+  const stamp = (t) => new Date(t).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+  // One play as a shell script: the commands in order, with the mission as comments
+  IG.historyScript = (h) => {
+    const m = IG.mission(h.id);
+    return [
+      "#!/usr/bin/env bash",
+      `# CoreLab ${h.id}: ${m ? m.title : ""}`,
+      `# ${stamp(h.at)} · ★${h.stars} · ${Math.floor(h.time / 60)}:${String(h.time % 60).padStart(2, "0")}`,
+      IG.t("# ブラウザ内のシミュレーションで打ったコマンドです。実機で実行する前に内容を確かめてください。"),
+      "",
+      ...h.lines,
+      "",
+    ].join("\n");
+  };
+  // Every play kept, newest first, as Markdown (a study log)
+  IG.historyMarkdown = (progress) => {
+    const list = progress.data.history || [];
+    const out = [`# ${IG.t("CoreLab コマンド履歴")}`, "", IG.t("{n} 回分（新しい順）", { n: list.length }), ""];
+    for (const h of list) {
+      const m = IG.mission(h.id);
+      out.push(`## ${m ? m.title : h.id} (${h.id})`, "");
+      out.push(
+        `- ${stamp(h.at)}`,
+        `- ★${h.stars}${h.gaveUp ? ` (${IG.t("解答参照")})` : ""} · ${IG.t("タイム")} ${Math.floor(h.time / 60)}:${String(h.time % 60).padStart(2, "0")} · ${IG.t("ヒント")} ${h.hints}${h.rewinds ? ` · ${IG.t("巻き戻し")} ${h.rewinds}` : ""}`,
+        "",
+        "```bash",
+        ...h.lines,
+        "```",
+        "",
+      );
+    }
+    return out.join("\n");
+  };
+
   /* ------------------------------------------------------------ full-text search */
   const fold = (s) =>
     String(s || "")

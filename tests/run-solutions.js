@@ -49,6 +49,81 @@ for (const m of IG.missions) {
   );
   if (!ok || verbose) console.log(log.map((l) => "    " + l.replace(/\n/g, "\n    ")).join("\n"));
 }
+// 巻き戻し and the last hint stage: half the solution, a stray command undone, then the rest must still
+// clear the mission; every objective has model-answer steps (Session.answerFor)
+if (!only || only === "rewind") {
+  let bad = 0;
+  for (const m of IG.missions) {
+    if (m.sandbox) continue;
+    IG.clock.offset = 0;
+    let s = new IG.Session(m);
+    const steps = m.objectives.map((_, i) => s.answerFor(i));
+    if (steps.some((a) => !a || !a.length)) {
+      bad++;
+      console.log(`FAIL  answer     ${m.id}: an objective without answer steps`);
+    }
+    const sol = m.solution || [];
+    const half = Math.max(1, Math.floor(sol.length / 2));
+    const play = (k) => {
+      IG.clock.offset += 15000;
+      const st = sol[k];
+      s.run(typeof st === "function" ? st(s.world) : st);
+    };
+    for (let k = 0; k < half; k++) play(k);
+    IG.clock.offset += 15000;
+    s.run("rm -rf ~/* 2>/dev/null; echo gone > /tmp/stray");
+    const r = s.rewind();
+    if (!r || r.undone !== "rm -rf ~/* 2>/dev/null; echo gone > /tmp/stray" || r.session.rewinds !== 1) {
+      bad++;
+      console.log(`FAIL  rewind     ${m.id}: ${r ? r.undone : "no rewind"}`);
+      continue;
+    }
+    s = r.session;
+    if (s.world.hosts.bastion && s.world.hosts.bastion.vfs.exists("/tmp/stray")) {
+      bad++;
+      console.log(`FAIL  rewind     ${m.id}: the undone command's file is still there`);
+    }
+    for (let k = half; k < sol.length; k++) play(k);
+    if (!s.completed || !s.result.rewound) {
+      bad++;
+      console.log(`FAIL  rewind     ${m.id}: not solvable after 巻き戻し`);
+    }
+  }
+  // a file saved in the editor is saved again when the session is played back
+  IG.clock.offset = 0;
+  const box = new IG.Session(IG.missions.find((m) => m.sandbox));
+  const ed = box.run("vi notes.txt").res.editor;
+  box.saveFile(ed, "kept\n");
+  box.run("ls");
+  const back = box.rewind().session;
+  if (back.run("cat notes.txt").res.out !== "kept") {
+    bad++;
+    console.log("FAIL  rewind     the editor's save was lost");
+  }
+  if (bad) failed += bad;
+  else console.log("PASS  rewind     every mission solvable after 巻き戻し; answer steps for every objective");
+}
+// Tab: options from the manual page / examples, subcommands from the examples
+if (!only || only === "tab") {
+  IG.clock.offset = 0;
+  const sh = new IG.Session(IG.missions.find((m) => m.sandbox)).shell;
+  const cases = [
+    ["ls --a", (r) => r.line === "ls --all "],
+    ["firewall-cmd --rel", (r) => r.line === "firewall-cmd --reload "],
+    ["ip ", (r) => ["addr", "link", "route"].every((o) => r.options.includes(o))],
+    ["kubectl get pods --show", (r) => r.line === "kubectl get pods --show-labels "],
+    ["df -", (r) => r.options.includes("-h") && !r.options.includes("-hT")],
+    ["sudo syst", (r) => r.options.includes("systemctl")],
+  ];
+  for (const [line, ok] of cases) {
+    const r = sh.complete(line);
+    if (!ok(r)) {
+      failed++;
+      console.log(`FAIL  tab        ${JSON.stringify(line)} → ${JSON.stringify(r)}`);
+    }
+  }
+  console.log("PASS  tab        options and subcommands");
+}
 // portal.json: the missions the site list (Home Page) offers on CoreLab's card. They must exist,
 // be open from the start (first of their track) and keep the title the card shows.
 if (!only) {
