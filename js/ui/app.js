@@ -269,6 +269,8 @@
     );
     const exams = IG.certs.filter((c) => progress.examPassed(c.id)).length;
     $("learnBody").innerHTML = `
+      ${studyStrip()}
+      <h2 class="section-label big">${T("分野ごとの学習問題")}</h2>
       <dl class="hero-stats learn-stats">
         <div><dt>${T("合格した問題集")}</dt><dd>${passedUnits}/${allUnits}</dd></div>
         <div><dt>${T("模擬試験 合格")}</dt><dd>${exams}/${IG.certs.length}</dd></div>
@@ -401,7 +403,7 @@
             })
             .join("")}</tbody>
         </table>
-        ${size >= 5 ? `<a class="btn primary small" href="#/exam/${c.id}">${T("模擬試験に挑戦（{n} 問 · 合格 {pass}%）", { n: size, pass: Math.round(IG.EXAM_PASS * 100) })}</a>` : `<p class="muted flat">${T("この試験の対応問題がまだ少ないため、模擬試験は用意できていません。")}</p>`}
+        ${size >= 5 ? `<p class="cert-actions"><a class="btn primary small" href="#/exam/${c.id}">${T("模擬試験に挑戦（{n} 問 · 合格 {pass}%）", { n: size, pass: Math.round(IG.EXAM_PASS * 100) })}</a><a class="btn ghost small" href="#/exam/${c.id}/timed">${T("本番モード（{min} 分・解説は最後）", { min: Math.round((size * IG.EXAM_SECONDS_PER_Q) / 60) })}</a><a class="btn ghost small" href="#/roadmap/${c.id}">${T("ロードマップ")}</a></p>` : `<p class="muted flat">${T("この試験の対応問題がまだ少ないため、模擬試験は用意できていません。")}</p>`}
       </div>
     </details>`;
   }
@@ -426,7 +428,7 @@
       <p class="muted flat">${esc(u.unit.goal)}</p>`;
     renderQuestion();
   }
-  function startExam(certId) {
+  function startExam(certId, timed) {
     const c = IG.cert(certId);
     if (!c) {
       location.hash = "#/learn";
@@ -434,7 +436,7 @@
     }
     const cov = IG.certCoverage(c);
     try {
-      run = IG.examRun(certId, Math.min(IG.EXAM_SIZE, cov.qs));
+      run = (timed ? IG.timedExamRun : IG.examRun)(certId, Math.min(IG.EXAM_SIZE, cov.qs));
     } catch (e) {
       location.hash = "#/learn";
       return;
@@ -444,7 +446,9 @@
       <p class="flat">${esc(c.name)}<br><small class="muted">${esc(c.org)} · ${esc(IG.certLevels[c.level] || "")}</small></p>
       <p class="flat"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${T("公式の試験範囲")}</a></p>
       <p class="muted flat">${T("公式の配点に応じて、対応する問題集から {n} 問を出題します。合格ラインは {pass}% です。本番の形式・難易度を再現するものではありません。", { n: run.items.length, pass: Math.round(IG.EXAM_PASS * 100) })}</p>
-      <p class="muted flat">${T("このゲームの対応範囲: 配点の {pct}%", { pct: cov.pct })}${cov.out ? T("（範囲外 {pct}%）", { pct: cov.out }) : ""}${cov.missing ? T("（未対応 {pct}%）", { pct: cov.missing }) : ""}</p>`;
+      <p class="muted flat">${T("このゲームの対応範囲: 配点の {pct}%", { pct: cov.pct })}${cov.out ? T("（範囲外 {pct}%）", { pct: cov.out }) : ""}${cov.missing ? T("（未対応 {pct}%）", { pct: cov.missing }) : ""}</p>
+      ${timed ? `<p class="flat timed-note">${T("本番モード: 制限時間 {min} 分。解説は最後にまとめて表示し、時間切れの問題は不正解になります。", { min: Math.round(run.meta.limit / 60) })}</p>` : ""}`;
+    if (timed) startExamClock();
     renderQuestion();
   }
   // Leaving a mission for a drill: keep the session (and the screen) so it can be resumed.
@@ -476,7 +480,7 @@
   function renderQuestion() {
     if (!run) return;
     const total = run.items.length;
-    $("drillCount").textContent = `${Math.min(run.pos + 1, total)} / ${total}`;
+    if (!run.meta.timed) $("drillCount").textContent = `${Math.min(run.pos + 1, total)} / ${total}`;
     $("drillFill").style.width = `${(run.answers.length / total) * 100}%`;
     const it = run.current;
     const q = it.q;
@@ -518,7 +522,34 @@
     if (!run || run.answers[run.pos]) return;
     const a = run.answer(v);
     if (!a) return;
+    const box = progress.srsAnswer(a.item.q, a.correct); // a question answered wrong comes back later
+    if (box && box.box === 1 && !a.correct) a.srs = true;
+    progress.save();
+    if (run.meta.timed) return advance(); // the clock is on: explanations come at the end
     renderQuestion();
+  }
+  // Timed mock exam: the time left in the counter, and the end when it runs out
+  let examClock = null;
+  function startExamClock() {
+    clearInterval(examClock);
+    const r = run;
+    const show = () => {
+      if (run !== r || $("viewDrill").hidden || r.done) {
+        clearInterval(examClock);
+        return;
+      }
+      const left = Math.max(0, r.meta.limit - Math.round((Date.now() - r.startedAt) / 1000));
+      $("drillCount").textContent = `${Math.min(r.pos + 1, r.items.length)} / ${r.items.length} · ⏱ ${fmtTime(left)}`;
+      $("drillCount").classList.toggle("low", left <= 60);
+      if (!left) {
+        clearInterval(examClock);
+        r.timeUp();
+        toast(T("時間切れです。残りの問題は不正解になりました。"));
+        showRunResult();
+      }
+    };
+    show();
+    examClock = setInterval(show, 1000);
   }
   function advance() {
     if (!run) return;
@@ -529,6 +560,9 @@
     showRunResult();
   }
   function showRunResult() {
+    clearInterval(examClock);
+    $("drillCount").classList.remove("low");
+    if (run.meta.practice) return showPracticeResult();
     const res = run.result();
     const rec = progress.recordRun(run, res); // a review of missed questions records nothing
     renderProfile();
@@ -547,6 +581,7 @@
         <p class="muted flat">${review ? T("間違えた問題の解き直し（記録には残りません） · 所要 {time}", { time: fmtTime(res.time) }) : T("合格ライン {pass}% · 所要 {time}", { pass: Math.round(run.meta.pass * 100), time: fmtTime(res.time) })}${rec.gain ? ` · ${T("獲得 +{xp} XP", { xp: rec.gain })}` : ""}</p>
         ${rec.rankUp ? `<p class="levelup">🎉 ${T("ランクアップ！「{rank}」になりました", { rank: esc(rec.rankUp.name) })}</p>` : ""}
         ${rec.newBadges.map((b) => `<p class="levelup">${IG.badges[b].icon} ${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</p>`).join("")}
+        ${exam && !review ? domainTable(run) : ""}
         ${
           res.missed.length
             ? `<h3>${T("間違えた問題（{n}）", { n: res.missed.length })}</h3>
@@ -559,6 +594,7 @@
           ${nextLevel ? `<a class="btn ghost small" href="#/drill/${topic}/${nextLevel.n}">${T("次のレベル")}: Lv${nextLevel.n} ${esc(nextLevel.title)}</a>` : ""}
           ${exam ? "" : `<a class="btn ghost small" href="#/learn/${topic}">${T("{track}の一覧へ", { track: esc((trackOf(topic) || {}).name || "") })}</a>`}
           ${exam ? `<a class="btn ghost small" href="#/learn/${topic}#cert-${cert.id}">${T("試験範囲に戻る")}</a>` : ""}
+          ${exam && IG.roadmap(cert.id, progress) ? `<a class="btn ghost small" href="#/roadmap/${cert.id}">${T("ロードマップ")}</a>` : ""}
           ${stash ? `<a class="btn ghost small" href="#/play/${stash.id}">${T("ミッションに戻る")}: ${esc((IG.mission(stash.id) || {}).title || "")}</a>` : ""}
         </footer>
       </article>`;
@@ -577,6 +613,223 @@
       }, 0);
     };
   }
+
+  // Right answers per official domain, after a mock exam
+  function domainTable(r) {
+    const rows = r.byDomain().filter((d) => d.name);
+    if (rows.length < 2) return "";
+    return `<h3>${T("出題範囲ごとの正答率")}</h3>
+      <table class="dom-table dom-score"><thead><tr><th>${T("出題範囲（公式）")}</th><th>${T("正解")}</th><th>${T("正答率")}</th></tr></thead>
+      <tbody>${rows
+        .map((d) => {
+          const p = Math.round((d.right / d.all) * 100);
+          return `<tr class="${p < IG.EXAM_PASS * 100 ? "weak" : ""}"><td>${esc(d.name)}</td><td>${d.right}/${d.all}</td><td><span class="cov"><i style="width:${p}%"></i><b>${p}%</b></span></td></tr>`;
+        })
+        .join("")}</tbody></table>`;
+  }
+
+  /* ---------------------------------------- the study loop: today's set, review, roadmaps, search */
+  function studyView(title, lead, crumb) {
+    stashMission();
+    stopMission();
+    run = null;
+    showView("viewLearn");
+    setNav("learn");
+    renderProfile();
+    window.scrollTo(0, 0);
+    document.title = `${title} | CoreLab`;
+    $("learnTitle").textContent = title;
+    $("learnLead").textContent = lead;
+    $("learnCrumb").hidden = false;
+    $("learnCrumb").innerHTML = crumb || `<a href="#/learn">← ${T("ラーニング")}</a>`;
+  }
+  // The strip at the top of the learning page: today's set, the review queue, the streak, search
+  function studyStrip() {
+    const streak = progress.streak();
+    const due = progress.srsDue().length;
+    const done = progress.dailyDone();
+    return `<div class="study-strip">
+      <a class="study-tile ${done ? "done" : "todo"}" href="#/today"><b>${done ? "✔ " : ""}${T("今日の 5 問")}</b>
+        <small>${streak ? T("{n} 日連続", { n: streak }) : T("毎日 5 問、全分野から")}</small></a>
+      <a class="study-tile ${due ? "todo" : ""}" href="#/today"><b>${T("復習 {n} 問", { n: due })}</b>
+        <small>${due ? T("間違えた問題が戻ってきました") : progress.srsCount() ? T("次の復習を待っています（{n} 問）", { n: progress.srsCount() }) : T("間違えた問題は 1・2・4・8・16 日後に出ます")}</small></a>
+      <form class="study-tile find" id="searchAllForm" role="search">
+        <label for="searchAllQ"><b>${T("すべてから探す")}</b><small>${T("ミッション・学習問題・資格・コマンド")}</small></label>
+        <span><input type="search" id="searchAllQ" placeholder="${T("例: SELinux、ロールバック、S3")}" autocomplete="off" spellcheck="false" enterkeyhint="search"><button type="submit" aria-label="${T("検索")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button></span>
+      </form>
+    </div>
+    <h2 class="section-label big">${T("資格別ロードマップ")}</h2>
+    <div class="roadmap-cards">${IG.roadmaps
+      .map((id) => {
+        const r = IG.roadmap(id, progress);
+        if (!r) return "";
+        return `<a class="roadmap-card" href="#/roadmap/${id}" style="--tc:${(trackOf(r.cert.topic) || {}).color}">
+          <span class="cert-code">${esc(r.cert.code)}</span><span><b>${esc(r.cert.name)}</b>
+          <small>${r.done ? T("完走") : r.next ? `${T("次")}: ${esc(r.next.label)}` : ""}</small></span>
+          <span class="cov"><i style="width:${r.pct}%"></i><b>${r.pct}%</b></span></a>`;
+      })
+      .join("")}</div>`;
+  }
+  function showToday() {
+    studyView(
+      T("今日の学習"),
+      T(
+        "全分野から毎日 5 問。間違えた問題は 1・2・4・8・16 日後にもう一度出て、5 回続けて正解すると覚えたことになります。",
+      ),
+    );
+    const d = progress.daily();
+    const streak = progress.streak();
+    const done = progress.dailyDone();
+    const due = progress.srsDue();
+    const boxes = [1, 2, 3, 4, 5].map((b) => Object.values(progress.srs()).filter((r) => r.box === b).length);
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const key = IG.dayKey(IG.clock.now() - i * 864e5);
+      const on = d.last && IG.dayNum(d.last) - IG.dayNum(key) >= 0 && IG.dayNum(d.last) - IG.dayNum(key) < streak;
+      days.push(`<li class="${on ? "on" : ""}"><span>${key.slice(5).replace("-", "/")}</span></li>`);
+    }
+    $("learnBody").innerHTML = `
+      <dl class="hero-stats learn-stats">
+        <div><dt>${T("連続日数")}</dt><dd>${streak}</dd></div>
+        <div><dt>${T("最長")}</dt><dd>${d.best || 0}</dd></div>
+        <div><dt>${T("覚えた問題")}</dt><dd>${progress.data.learnt || 0}</dd></div>
+      </dl>
+      <ol class="streak-week" aria-label="${T("この 7 日間")}">${days.join("")}</ol>
+      <div class="units">
+        <article class="unit ${done ? "passed" : ""}">
+          <header><span class="unit-badge">☀</span><div><h3>${T("今日の 5 問")}</h3><small>${T("日付で決まる 5 問（全分野・入門〜応用）。毎日解くと連続日数が伸びます。")}</small></div>
+          <span class="unit-stat">${done ? T("今日は解きました") : T("未挑戦")}</span></header>
+          <footer><a class="btn primary small" href="#/daily">${done ? T("もう一度解く") : T("はじめる")}</a></footer>
+        </article>
+        <article class="unit ${due.length ? "" : "passed"}">
+          <header><span class="unit-badge">↻</span><div><h3>${T("復習 {n} 問", { n: due.length })}</h3><small>${T("間違えた問題が、忘れかけたころに戻ってきます。")}</small></div>
+          <span class="unit-stat">${due.length ? T("期限が来た問題 {n}", { n: due.length }) : T("今日の復習はありません")}</span></header>
+          <ol class="srs-boxes" aria-label="${T("復習の段階")}">${boxes.map((n, i) => `<li><b>${n}</b><span>${T("{d} 日後", { d: IG.SRS_DAYS[i] })}</span></li>`).join("")}</ol>
+          <footer>${due.length ? `<a class="btn primary small" href="#/review">${T("復習する（{n} 問）", { n: Math.min(due.length, IG.SRS_MAX) })}</a>` : `<a class="btn ghost small" href="#/learn">${T("学習問題を解く")}</a>`}</footer>
+        </article>
+      </div>`;
+  }
+  function startPractice(r, back) {
+    if (!r) {
+      location.hash = "#/today";
+      return;
+    }
+    run = r;
+    openRunView(null, back);
+    $("drillNotes").innerHTML =
+      r.meta.kind === "daily"
+        ? `<h2>${T("今日の 5 問")}</h2><p class="flat">${esc(r.meta.day)}</p><p class="muted flat">${T("全分野から日付で選ばれた 5 問です。解き終えると連続日数が伸びます。")}</p>`
+        : `<h2>${T("今日の復習")}</h2><p class="muted flat">${T("正解するたびに次の出題が 1 → 2 → 4 → 8 → 16 日後へ延び、間違えると 1 日後に戻ります。")}</p>`;
+    renderQuestion();
+  }
+  function showPracticeResult() {
+    const res = run.result();
+    const daily = run.meta.kind === "daily";
+    const day = daily ? progress.recordDaily(run.meta.day) : null;
+    const badges = progress.studyBadges();
+    progress.save();
+    renderProfile();
+    $("drillFill").style.width = "100%";
+    $("drillMain").innerHTML = `
+      <article class="qcard result-card">
+        <p class="kicker">${daily ? "DAILY" : "REVIEW"}</p>
+        <h2>${res.score === res.total ? T("全問正解！") : T("おつかれさまでした")} <span class="score">${res.score} / ${res.total}</span></h2>
+        ${day && day.first ? `<p class="levelup">🔥 ${T("{n} 日連続", { n: day.streak })}</p>` : ""}
+        ${badges.map((b) => `<p class="levelup">${IG.badges[b].icon} ${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</p>`).join("")}
+        ${res.missed.length ? `<p class="flat">${T("間違えた {n} 問は明日の復習に入りました。", { n: res.missed.length })}</p>` : ""}
+        ${res.missed.length ? `<ol class="missed">${res.missed.map((m) => `<li><b>${inlineCode(m.item.q.q, true)}</b><span class="ans">${T("正解")}: <code>${esc(m.expected)}</code></span><span class="why">${inlineCode(m.item.q.x)}</span></li>`).join("")}</ol>` : ""}
+        <footer class="result-actions"><a class="btn primary small" href="#/today">${T("今日の学習へ")}</a><a class="btn ghost small" href="#/learn">${T("ラーニング")}</a></footer>
+      </article>`;
+  }
+  function showRoadmap(certId) {
+    const r = IG.roadmap(certId, progress);
+    if (!r) {
+      location.hash = "#/learn";
+      return;
+    }
+    const tr = trackOf(r.cert.topic) || {};
+    studyView(
+      T("{cert} ロードマップ", { cert: r.cert.code }),
+      T("{name} に向けて、基礎 → 実務 → 試験範囲の補講 → 演習 → 模擬試験の順に進めます。", { name: r.cert.name }),
+      `<a href="#/learn">← ${T("ラーニング")}</a><a href="#/learn/${r.cert.topic}#cert-${r.cert.id}">${T("試験範囲")}</a>`,
+    );
+    const href = (i) =>
+      i.kind === "unit"
+        ? `#/drill/${i.topic}/${refToUrl(i.ref.split(":")[1])}`
+        : i.kind === "mission"
+          ? `#/play/${i.id}`
+          : i.kind === "timed"
+            ? `#/exam/${i.id}/timed`
+            : `#/exam/${i.id}`;
+    $("learnBody").innerHTML = `
+      <dl class="hero-stats learn-stats">
+        <div><dt>${T("進み具合")}</dt><dd>${r.pct}%</dd></div>
+        <div><dt>${T("終えたステップ")}</dt><dd>${r.count.done}/${r.count.all}</dd></div>
+        <div><dt>${T("模擬試験")}</dt><dd>${progress.examPassed(r.cert.id) ? T("合格") : T("未合格")}</dd></div>
+      </dl>
+      ${r.next ? `<p class="go"><a class="btn primary" href="${href(r.next)}">${T("次にやること")}: ${esc(r.next.label)}</a></p>` : `<p class="levelup">🗺 ${T("このロードマップを完走しました。")}</p>`}
+      <ol class="roadmap" style="--tc:${tr.color || "#d9783f"}">${r.steps
+        .map(
+          (
+            st,
+            n,
+          ) => `<li class="${st.items.every((i) => i.done) ? "done" : ""}"><h3><span>${n + 1}</span>${esc(st.title)}</h3>
+          <ul>${st.items.map((i) => `<li class="${i.done ? "done" : ""}"><a href="${href(i)}">${i.done ? "✔" : "○"} ${esc(i.label)}</a></li>`).join("")}</ul></li>`,
+        )
+        .join("")}</ol>`;
+  }
+  function showSearch(q) {
+    studyView(T("すべてから探す"), T("ミッション・学習問題・資格・コマンド辞典をまとめて検索します。"));
+    const r = IG.searchAll(q);
+    const n = r.missions.length + r.units.length + r.questions.length + r.certs.length + r.commands.length;
+    const sec = (title, list, row) =>
+      list.length
+        ? `<h2 class="section-label big">${title}（${list.length}）</h2><ul class="search-hits">${list.map(row).join("")}</ul>`
+        : "";
+    const tname = (t) => esc((trackOf(t) || {}).short || (trackOf(t) || {}).name || "");
+    $("learnBody").innerHTML = `
+      <form class="search-page find" id="searchAllForm" role="search">
+        <input type="search" id="searchAllQ" value="${esc(q)}" placeholder="${T("例: SELinux、ロールバック、S3")}" aria-label="${T("すべてから探す")}" autocomplete="off" spellcheck="false" enterkeyhint="search">
+        <button class="btn primary small" type="submit">${T("検索")}</button>
+      </form>
+      ${q.trim() && !n ? `<p class="muted">${T("「{q}」に当てはまるものが見つかりませんでした。", { q: esc(q) })}</p>` : ""}
+      ${sec(T("ミッション"), r.missions, (h) => `<li><a href="#/play/${h.id}"><b>${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
+      ${sec(T("問題集"), r.units, (h) => `<li><a href="#/drill/${h.topic}/${refToUrl(h.ref.split(":")[1])}"><b>${tname(h.topic)} · ${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
+      ${sec(T("学習問題"), r.questions, (h) => `<li><a href="#/q/${encodeURIComponent(h.id)}"><b>${esc(h.title)}</b><small>${tname(h.topic)} · ${esc(h.text)}</small></a></li>`)}
+      ${sec(T("資格"), r.certs, (h) => `<li><a href="#/learn/${h.topic}#cert-${h.id}"><b>${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
+      ${sec(T("コマンド辞典"), r.commands, (h) => (h.kind === "task" ? `<li><a href="#/ref/t/${encodeURIComponent(h.item.id)}"><b>${esc(h.item.q)}</b><small><code>${esc(h.item.do[0][0])}</code></small></a></li>` : `<li><a href="#/ref/c/${encodeURIComponent(h.item.name)}"><b><code>${esc(h.item.name)}</code></b><small>${esc(IG.cmdref.lead(h.item.ja))}</small></a></li>`))}`;
+    if (!q.trim()) $("searchAllQ").focus();
+  }
+  // One question on its own (from the search): asked as a one-question practice run
+  function startOneQuestion(id) {
+    const v = IG.question(id);
+    if (!v) {
+      location.hash = "#/learn";
+      return;
+    }
+    run = new IG.Run(
+      [{ q: v.q, topic: v.topic, order: v.q.c ? v.q.c.map((_, i) => i).sort(() => Math.random() - 0.5) : null }],
+      {
+        kind: "one",
+        key: "one",
+        title: IG.unitName(v.unit),
+        pass: 1,
+        practice: true,
+      },
+    );
+    openRunView(trackOf(v.topic), `#/learn/${v.topic}`);
+    $("drillNotes").innerHTML =
+      `<h2>${T("要点")}</h2><ul class="points">${v.unit.points.map((p) => `<li>${inlineCode(p, true)}</li>`).join("")}</ul>
+      <p class="flat"><a href="#/drill/${v.topic}/${refToUrl(IG.unitRef(v.topic, v.unit).split(":")[1])}">${T("この問題集を最初から解く")}</a></p>`;
+    renderQuestion();
+  }
+  document.addEventListener("submit", (e) => {
+    const f = /** @type {HTMLElement} */ (e.target);
+    if (!f || f.id !== "searchAllForm") return;
+    e.preventDefault();
+    const q = /** @type {HTMLInputElement} */ ($("searchAllQ")).value.trim();
+    location.hash = `#/search?q=${encodeURIComponent(q)}`;
+  });
 
   /* ------------------------------------------------------------ mission */
   function stopMission() {
@@ -1347,9 +1600,18 @@
       const [topic, unit] = [m[1], urlToRef(m[2])];
       return withTerminal(() => startDrill(topic, unit));
     }
-    if ((m = h.match(/^#\/exam\/([\w.-]+)/))) {
-      const id = m[1];
-      return withTerminal(() => startExam(id));
+    if ((m = h.match(/^#\/exam\/([\w.-]+?)(\/timed)?$/))) {
+      const [id, timed] = [m[1], !!m[2]];
+      return withTerminal(() => startExam(id, timed));
+    }
+    if (h === "#/today") return showToday();
+    if (h === "#/daily") return withTerminal(() => startPractice(IG.dailyRun(), "#/today"));
+    if (h === "#/review") return withTerminal(() => startPractice(IG.srsRun(progress), "#/today"));
+    if ((m = h.match(/^#\/roadmap\/([\w.-]+)$/))) return showRoadmap(m[1]);
+    if ((m = h.match(/^#\/search(?:\?q=(.*))?$/))) return showSearch(m[1] ? decode(m[1]) : "");
+    if ((m = h.match(/^#\/q\/(.+)$/))) {
+      const id = decode(m[1]);
+      return withTerminal(() => startOneQuestion(id));
     }
     if ((m = h.match(/^#\/learn(?:\/([\w-]+))?/))) return showLearn(m[1]);
     if (h === "#/changes") return showChanges();

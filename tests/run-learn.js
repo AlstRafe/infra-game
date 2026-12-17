@@ -179,12 +179,12 @@ else {
 if (IG.reviewRun(r1)) fail("review: a perfect run offers a review");
 console.log(`PASS  review      ${missed} missed questions asked again, nothing recorded`);
 
+const mem = () => {
+  const m = {};
+  return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => (m[k] = String(v)) };
+};
 /* ---------------------------------------------------------------- backup (export / import) */
 {
-  const mem = () => {
-    const m = {};
-    return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => (m[k] = String(v)) };
-  };
   const home = new IG.Progress(mem());
   home.record(IG.mission("basics-01"), { stars: 3, time: 100, hints: 0, xp: 150, fast: true });
   const hr = IG.drillRun("docker", 1);
@@ -216,6 +216,107 @@ console.log(`PASS  review      ${missed} missed questions asked again, nothing r
   if (new IG.Progress(away.storage).data.xp !== want) fail("backup: the merge was not saved");
 }
 console.log("PASS  backup      export, merge on import (best results, XP again, badges), bad files refused");
+
+/* ---------------------------------------------------------------- study loop (js/game/study.js) */
+{
+  const all = IG.allQuestions();
+  if (all.length !== questions) fail(`study: ${all.length} question ids for ${questions} questions`);
+  if (new Set(all.map((x) => x.id)).size !== all.length) fail("study: question ids repeat");
+  for (const x of all)
+    if (IG.qid(x.q) !== x.id || IG.question(x.id).q !== x.q) fail(`study: id ${x.id} not round-trip`);
+  // spaced repetition: wrong → box 1 due tomorrow; right moves up; right in box 5 = learnt
+  const p = new IG.Progress(mem());
+  const q = all[0].q;
+  p.srsAnswer(q, false, "2026-12-01");
+  if (p.srsDue("2026-12-01").length || p.srsDue("2026-12-02")[0] !== all[0].id)
+    fail("study: wrong answer not due next day");
+  let day = IG.dayNum("2026-12-02");
+  const key = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+  for (let i = 0; i < 4; i++) {
+    const r = p.srsAnswer(q, true, key(day));
+    if (!r || r.box !== i + 2 || r.due !== day + IG.SRS_DAYS[i + 1])
+      fail(`study: box after ${i + 1} right answers ${JSON.stringify(r)}`);
+    day = r.due;
+  }
+  if (p.srsAnswer(q, true, key(day)) !== "learnt" || p.srsCount() || p.data.learnt !== 1)
+    fail("study: 5 right answers did not learn the question");
+  if (p.srsAnswer(all[1].q, true, "2026-12-01")) fail("study: a right answer of a new question entered the review");
+  // review run + practice runs record nothing as drills
+  p.srsAnswer(all[2].q, false, "2026-12-01");
+  const rr = IG.srsRun(p, Math.random, "2026-12-05");
+  if (!rr || rr.items.length !== 1) fail("study: review run");
+  else if (p.recordRun(rr, rr.result()).gain || Object.keys(p.drills()).length) fail("study: review run recorded");
+  if (IG.srsRun(p, Math.random, "2026-12-01")) fail("study: review run before the due day");
+  // daily set: 5 different questions, the same all day, another set the next day
+  const d1 = IG.dailyIds("2026-12-17");
+  if (d1.length !== IG.DAILY_SIZE || new Set(d1).size !== d1.length || !d1.every((id) => IG.question(id)))
+    fail(`study: daily set ${d1}`);
+  if (JSON.stringify(IG.dailyIds("2026-12-17")) !== JSON.stringify(d1)) fail("study: daily set changes within a day");
+  if (JSON.stringify(IG.dailyIds("2026-12-18")) === JSON.stringify(d1)) fail("study: daily set repeats the next day");
+  // streak: consecutive days count up, a missed day starts again, the same day counts once
+  const s = new IG.Progress(mem());
+  for (const k of ["2026-12-01", "2026-12-02", "2026-12-02", "2026-12-03"]) s.recordDaily(k);
+  if (s.streak("2026-12-03") !== 3 || s.streak("2026-12-04") !== 3 || s.streak("2026-12-05") !== 0)
+    fail(`study: streak ${JSON.stringify(s.daily())}`);
+  s.recordDaily("2026-12-06");
+  const dd = s.daily();
+  if (dd.streak !== 1 || dd.best !== 3 || dd.days !== 4) fail(`study: streak after a gap ${JSON.stringify(dd)}`);
+  if (!s.studyBadges().includes("daily")) fail("study: daily badge");
+  for (let i = 7; i < 14; i++) s.recordDaily(`2026-12-${String(i).padStart(2, "0")}`);
+  if (!s.studyBadges().includes("streak7")) fail("study: 7-day badge");
+  // stored data survives a reload; broken data is dropped
+  s.save();
+  const back = new IG.Progress(s.storage);
+  if (back.daily().best !== s.daily().best) fail("study: daily not kept");
+  const bad = IG.Progress.clean({
+    srs: { a: { box: 9, due: 1 }, b: { box: 1, due: "x" }, c: { box: 2, due: 5 } },
+    daily: { last: "x", streak: -1 },
+  });
+  if (Object.keys(bad.srs).join() !== "c" || bad.daily.last !== "" || bad.daily.streak !== 0)
+    fail(`study: clean ${JSON.stringify(bad)}`);
+  // import keeps the longer streak and the review queue
+  const other = new IG.Progress(mem());
+  other.srsAnswer(all[3].q, false, "2026-12-01");
+  other.recordDaily("2026-12-01");
+  const merged = new IG.Progress(mem());
+  merged.import(s.export());
+  merged.import(other.export());
+  if (merged.daily().best !== s.daily().best || !merged.srs()[all[3].id])
+    fail("study: import did not merge the study loop");
+  // roadmaps: every featured one exists, starts at 0% and its steps link to real things
+  for (const id of IG.roadmaps) {
+    const r = IG.roadmap(id, new IG.Progress(mem()));
+    if (!r || r.pct !== 0 || r.steps.length < 4 || !r.next) fail(`study: roadmap ${id}`);
+    for (const st of r ? r.steps : [])
+      for (const it of st.items)
+        if (
+          it.kind === "mission" ? !IG.mission(it.id) : it.kind === "unit" ? !IG.drillUnit(it.ref).unit : !IG.cert(it.id)
+        )
+          fail(`study: roadmap ${id} links to a missing ${it.kind} ${it.ref || it.id}`);
+  }
+  for (const c of IG.certs) if (!IG.roadmap(c.id, new IG.Progress(mem()))) fail(`study: no roadmap for ${c.id}`);
+  // timed mock exam: time up marks the rest wrong; the timed pass is remembered
+  const te = IG.timedExamRun("cka", 10);
+  if (!te.meta.timed || te.meta.limit !== te.items.length * IG.EXAM_SECONDS_PER_Q) fail("study: timed exam meta");
+  te.answer(0);
+  te.next();
+  te.timeUp();
+  if (!te.done || te.answers.length !== te.items.length || te.answers.slice(1).some((a) => a.correct))
+    fail("study: time up");
+  const tp = new IG.Progress(mem());
+  const te2 = IG.timedExamRun("cka", 10);
+  tp.recordRun(te2, { score: 10, total: 10, pct: 1, passed: true, missed: [], time: 1 });
+  if (!tp.exam("cka").timed || !tp.data.badges.includes("timed")) fail("study: timed pass not kept");
+  if (te.byDomain().reduce((n, d) => n + d.all, 0) !== te.items.length) fail("study: by domain");
+  // full-text search finds each kind
+  const hits = IG.searchAll("SELinux");
+  if (!hits.units.length && !hits.questions.length) fail("study: search SELinux found no questions");
+  const m = IG.searchAll(IG.mission("k8s-03").title);
+  if (!m.missions.some((x) => x.id === "k8s-03")) fail("study: search by mission title");
+  if (!IG.searchAll("CKA").certs.some((c) => c.id === "cka")) fail("study: search by cert code");
+  if (IG.searchAll("").missions.length) fail("study: empty search");
+}
+console.log("PASS  study       question ids, spaced repetition, daily set + streak, roadmaps, timed exam, search");
 
 /* ---------------------------------------------------------------- missions ↔ drills */
 const linked = IG.missions.filter((m) => !m.sandbox && IG.drillsForMission(m.id).length);

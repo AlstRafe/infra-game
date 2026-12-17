@@ -324,7 +324,7 @@
   };
   // One path for both kinds: run.meta.key is "<topic>:<ref>" or "exam:<certId>".
   P.recordRun = function (run, result) {
-    if (run.meta.review) return { gain: 0, newBadges: [], rankUp: null };
+    if (run.meta.review || run.meta.practice) return { gain: 0, newBadges: [], rankUp: null };
     const exam = run.meta.kind === "exam";
     const store = exam ? (this.data.exams = this.data.exams || {}) : this.drills();
     const key = exam ? run.meta.cert.id : run.meta.key;
@@ -334,6 +334,7 @@
     store[key] = {
       best: Math.max(prev.best || 0, result.pct),
       passed: prev.passed || result.passed,
+      ...(prev.timed || (run.meta.timed && result.passed) ? { timed: true } : {}),
       plays: (prev.plays || 0) + 1,
       last: Date.now(),
     };
@@ -346,6 +347,8 @@
       }
     };
     if (result.passed) give(exam ? "exam" : "study");
+    if (exam && run.meta.timed && result.passed) give("timed");
+    if (this.studyBadges) newBadges.push(...this.studyBadges());
     if (!exam && result.passed && Number(run.meta.unit.n) === IG.levels.length) give("expert");
     if (IG.drillTopics().every((t) => IG.drills[t].levels.every((l) => this.drillPassed(t, l.n)))) give("sage");
     this.save();

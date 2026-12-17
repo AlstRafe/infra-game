@@ -4627,3 +4627,239 @@ code[data-ref-cmd]:hover {
 body.loading {
   cursor: progress;
 }
+
+/* ------------------------------------------------------------ study loop: today's set, review, roadmaps, search */
+.study-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 16px;
+  margin: 32px 0 8px;
+}
+.study-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  background: var(--alt);
+  color: var(--ink);
+  text-decoration: none;
+  border-left: 3px solid var(--line);
+}
+.study-tile.todo {
+  border-left-color: var(--brand);
+}
+.study-tile.done {
+  border-left-color: var(--ok);
+}
+a.study-tile:hover {
+  background: var(--mark);
+}
+.study-tile b {
+  font-size: 17px;
+}
+.study-tile small {
+  color: var(--soft);
+  font-size: 14px;
+}
+.study-tile.find span,
+.search-page {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.study-tile.find input,
+.search-page input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 7px 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--screen);
+  color: var(--ink);
+}
+.study-tile.find button {
+  width: 38px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--screen);
+  color: var(--ink);
+  cursor: pointer;
+}
+.study-tile.find svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.search-page {
+  margin: 28px 0 8px;
+  max-width: 40rem;
+}
+.roadmap-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+}
+.roadmap-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 14px 0 0;
+  border-top: 2px solid var(--tc, var(--line));
+  color: var(--ink);
+  text-decoration: none;
+}
+.roadmap-card small {
+  display: block;
+  color: var(--soft);
+  font-size: 14px;
+}
+.roadmap-card .cov {
+  grid-column: 1 / -1;
+}
+.roadmap-card:hover b {
+  color: var(--link);
+}
+.roadmap {
+  list-style: none;
+  margin: 28px 0;
+  padding: 0;
+  counter-reset: step;
+}
+.roadmap > li {
+  position: relative;
+  padding: 0 0 26px 44px;
+  border-left: 2px solid var(--line);
+  margin-left: 14px;
+}
+.roadmap > li.done {
+  border-left-color: var(--ok);
+}
+.roadmap > li:last-child {
+  border-left-color: transparent;
+}
+.roadmap h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+.roadmap h3 span {
+  position: absolute;
+  left: -15px;
+  top: -2px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  border: 2px solid var(--tc);
+  font: 700 13px var(--mono);
+}
+.roadmap > li.done h3 span {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--on-ok);
+}
+.roadmap ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.roadmap ul li.done a {
+  color: var(--soft);
+}
+.streak-week {
+  list-style: none;
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 28px;
+  padding: 0;
+}
+.streak-week li {
+  flex: 1;
+  max-width: 64px;
+  padding: 8px 0;
+  text-align: center;
+  font: 12.5px var(--mono);
+  color: var(--dim);
+  background: var(--alt);
+}
+.streak-week li.on {
+  background: color-mix(in srgb, var(--brand) 30%, var(--alt));
+  color: var(--ink);
+}
+.srs-boxes {
+  list-style: none;
+  display: flex;
+  margin: 10px 0;
+  padding: 0;
+}
+.srs-boxes li {
+  flex: 1;
+  text-align: center;
+  border: 1px solid var(--edge);
+  padding: 4px 2px;
+}
+.srs-boxes li + li {
+  border-left-width: 0;
+}
+.srs-boxes b {
+  display: block;
+  font: 700 15px var(--mono);
+}
+.srs-boxes span {
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.search-hits {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+}
+.search-hits a {
+  display: block;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+.search-hits a:hover b {
+  color: var(--link);
+}
+.search-hits small {
+  display: block;
+  color: var(--soft);
+  font-size: 14px;
+}
+.ref-more {
+  margin: 12px 0 0;
+}
+.cert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.dom-score tr.weak td:first-child {
+  color: var(--bad);
+}
+.dom-score .cov {
+  min-width: 90px;
+}
+#drillCount.low {
+  color: var(--bad);
+  font-weight: 700;
+}
+.timed-note {
+  color: var(--warn);
+}
+.study-tile label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

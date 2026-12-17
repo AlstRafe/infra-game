@@ -333,6 +333,28 @@
       if (Array.isArray(raw.badges)) out.badges = raw.badges.filter((b) => typeof b === "string");
       if (typeof raw.seenIntro === "boolean") out.seenIntro = raw.seenIntro;
       if (Number.isFinite(raw.created)) out.created = raw.created;
+      // the study loop (js/game/study.js): spaced-repetition boxes and the daily streak
+      if ("srs" in raw) {
+        out.srs = {};
+        for (const [k, r] of Object.entries(records(raw.srs)))
+          if (Number.isInteger(r.box) && r.box >= 1 && r.box <= 5 && Number.isFinite(r.due))
+            out.srs[k] = { box: r.box, due: r.due };
+      }
+      const d = raw.daily;
+      if (d && typeof d === "object" && !Array.isArray(d)) {
+        const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+        out.daily = {
+          last: /^\d{4}-\d\d-\d\d$/.test(d.last) ? d.last : "",
+          streak: n(d.streak),
+          best: n(d.best),
+          days: n(d.days),
+        };
+      }
+      if (Number.isInteger(raw.learnt) && raw.learnt >= 0) out.learnt = raw.learnt;
+      if ("history" in raw && Array.isArray(raw.history))
+        out.history = raw.history.filter(
+          (h) => h && typeof h === "object" && typeof h.id === "string" && Array.isArray(h.lines),
+        );
       return out;
     }
     save() {
@@ -393,6 +415,8 @@
       if (IG.missionsOf(m.track).every((x) => this.cleared(x.id))) give(m.track);
       // the free lab has no objectives and is never cleared, so it does not count
       if (IG.missions.every((x) => x.sandbox || this.cleared(x.id))) give("all");
+      if (result.rewound && result.stars > 0) give("rewind");
+      if (IG.studyBadges) newBadges.push(...IG.studyBadges(this));
       this.save();
       const after = this.rank();
       return { gain, newBadges, rankUp: after.idx > before.idx ? after.cur : null };
@@ -434,6 +458,7 @@
           } else {
             into[k].best = Math.max(num(a.best), num(r.best));
             into[k].passed = !!(a.passed || r.passed);
+            if (a.timed || r.timed) into[k].timed = true;
           }
         }
         return into;
@@ -441,6 +466,28 @@
       merge(mine.missions, d.missions, "time");
       if (d.drills) mine.drills = merge(mine.drills || {}, d.drills, "score");
       if (d.exams) mine.exams = merge(mine.exams || {}, d.exams, "score");
+      // study loop: keep the longer streak record and every question still being reviewed
+      const extra = Progress.clean(d);
+      if (extra.srs) mine.srs = Object.assign({}, extra.srs, mine.srs || {});
+      if (extra.daily) {
+        const a = mine.daily || { last: "", streak: 0, best: 0, days: 0 };
+        const b = extra.daily;
+        const newer = b.last > a.last ? b : a;
+        mine.daily = {
+          last: newer.last,
+          streak: newer.streak,
+          best: Math.max(a.best, b.best),
+          days: Math.max(a.days, b.days),
+        };
+      }
+      mine.learnt = Math.max(mine.learnt || 0, extra.learnt || 0);
+      if (extra.history) {
+        const seen = new Set((mine.history || []).map((h) => `${h.id}@${h.at}`));
+        mine.history = (mine.history || [])
+          .concat(extra.history.filter((h) => !seen.has(`${h.id}@${h.at}`)))
+          .sort((x, y) => (y.at || 0) - (x.at || 0))
+          .slice(0, Progress.HISTORY_MAX);
+      }
       const known = new Set(Object.keys(IG.badges));
       for (const b of d.badges || []) if (known.has(b) && !mine.badges.includes(b)) mine.badges.push(b);
       mine.seenIntro = true;
@@ -463,5 +510,6 @@
       return { done: list.filter((m) => this.cleared(m.id)).length, total: list.length };
     }
   }
+  Progress.HISTORY_MAX = 100; // past mission plays kept for the history export
   IG.Progress = Progress;
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -214,13 +214,15 @@
         const elsewhere = this.s.topic ? R.search(q, { limit: 40 }).length : 0;
         this.list.innerHTML = `<div class="ref-empty"><p>${T("「{q}」に当てはまるものが見つかりませんでした。", { q: esc(q) })}</p>
           ${elsewhere ? `<p><button type="button" class="btn ghost small" data-topic="${this.s.topic}">${T("すべての分野で探す（{n} 件）", { n: elsewhere })}</button></p>` : ""}
+          <p><a href="#/search?q=${encodeURIComponent(q)}">${T("ミッション・学習問題・資格からも探す")} →</a></p>
           <p class="muted">${T("言い換えると見つかることがあります（例:「消したい」→「削除」、「重い」→「CPU」「負荷」）。コマンド名の一部でも探せます。")}</p></div>`;
         return;
       }
       const n = { task: 0, cmd: 0 };
       for (const h of this.hits) n[h.kind]++;
       this.list.innerHTML = `<p class="ref-count">${n.task ? T("レシピ {n}", { n: n.task }) : ""}${n.task && n.cmd ? " · " : ""}${n.cmd ? T("コマンド {n}", { n: n.cmd }) : ""}</p>
-        <ul class="ref-items">${this.hits.map((h) => this.item(h.kind, h.item)).join("")}</ul>`;
+        <ul class="ref-items">${this.hits.map((h) => this.item(h.kind, h.item)).join("")}</ul>
+        <p class="ref-more"><a href="#/search?q=${encodeURIComponent(q)}">${T("ミッション・学習問題・資格からも探す")} →</a></p>`;
     }
     item(kind, it) {
       if (kind === "task") {

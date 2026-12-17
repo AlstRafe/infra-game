@@ -104,6 +104,12 @@ const ODD_HASHES = [
   "#/drill/nope/1",
   "#/exam/constructor",
   "#/exam/nope",
+  "#/exam/nope/timed",
+  "#/roadmap/nope",
+  "#/roadmap/__proto__",
+  "#/search?q=%E0%A4%A",
+  "#/q/nope",
+  "#/q/__proto__:1:0",
   "#/nope",
 ];
 
@@ -188,7 +194,21 @@ const ODD_HASHES = [
     await page.keyboard.type("disk");
     await look(page, "search modal");
     await page.keyboard.press("Escape");
-    for (const h of ["#/learn", "#/changes", "#/ref", "#/ref?q=disk", "#/ref?q=zzqqzz", ...ODD_HASHES])
+    for (const h of [
+      "#/learn",
+      "#/today",
+      "#/roadmap/cka",
+      "#/roadmap/rhcsa",
+      "#/roadmap/saa-c03",
+      "#/search?q=SELinux",
+      "#/search?q=zzqqzz",
+      "#/search",
+      "#/changes",
+      "#/ref",
+      "#/ref?q=disk",
+      "#/ref?q=zzqqzz",
+      ...ODD_HASHES,
+    ])
       await go(page, h);
     for (const t of info.tracks) {
       await go(page, "#/learn/" + t);
@@ -250,6 +270,9 @@ const ODD_HASHES = [
     for (const h of [
       ...pick(info.drills, 4).map((d) => "#/drill/" + d),
       ...pick(info.exams, 2).map((e) => "#/exam/" + e),
+      "#/exam/cka/timed",
+      "#/daily",
+      "#/q/linux:1:0",
     ]) {
       await go(page, h);
       for (let k = 0; k < 60; k++) {
@@ -287,7 +310,7 @@ const ODD_HASHES = [
     }
     stamp("drills");
     // the home and learning pages again, now with results, ranks and badges
-    for (const h of ["#/", "#/learn", ...info.tracks.map((t) => "#/learn/" + t)])
+    for (const h of ["#/", "#/learn", "#/today", "#/review", ...info.tracks.map((t) => "#/learn/" + t)])
       await go(page, h, `${h} with progress`);
 
     // 4. progress file: export, a broken import, reset
