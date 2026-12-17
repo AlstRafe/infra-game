@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "day": "2026-12-18",
+      "kind": "new",
+      "pr": [28],
+      "ja": "vi と nano が本物に近くなりました。vi は NORMAL モードで開き、dd・yy・p・u・/検索・:%s などが使えます。journalctl は -p の範囲、-o json、--list-boots などに対応しました。新ミッション「抜き打ち障害訓練」は挑戦ごとに違う故障が起きます。",
+      "ko": "vi와 nano가 실제와 더 가까워졌습니다. vi는 NORMAL 모드로 열리며 dd, yy, p, u, /검색, :%s 등을 쓸 수 있습니다. journalctl은 -p 범위, -o json, --list-boots 등을 지원합니다. 새 미션 '불시 장애 훈련'은 도전할 때마다 다른 고장이 일어납니다.",
+      "en-GB": "vi and nano now behave like the real thing. vi opens in NORMAL mode with dd, yy, p, u, / search, :%s and more. journalctl supports -p ranges, -o json, --list-boots and more. The new mission \"Surprise outage drill\" breaks something different on every attempt.",
+      "zh-TW": "vi 與 nano 更接近真實環境。vi 以 NORMAL 模式開啟，可用 dd、yy、p、u、/搜尋、:%s 等。journalctl 支援 -p 範圍、-o json、--list-boots 等。新任務「突擊故障演練」每次挑戰都會發生不同的故障。"
+    },
+    {
       "day": "2026-12-17",
       "kind": "new",
       "pr": [27],
