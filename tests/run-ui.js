@@ -252,6 +252,17 @@ const ODD_HASHES = [
     await type(page, "vi /tmp/x.txt");
     await settle(page, 200);
     await look(page, "editor");
+    // vi keys: insert, back to NORMAL, delete a line, undo, search, an ex command
+    for (const k of ["i", "a", "b", "c", "Enter", "d", "Escape", "d", "d", "u", "/"]) await page.keyboard.press(k);
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Enter");
+    await look(page, "vi keys");
+    await page.click("#editorCancel").catch(() => {});
+    await type(page, "nano /tmp/y.txt");
+    await settle(page, 200);
+    await page.keyboard.type("line one");
+    for (const k of ["Control+k", "Control+u", "Control+g", "Control+x"]) await page.keyboard.press(k);
+    await look(page, "nano");
     await page.click("#editorCancel").catch(() => {});
     // the staged hints up to the answer, and 巻き戻し
     for (let k = 0; k < 4; k++) {

@@ -1374,6 +1374,26 @@ const T = [
     ],
     /aaa[\s\S]*rhel/,
   ],
+  // journalctl: identifiers, field matches, priorities, output formats, boots
+  ["journalctl -t -o cat", "sudo journalctl -t CRON -o cat", /^\(root\) CMD/],
+  ["journalctl -o json", "sudo journalctl -t CRON -o json | jq -r .SYSLOG_IDENTIFIER", { out: "CRON" }],
+  ["journalctl _COMM=", "sudo journalctl _COMM=cron -o cat | head -1", /CMD/],
+  ["journalctl -o short-iso", "sudo journalctl -n 1 -o short-iso", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+0000 /],
+  ["journalctl -p bad", "sudo journalctl -p loud", { err: /Failed to parse log level 'loud'/, code: 1 }],
+  ["journalctl -o bad", "sudo journalctl -o fancy", { err: /Unknown output format 'fancy'/, code: 1 }],
+  ["journalctl -b -1", "sudo journalctl -b -1", { err: /No such boot ID/, code: 1 }],
+  ["journalctl --list-boots", "journalctl --list-boots", /^ 0 [0-9a-f]{32} /],
+  [
+    "journalctl -p warning..err",
+    [
+      "ssh srv1",
+      'echo "server { listn 81; }" | sudo tee /etc/nginx/conf.d/bad.conf >/dev/null',
+      "sudo systemctl restart nginx",
+      "journalctl -u nginx -p warning..err -o cat | grep -c emerg",
+    ],
+    { out: "1" },
+  ],
+  ["journalctl -n 1 -r", "sudo journalctl -r -n 1 | wc -l", { out: "1" }],
 ];
 
 const args = process.argv.slice(2);

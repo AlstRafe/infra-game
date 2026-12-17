@@ -49,6 +49,47 @@ for (const m of IG.missions) {
   );
   if (!ok || verbose) console.log(log.map((l) => "    " + l.replace(/\n/g, "\n    ")).join("\n"));
 }
+// The fault-injection drill (missions/chaos.js): every fault is solvable, none is done at the start, and
+// a fix that does not survive a reboot (start without enable) does not clear the last objective
+if (!only || only === "basics-09") {
+  const m = IG.mission("basics-09");
+  for (let k = 0; k < IG.chaosFaults.length; k++) {
+    IG.chaosFault = k;
+    IG.clock.offset = 0;
+    const s = new IG.Session(m);
+    s.evaluate();
+    const early = s.done.some(Boolean);
+    for (const st of m.solution) {
+      IG.clock.offset += 15000;
+      s.run(typeof st === "function" ? st(s.world) : st);
+    }
+    const ok = !early && s.completed;
+    if (!ok) failed++;
+    console.log(`${ok ? "PASS" : "FAIL"}  chaos      ${IG.chaosFaults[k]}${early ? " (done at start)" : ""}`);
+  }
+  IG.chaosFault = 0; // stopped: start only, then reboot
+  IG.clock.offset = 0;
+  const s = new IG.Session(m);
+  for (const c of [
+    "curl -I http://web-09/",
+    "ssh web-09",
+    "systemctl status nginx",
+    "sudo systemctl start nginx",
+    "exit",
+    "curl -I http://web-09/",
+    "ssh web-09",
+    "sudo reboot",
+    "curl -I http://web-09/",
+  ]) {
+    IG.clock.offset += 15000;
+    s.run(c);
+  }
+  if (!s.done[2] || s.done[3]) {
+    failed++;
+    console.log(`FAIL  chaos      start without enable cleared the reboot objective ${JSON.stringify(s.done)}`);
+  } else console.log("PASS  chaos      start without enable does not survive the reboot");
+  IG.chaosFault = undefined;
+}
 // 巻き戻し and the last hint stage: half the solution, a stray command undone, then the rest must still
 // clear the mission; every objective has model-answer steps (Session.answerFor)
 if (!only || only === "rewind") {

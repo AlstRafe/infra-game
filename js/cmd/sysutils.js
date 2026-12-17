@@ -1812,7 +1812,180 @@
       };
     return C.systemctl([action, name], ctx);
   };
+  /* journalctl: what the stored lines can't answer by themselves is done here — priorities (-p err,
+   * -p warning..err), --until, -t/--identifier, FIELD=VALUE matches (_SYSTEMD_UNIT= _PID= _COMM=
+   * SYSLOG_IDENTIFIER=), output formats (-o short-iso / cat / json / json-pretty / verbose), --list-boots,
+   * -b, --disk-usage, --vacuum-*. The lines themselves come from journalBase() below. */
+  const PRIO = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"];
+  const prioOf = (msg) =>
+    /kernel panic|\bcrit(ical)?\b|\bfatal\b/i.test(msg)
+      ? 2
+      : /\[emerg\]|error|fail|denied|refused|exited|cannot|unable|segfault|out of memory|oom-kill/i.test(msg)
+        ? 3
+        : /warn/i.test(msg)
+          ? 4
+          : /^(Starting|Stopping|Reloading) /.test(msg)
+            ? 5
+            : 6;
+  const prioLevel = (v) => {
+    const t = String(v).toLowerCase();
+    if (/^[0-7]$/.test(t)) return Number(t);
+    const i = PRIO.indexOf(t === "error" ? "err" : t === "warn" ? "warning" : t === "panic" ? "emerg" : t);
+    return i;
+  };
   C.journalctl = (argv, ctx) => {
+    const a = argv.slice();
+    const take = (names, hasValue = true) => {
+      const out = [];
+      for (let i = 0; i < a.length; i++) {
+        const w = a[i];
+        const eq = names.find((n) => n.startsWith("--") && w.startsWith(n + "="));
+        if (eq) {
+          out.push(w.slice(eq.length + 1));
+          a.splice(i--, 1);
+        } else if (names.includes(w)) {
+          out.push(hasValue ? a[i + 1] : true);
+          a.splice(i--, hasValue ? 2 : 1);
+        } else if (hasValue && names.some((n) => /^-\w$/.test(n) && w.startsWith(n) && w.length > 2)) {
+          out.push(w.slice(2));
+          a.splice(i--, 1);
+        }
+      }
+      return out;
+    };
+    const h = ctx.host;
+    if (take(["--list-boots"], false).length)
+      return ` 0 ${U.hex(h.name + "boot", 32)} ${new Date(h.bootAt || ctx.world.now() - 36e5).toUTCString().replace(" GMT", " UTC")}—${new Date(ctx.world.now()).toUTCString().replace(" GMT", " UTC")}\n`;
+    if (take(["--disk-usage"], false).length) return "Archived and active journals take up 24.0M in the file system.\n";
+    const vac = take(["--vacuum-size", "--vacuum-time", "--vacuum-files"]);
+    if (vac.length) {
+      if (!root(ctx)) return { stderr: "Failed to open directory: Permission denied\n", code: 1 };
+      return "Vacuuming done, freed 0B of archived journals from /var/log/journal.\n";
+    }
+    const boot = take(["-b", "--boot"], false);
+    // -b -1: the simulator keeps one boot
+    if (boot.length && /^-[1-9]$/.test(a[0] || "")) {
+      const off = a.shift();
+      return {
+        stderr: `Data from the specified boot (${off}) is not available: No such boot ID in journal\n`,
+        code: 1,
+      };
+    }
+    const out = (take(["-o", "--output"]).pop() || "short").toLowerCase();
+    const OUTS = [
+      "short",
+      "short-iso",
+      "short-precise",
+      "short-full",
+      "cat",
+      "json",
+      "json-pretty",
+      "verbose",
+      "with-unit",
+    ];
+    if (!OUTS.includes(out)) return { stderr: `Unknown output format '${out}'.\n`, code: 1 };
+    const prioArg = take(["-p", "--priority"]).pop();
+    let pmin = 0,
+      pmax = 7;
+    if (prioArg !== undefined) {
+      const [x, y] = String(prioArg).split("..");
+      const lx = prioLevel(x),
+        ly = y === undefined ? null : prioLevel(y);
+      if (lx < 0 || ly === -1) return { stderr: `Failed to parse log level '${prioArg}'.\n`, code: 1 };
+      if (ly === null) pmax = lx;
+      else [pmin, pmax] = [Math.min(lx, ly), Math.max(lx, ly)];
+    }
+    const until = take(["-U", "--until"]).pop();
+    const idents = take(["-t", "--identifier"]);
+    const n = take(["-n", "--lines"]).pop();
+    const reverse = take(["-r", "--reverse"], false).length > 0;
+    const end = take(["-e", "--pager-end"], false).length > 0;
+    take(["--no-pager", "-q", "--quiet", "--utc", "-a", "--all", "--no-hostname", "-l", "--full"], false);
+    const matches = [];
+    for (let i = 0; i < a.length; i++)
+      if (/^[A-Z_]+=/.test(a[i])) {
+        const [k, ...v] = a[i].split("=");
+        matches.push([k, v.join("=")]);
+        a.splice(i--, 1);
+      }
+    // _SYSTEMD_UNIT=nginx.service is -u nginx
+    for (const [k, v] of matches) if (k === "_SYSTEMD_UNIT" || k === "UNIT") a.push("-u", v);
+    const base = journalBase(a, ctx);
+    if (typeof base !== "object" || !base.stdout) return base;
+    const year = new Date(ctx.world.now()).getUTCFullYear();
+    const unitOf = [].concat(...a.map((w, i) => (a[i - 1] === "-u" || a[i - 1] === "--unit" ? [w] : [])));
+    let rows = base.stdout
+      .replace(/\n$/, "")
+      .split("\n")
+      .filter((l) => l !== "-- No entries --")
+      .map((l) => {
+        const m = l.match(/^(\w{3} +\d+ \d\d:\d\d:\d\d) (\S+) ([^\s:[]+)(?:\[(\d+)\])?: (.*)$/);
+        if (!m) return { raw: l };
+        const t = Date.parse(`${m[1]} ${year} UTC`);
+        return { l, t, host: m[2], ident: m[3], pid: m[4] || "", msg: m[5], prio: prioOf(m[5]) };
+      });
+    rows = rows.filter((r) => r.raw !== undefined || (r.prio >= pmin && r.prio <= pmax));
+    if (until) {
+      const t = IG.parseDate(String(until), ctx.world.now());
+      if (isNaN(t)) return { stderr: `Failed to parse timestamp: ${until}\n`, code: 1 };
+      rows = rows.filter((r) => r.raw !== undefined || isNaN(r.t) || r.t <= t);
+    }
+    if (idents.length) rows = rows.filter((r) => r.raw === undefined && idents.includes(r.ident));
+    for (const [k, v] of matches) {
+      if (k === "_PID") rows = rows.filter((r) => r.pid === v);
+      else if (k === "_COMM") rows = rows.filter((r) => r.ident.toLowerCase() === v.toLowerCase());
+      else if (k === "SYSLOG_IDENTIFIER") rows = rows.filter((r) => r.ident === v);
+      else if (k === "PRIORITY") rows = rows.filter((r) => String(r.prio) === v);
+      else if (k === "_HOSTNAME") rows = rows.filter((r) => r.host === v);
+    }
+    if (reverse) rows.reverse();
+    if (n !== undefined) {
+      const k = n === true || n === undefined ? 10 : String(n) === "all" ? Infinity : Number(n);
+      if (!Number.isFinite(k) && String(n) !== "all") return { stderr: `Failed to parse lines '${n}'.\n`, code: 1 };
+      rows = reverse ? rows.slice(0, k) : rows.slice(-k);
+    } else if (end) rows = rows.slice(-1000);
+    if (!rows.length) return Object.assign({}, base, { stdout: "-- No entries --\n" });
+    const iso = (t) => new Date(t).toISOString().replace(/\.\d+Z$/, "+0000");
+    const unit = (r) =>
+      unitOf[0] ? unitOf[0].replace(/(\.service)?$/, ".service") : r.ident === "systemd" ? "init.scope" : "";
+    const json = (r) => {
+      const o = {
+        __REALTIME_TIMESTAMP: String((r.t || 0) * 1000),
+        PRIORITY: String(r.prio),
+        _HOSTNAME: r.host,
+        SYSLOG_IDENTIFIER: r.ident,
+        MESSAGE: r.msg,
+      };
+      if (r.pid) o._PID = r.pid;
+      if (unit(r)) o._SYSTEMD_UNIT = unit(r);
+      return o;
+    };
+    const text = rows
+      .map((r) => {
+        if (r.raw !== undefined) return out === "short" ? r.raw : null;
+        switch (out) {
+          case "cat":
+            return r.msg;
+          case "short-iso":
+            return `${iso(r.t)} ${r.host} ${r.ident}${r.pid ? `[${r.pid}]` : ""}: ${r.msg}`;
+          case "json":
+            return JSON.stringify(json(r));
+          case "json-pretty":
+            return JSON.stringify(json(r), null, "\t");
+          case "verbose":
+            return [
+              `${new Date(r.t).toUTCString().replace(" GMT", " UTC")} [s=${U.hex(r.host, 32)};i=${(r.t / 1000).toString(16)}]`,
+              ...Object.entries(json(r)).map(([k, v]) => `    ${k}=${v}`),
+            ].join("\n");
+          default:
+            return r.l;
+        }
+      })
+      .filter((x) => x !== null)
+      .join("\n");
+    return Object.assign({}, base, { stdout: text + "\n" });
+  };
+  const journalBase = (argv, ctx) => {
     const h = ctx.host;
     const { f } = opts(argv, "unpSUt", ["unit", "lines", "priority", "since", "until", "identifier", "output"]);
     if (
