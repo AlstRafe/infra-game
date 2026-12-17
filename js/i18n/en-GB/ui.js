@@ -335,7 +335,7 @@ IG.i18n.add({
   "オン": "on",
   "ダークモード 自動（端末の設定に合わせる）、押すと切り替え": "Dark mode: auto (follows your device). Press to switch",
   "ダークモード {state}、押すと切り替え": "Dark mode: {state}. Press to switch",
-  "止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 29 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。": "A web server that has stopped, a Pod that will not start, a disk that is full: you fix outages like these by typing commands into a terminal inside your browser. 29 missions, from Linux basics to Docker, Kubernetes and AWS. The servers and logs are all made up, so nothing you type can do any harm.",
+  "止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 33 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。": "A web server that has stopped, a Pod that will not start, a disk that is full: you fix outages like these by typing commands into a terminal inside your browser. 33 missions, from Linux basics to Docker, Kubernetes and AWS. The servers and logs are all made up, so nothing you type can do any harm.",
   "クリアしたミッションの設備が、ここで 1 台ずつ動き出します。ラックを押すと、そのミッションが開きます。": "Each mission you clear switches on its equipment here, one machine at a time. Select a rack to open its mission.",
   "データセンター": "Data centre",
   "フリーラボ": "Free lab",

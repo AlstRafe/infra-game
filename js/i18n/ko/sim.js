@@ -263,4 +263,8 @@ IG.i18n.add({
   "ℹ oc {0} の対話シェルは未対応です。oc exec <pod> -- <command> を使ってください。": "ℹ oc {0}의 대화형 셸은 지원하지 않습니다. oc exec <pod> -- <command>를 사용하세요.",
   "error: You must be logged in to the server (Unauthorized)\n\nℹ まず oc login <server> -u <user> -p <password> でログインしてください。": "error: You must be logged in to the server (Unauthorized)\n\nℹ 먼저 oc login <server> -u <user> -p <password>로 로그인하세요.",
   "Route は OpenShift のクラスタにだけあります（いまの接続先: {0}）。": "Route는 OpenShift 클러스터에만 있습니다(현재 접속 대상: {0}).",
+  "このシミュレータは {0} ブロックに対応していません。": "이 시뮬레이터는 {0} 블록을 지원하지 않습니다.",
+  "ℹ 確認なしで実行するには -auto-approve を付けます（echo yes | terraform {0} でも可）。": "ℹ 확인 없이 실행하려면 -auto-approve를 붙입니다(echo yes | terraform {0}도 가능).",
+  "ℹ 保存した plan の中身は terraform apply {0} で適用できます。": "ℹ 저장한 plan의 내용은 terraform apply {0}로 적용할 수 있습니다.",
+  "ERROR! the role '{0}' was not found\nℹ このシミュレータはロールに対応していません。tasks に直接書いてください。": "ERROR! the role '{0}' was not found\nℹ 이 시뮬레이터는 역할(role)을 지원하지 않습니다. tasks에 직접 써 주세요.",
 });

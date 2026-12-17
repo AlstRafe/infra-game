@@ -10,6 +10,8 @@
   const fail = (out, code = 1) => ({ out, code, err: true });
 
   const VF = [
+    "k",
+    "kustomize",
     "n",
     "namespace",
     "o",
@@ -1379,22 +1381,35 @@
     }
   }
 
+  // -k DIR: the manifests kustomize builds from DIR (as kubectl kustomize DIR prints them)
+  function kustomized(ctx, a) {
+    const dirs = U.list(a.flags.k || a.flags.kustomize);
+    if (dirs.length > 1) throw new Error("error: only one -k is allowed");
+    if (dirs.length && (a.flags.f || a.flags.filename)) throw new Error("error: only one of -f or -k can be specified");
+    return dirs.map((d) => ({ file: d, docs: IG.kustomize.build(ctx, d) }));
+  }
   function applyFiles(cl, a, ns, ctx, user, create) {
     const files = U.list(a.flags.f || a.flags.filename);
-    if (!files.length) return fail("error: must specify one of -f and -k");
+    let kdocs;
+    try {
+      kdocs = kustomized(ctx, a);
+    } catch (e) {
+      return fail(e.message);
+    }
+    if (!files.length && !kdocs.length) return fail("error: must specify one of -f and -k");
     const out = [];
     let code = 0;
-    for (const f of files) {
+    for (const f of kdocs.length ? [null] : files) {
       let sources;
       try {
-        sources = readManifests(ctx, f);
+        sources = f === null ? kdocs : readManifests(ctx, f);
       } catch (e) {
         return fail(e.message);
       }
       for (const src of sources) {
         let docs;
         try {
-          docs = parseDocs(src.text, src.file);
+          docs = src.docs ? U.clone(src.docs) : parseDocs(src.text, src.file);
         } catch (e) {
           out.push(e.message);
           code = 1;
@@ -1438,17 +1453,23 @@
   }
 
   function cmdDelete(cl, a, ns, ctx, user) {
-    if (a.flags.f || a.flags.filename) {
+    if (a.flags.f || a.flags.filename || a.flags.k || a.flags.kustomize) {
       const out = [];
-      for (const f of U.list(a.flags.f || a.flags.filename)) {
+      let kdocs;
+      try {
+        kdocs = kustomized(ctx, a);
+      } catch (e) {
+        return fail(e.message);
+      }
+      for (const f of kdocs.length ? [null] : U.list(a.flags.f || a.flags.filename)) {
         let sources;
         try {
-          sources = readManifests(ctx, f);
+          sources = f === null ? kdocs : readManifests(ctx, f);
         } catch (e) {
           return fail(e.message);
         }
         for (const s of sources)
-          for (const d of parseDocs(s.text, s.file)) {
+          for (const d of s.docs || parseDocs(s.text, s.file)) {
             const k = KINDS[d.kind];
             if (!k) continue;
             const dns = (d.metadata && d.metadata.namespace) || ns;
@@ -1646,6 +1667,19 @@
         ),
       );
     if (verb === "explain") return ok(explain(a.pos[1]));
+    if (verb === "kustomize") {
+      try {
+        return ok(
+          IG.kustomize
+            .build(ctx, a.pos[1] || ".")
+            .map((d) => Y.stringify(d))
+            .join("---\n")
+            .replace(/\n$/, ""),
+        );
+      } catch (e) {
+        return fail(e.message.replace(/^Error: /, "error: "));
+      }
+    }
     const cl = w.currentCluster();
     if (!cl)
       return fail(
