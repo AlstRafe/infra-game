@@ -184,7 +184,10 @@
   class Session {
     constructor(mission) {
       this.m = mission;
+      // a mission may pick its fault from the clock (missions/chaos.js): replays start at the same time
+      this.createdAt = IG.clock.now();
       const w = (this.world = new IG.World());
+      w.seed = this.createdAt; // what a mission picks at random comes from this (missions/chaos.js)
       w.bootstrap = true;
       mission.setup(w, IG.build);
       w.reconcile();
@@ -305,7 +308,7 @@
         .join("\n");
       const clock = IG.clock;
       const realNow = clock.now;
-      let fake = this.startedAt;
+      let fake = this.createdAt;
       clock.now = () => fake;
       let next;
       try {
@@ -340,14 +343,16 @@
       if (!this.m.objectives[i]) return null;
       if (!this.answerSteps) {
         const clock = IG.clock;
-        const offset = clock.offset;
+        const realNow = clock.now;
+        let fake = this.createdAt; // the same world as this one (a fault picked by time is the same)
+        clock.now = () => fake;
         const steps = this.m.objectives.map(() => []);
         try {
           const s = new Session(this.m);
           let from = 0;
           const all = [];
           (this.m.solution || []).forEach((step, k) => {
-            clock.offset += 15e3; // let rollouts and containers settle between commands, as the tests do
+            fake += 15e3; // let rollouts and containers settle between commands, as the tests do
             const cmd = typeof step === "function" ? step(s.world) : step;
             all.push(cmd);
             const before = s.done.slice();
@@ -363,7 +368,7 @@
         } catch (e) {
           /* no solution for this mission: nothing to show */
         } finally {
-          clock.offset = offset;
+          clock.now = realNow;
         }
         this.answerSteps = steps;
       }

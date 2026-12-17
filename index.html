@@ -58,7 +58,7 @@
       <div class="hero">
         <div class="hero-in">
           <h1 class="name"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>CoreLab</h1>
-          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 28 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
+          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 29 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
           <div class="go">
             <button class="btn primary" id="continueBtn">▶ はじめる</button>
             <a class="go-more" href="#/play/sandbox">フリーラボで遊ぶ<span aria-hidden="true">›</span></a>
@@ -289,7 +289,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
     <section class="modal editor" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
       <header><span class="kicker">EDIT</span><h2 id="editorTitle">file</h2><span class="mode" id="editorMode">INSERT</span><button class="icon-btn" id="editorClose" aria-label="閉じる">×</button></header>
       <div class="code"><pre class="gutter" id="editorGutter">1</pre><textarea id="editorText" spellcheck="false" wrap="off" aria-label="ファイル内容"></textarea></div>
-      <form class="vim-cmd" id="vimForm" hidden><span>:</span><input type="text" id="vimInput" autocomplete="off" spellcheck="false" aria-label="コマンド"></form>
+      <form class="vim-cmd" id="vimForm" hidden><span id="vimPrefix">:</span><input type="text" id="vimInput" autocomplete="off" spellcheck="false" aria-label="コマンド"></form>
       <footer><span id="editorStatus">Esc → :wq で保存して終了 / :q! で破棄 / Ctrl+S で保存</span><span class="spacer"></span><button class="btn ghost small" id="editorCancel">破棄して閉じる</button><button class="btn primary small" id="editorSave">保存して閉じる <kbd>:wq</kbd></button></footer>
     </section>
   </div>
@@ -370,6 +370,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/game/study.js" defer></script>
   <script src="./js/game/missions/basics.js" defer></script>
   <script src="./js/game/missions/linux-admin.js" defer></script>
+  <script src="./js/game/missions/chaos.js" defer></script>
   <script src="./js/game/missions/docker.js" defer></script>
   <script src="./js/game/missions/harbor.js" defer></script>
   <script src="./js/game/missions/k8s.js" defer></script>
@@ -390,6 +391,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
     <script src="./js/sim/docker.js" defer></script>
     <script src="./js/sim/harbor.js" defer></script>
     <script src="./js/sim/aws.js" defer></script>
+    <script src="./js/core/vim.js" defer></script>
     <script src="./js/cmd/bash.js" defer></script>
     <script src="./js/cmd/shell.js" defer></script>
     <script src="./js/cmd/coreutils.js" defer></script>

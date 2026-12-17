@@ -25,7 +25,19 @@
   let run = null; // the drill / mock exam being played
   let stash = null; // a mission left for a drill, so it can resume where it was
   const term = { history: [], idx: 0, lastTab: "", pending: null, search: null };
-  const editor = { path: null, host: null, original: "", onSave: null, readonly: false, req: null };
+  const editor = {
+    path: null,
+    host: null,
+    original: "",
+    onSave: null,
+    readonly: false,
+    req: null,
+    kind: "vi",
+    vim: null,
+    prompt: null,
+    cut: "",
+    cutAt: -1,
+  };
 
   /* ------------------------------------------------------------ helpers */
   function toast(msg, good) {
@@ -1231,13 +1243,23 @@
       (req.path.startsWith(home) ? "~" + req.path.slice(home.length) : req.path) +
       (host.vfs.exists(req.path) ? "" : ` [${T("新規")}]`) +
       (editor.readonly ? ` [${T("読み取り専用")}]` : "");
-    setMode("INSERT");
+    editor.kind = req.kind === "nano" ? "nano" : "vi";
+    editor.vim = editor.kind === "vi" ? new IG.Vim(editor.original) : null;
+    editor.cut = "";
+    $("editorModal").classList.toggle("nano", editor.kind === "nano");
     $("vimForm").hidden = true;
     $("editorModal").hidden = false;
-    gutter();
     ta.focus();
-    ta.setSelectionRange(0, 0);
     ta.scrollTop = 0;
+    if (editor.vim) vimShow({ msg: T("NORMAL モード: i で入力、Esc で戻る、:wq で保存して終了、u で元に戻す") });
+    else {
+      setMode("GNU nano");
+      ta.setSelectionRange(0, 0);
+      gutter();
+      $("editorStatus").textContent = T(
+        "^O 保存  ^X 終了  ^K 行を切り取り  ^U 貼り付け  ^W 検索  ^_ 行へ移動  ^C 位置  (^ は Ctrl)",
+      );
+    }
   }
   function setMode(m) {
     $("editorMode").textContent = m;
@@ -1247,6 +1269,12 @@
     $("editorGutter").textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
     $("editorGutter").scrollTop = $("editorText").scrollTop;
     const dirty = $("editorText").value !== editor.original;
+    if (editor.kind === "nano") {
+      $("editorStatus").textContent =
+        (dirty ? "Modified  " : "") +
+        T("^O 保存  ^X 終了  ^K 行を切り取り  ^U 貼り付け  ^W 検索  ^_ 行へ移動  ^C 位置  (^ は Ctrl)");
+      return;
+    }
     $("editorStatus").textContent = dirty
       ? T("● 未保存の変更があります — Esc → :wq で保存して終了 / :q! で破棄")
       : T("Esc → :wq で保存して終了 / :q! で破棄 / Ctrl+S で保存");
@@ -1298,6 +1326,10 @@
       $("editorText").value = editor.original;
       if (editor.onSave) printLine("out", "Edit cancelled, no changes made.");
       return closeEditor(true);
+    }
+    if (/^\d+$/.test(c) && editor.vim) {
+      editor.vim.ex(c);
+      return vimShow(null);
     }
     if (/^\d+$/.test(c)) {
       const ta = $("editorText");
@@ -2018,48 +2050,161 @@
   });
 
   const ta = $("editorText");
+  /* vi (js/core/vim.js): NORMAL mode keys go to the Vim model, INSERT mode types into the textarea.
+   * nano: always typing, with its ^O ^X ^K ^U ^W ^G ^C ^_ keys and the two help lines at the bottom. */
+  function vimShow(out) {
+    const v = editor.vim;
+    if (!v) return;
+    if (ta.value !== v.text) {
+      const top = ta.scrollTop;
+      ta.value = v.text;
+      ta.scrollTop = top;
+    }
+    const block = v.mode === "NORMAL" && v.pos < v.text.length && v.text[v.pos] !== "\n";
+    ta.setSelectionRange(v.pos, block ? v.pos + 1 : v.pos);
+    setMode(v.mode === "NORMAL" ? (v.pending ? `NORMAL  ${v.pending}` : "NORMAL") : `-- ${v.mode} --`);
+    gutter();
+    if (out && out.msg) $("editorStatus").textContent = out.msg;
+  }
+  function openPrompt(prefix, then) {
+    editor.prompt = { prefix, then };
+    $("vimPrefix").textContent = prefix;
+    $("vimForm").hidden = false;
+    $("vimInput").value = "";
+    $("vimInput").focus();
+  }
+  function vimResult(out) {
+    if (!out) return vimShow(null);
+    if (out.prompt) return openPrompt(out.prompt);
+    if (out.ex) return runVim(out.ex);
+    vimShow(out);
+  }
+  // the textarea's caret after a click, in NORMAL mode, is where vi's cursor goes
+  ta.addEventListener("mouseup", () => {
+    if (editor.vim && editor.vim.mode === "NORMAL") {
+      editor.vim.pos = ta.selectionStart;
+      editor.vim.clamp();
+      vimShow(null);
+    }
+  });
   ta.addEventListener("input", () => {
-    setMode("INSERT");
+    if (editor.vim) editor.vim.sync(ta.value, ta.selectionStart);
+    if (!editor.vim && editor.kind !== "nano") setMode("INSERT");
     gutter();
   });
   ta.addEventListener("scroll", () => {
     $("editorGutter").scrollTop = ta.scrollTop;
   });
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const s = ta.selectionStart;
-      ta.setRangeText("  ", s, ta.selectionEnd, "end");
+  const NANO_KEYS = {
+    o: () => saveEditor(false),
+    s: () => saveEditor(false),
+    x: () =>
+      $("editorText").value === editor.original
+        ? closeEditor(true)
+        : openPrompt("Save modified buffer? (Y/N)", (a) => {
+            if (/^y/i.test(a)) saveEditor(true);
+            else if (/^n/i.test(a)) runVim("q!");
+          }),
+    k: () => {
+      const v = ta.value,
+        p = ta.selectionStart;
+      const a = v.lastIndexOf("\n", p - 1) + 1;
+      let b = v.indexOf("\n", p);
+      b = b < 0 ? v.length : b + 1;
+      editor.cut = (editor.cutAt === a ? editor.cut || "" : "") + v.slice(a, b);
+      editor.cutAt = a;
+      ta.setRangeText("", a, b, "start");
       gutter();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+    },
+    u: () => {
+      if (editor.cut) ta.setRangeText(editor.cut, ta.selectionStart, ta.selectionStart, "end");
+      editor.cutAt = -1;
+      gutter();
+    },
+    w: () =>
+      openPrompt("Search:", (q) => {
+        const at = ta.value.indexOf(q, ta.selectionStart + 1);
+        const hit = at >= 0 ? at : ta.value.indexOf(q);
+        if (q && hit >= 0) ta.setSelectionRange(hit, hit + q.length);
+        else $("editorStatus").textContent = `[ "${q}" not found ]`;
+      }),
+    _: () => openPrompt("Enter line number:", (n) => runVim(String(Number(n) || 1))),
+    c: () => {
+      const before = ta.value.slice(0, ta.selectionStart).split("\n");
+      $("editorStatus").textContent =
+        `[ line ${before.length}/${ta.value.split("\n").length}, col ${before[before.length - 1].length + 1} ]`;
+    },
+    g: () => {
+      $("editorStatus").textContent = T(
+        "^O 保存  ^X 終了  ^K 行を切り取り  ^U 貼り付け  ^W 検索  ^_ 行へ移動  ^C 位置  (^ は Ctrl)",
+      );
+    },
+  };
+  ta.addEventListener("keydown", (e) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (e.key === "s" || e.key === "S") && editor.kind !== "nano") {
       e.preventDefault();
       saveEditor(false);
       return;
     }
+    if (editor.kind === "nano" && ctrl && NANO_KEYS[e.key.toLowerCase()]) {
+      e.preventDefault();
+      NANO_KEYS[e.key.toLowerCase()]();
+      return;
+    }
+    const v = editor.vim;
+    if (v && v.mode === "NORMAL" && !e.isComposing) {
+      if (ctrl && e.key !== "r") return; // the browser's own keys (copy, zoom…)
+      e.preventDefault();
+      vimResult(v.key(ctrl ? "C-r" : e.key));
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const st = ta.selectionStart;
+      ta.setRangeText("  ", st, ta.selectionEnd, "end");
+      if (v) v.sync(ta.value, ta.selectionStart);
+      gutter();
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
-      setMode("NORMAL");
-      $("vimForm").hidden = false;
-      $("vimInput").value = "";
-      $("vimInput").focus();
+      if (v) {
+        v.sync(ta.value, ta.selectionStart);
+        v.key("Escape");
+        vimShow(null);
+      } else if (editor.kind !== "nano") {
+        setMode("NORMAL");
+        openPrompt(":");
+      }
     }
   });
   $("vimForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const c = $("vimInput").value;
+    const pr = editor.prompt || { prefix: ":" };
+    editor.prompt = null;
     $("vimForm").hidden = true;
-    setMode("INSERT");
-    runVim(c);
+    if (pr.then) pr.then(c);
+    else if (editor.vim && (pr.prefix === "/" || pr.prefix === "?")) vimShow(editor.vim.find(c, pr.prefix === "?"));
+    else if (editor.vim) {
+      const out = editor.vim.ex(c.replace(/^:/, ""));
+      if (out === undefined) runVim(c);
+      else vimShow(out);
+    } else {
+      setMode("INSERT");
+      runVim(c);
+    }
     if (!$("editorModal").hidden) ta.focus();
   });
   $("vimInput").addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
       $("vimForm").hidden = true;
-      setMode("INSERT");
+      editor.prompt = null;
+      if (!editor.vim) setMode("INSERT");
       ta.focus();
+      vimShow(null);
     }
   });
   $("editorSave").onclick = () => saveEditor(true);
