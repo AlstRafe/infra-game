@@ -144,6 +144,7 @@
       user: "postgres",
       ports: [{ port: 5432, addr: "127.0.0.1" }],
       pkg: "postgresql",
+      reload: true,
       // RHEL's postgresql-server keeps its data in /var/lib/pgsql
       rhel: { exec: "/usr/bin/postmaster -D /var/lib/pgsql/data", proc: "/usr/bin/postmaster -D /var/lib/pgsql/data" },
     },
@@ -404,7 +405,8 @@
     "apache2": "apache2ctl apachectl a2ensite a2dissite a2enmod a2dismod a2enconf a2disconf",
     "httpd": "httpd apachectl",
     "redis-server": "redis-cli redis-server",
-    "postgresql": "psql",
+    "postgresql": "psql pg_isready createdb dropdb createuser dropuser",
+    "postgresql-client": "psql pg_isready",
     "docker-ce": "docker",
     "containerd.io": "ctr",
     "kubelet": "kubelet",
@@ -462,6 +464,7 @@
     "apache2": "2.4.58-1ubuntu8.4",
     "redis-server": "5:7.0.15-1build2",
     "postgresql": "16+257build1",
+    "postgresql-client": "16+257build1",
     "tmux": "3.4-1build1",
     "strace": "6.8-0ubuntu2",
     "mysql-client": "8.0.39-0ubuntu0.24.04.2",
@@ -510,6 +513,7 @@
       this.web = spec.web || null;
       this.sshable = spec.sshable !== false;
       this.bootAt = (world ? world.now() : Date.now()) - (spec.uptimeDays || 12) * 86400e3 - 3 * 3600e3;
+      this.pg = null; // PostgreSQL: roles, databases, pg_hba.conf as loaded (sim/pg.js)
       this.pkgs = new Set((this.os === "rhel" ? RHEL_BASE : UBUNTU_BASE).concat(spec.pkgs || []));
       this.users = {};
       this.groups = {};
@@ -951,6 +955,7 @@
       this.syncAccounts();
       this.syncBins();
       if (this.services.nginx && !spec.files?.["/etc/nginx/nginx.conf"]) this.installNginxFiles();
+      if (this.os === "ubuntu" && this.services.postgresql && IG.pg) IG.pg.install(this);
     }
     syslogSeed() {
       return [
@@ -1176,6 +1181,8 @@
         else this.world.features.delete("docker");
       }
       this.services[name] = state;
+      // PostgreSQL reads postgresql.conf and pg_hba.conf when it starts
+      if (name === "postgresql" && state === "active" && this.pg && IG.pg) IG.pg.load(this, true);
       // the process of a unit of one's own (systemctl start) is its main PID; it goes when the unit stops
       const own = this.extraProcs.find((p) => p.svcCustom === name);
       if (state === "active") this.pids[name] = own ? own.pid : ++pidSeed + 2000;
@@ -1285,6 +1292,19 @@
           SVC[s] || (this.web && this.web.service === s ? { ports: [{ port: this.web.port }], proc: s } : null);
         if (!def || !def.ports) continue;
         const port = def.web ? this.webPort(s) : null;
+        // PostgreSQL listens where postgresql.conf said when it started (listen_addresses, port)
+        if (s === "postgresql" && IG.pg) {
+          for (const x of IG.pg.sockets(this))
+            out.push({
+              proto: x.v6 ? "tcp6" : "tcp",
+              addr: x.addr,
+              port: x.port,
+              pid: this.pids[s],
+              proc: "postgres",
+              svc: s,
+            });
+          continue;
+        }
         for (const p of def.ports)
           out.push({
             proto: p.proto || "tcp",

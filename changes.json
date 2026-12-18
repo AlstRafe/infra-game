@@ -3,6 +3,15 @@
     {
       "day": "2026-12-18",
       "kind": "new",
+      "pr": [32],
+      "ja": "PostgreSQL が使えるようになりました。psql で SQL（SELECT・INSERT・UPDATE・DELETE・CREATE TABLE・GRANT・EXPLAIN など）を実行でき、対話プロンプトと \\dt・\\d・\\du などのコマンドにも対応します。接続は listen_addresses と pg_hba.conf で決まります。新ミッション「アプリがデータベースにつながらない」を追加しました（全 36 本）。",
+      "ko": "PostgreSQL을 쓸 수 있게 되었습니다. psql로 SQL(SELECT, INSERT, UPDATE, DELETE, CREATE TABLE, GRANT, EXPLAIN 등)을 실행할 수 있고, 대화형 프롬프트와 \\dt, \\d, \\du 등의 명령도 지원합니다. 접속은 listen_addresses와 pg_hba.conf로 정해집니다. 새 미션 '앱이 데이터베이스에 연결되지 않는다'를 추가했습니다(모두 36개).",
+      "en-GB": "PostgreSQL now works. psql runs SQL (SELECT, INSERT, UPDATE, DELETE, CREATE TABLE, GRANT, EXPLAIN and more), with an interactive prompt and commands such as \\dt, \\d and \\du. Who can connect is decided by listen_addresses and pg_hba.conf. A new mission, \"The app cannot reach its database\", has been added (36 in all).",
+      "zh-TW": "現在可以使用 PostgreSQL。psql 能執行 SQL（SELECT、INSERT、UPDATE、DELETE、CREATE TABLE、GRANT、EXPLAIN 等），也支援互動提示與 \\dt、\\d、\\du 等指令。誰能連線由 listen_addresses 與 pg_hba.conf 決定。新增任務「應用程式連不上資料庫」（共 36 個）。"
+    },
+    {
+      "day": "2026-12-18",
+      "kind": "new",
       "pr": [31],
       "ja": "RHEL のサーバーで SELinux と監査ログが使えるようになりました。ファイルのラベル（ls -Z・restorecon・chcon）、ポートの型（semanage port）、boolean、Enforcing と Permissive があり、拒否は ausearch・sealert などで読めます。新ミッション「SELinux を切ったまま動くサイト」を追加しました（全 35 本）。",
       "ko": "RHEL 서버에서 SELinux와 감사 로그를 쓸 수 있게 되었습니다. 파일 레이블(ls -Z, restorecon, chcon), 포트 타입(semanage port), boolean, Enforcing과 Permissive가 있으며, 거부 기록은 ausearch, sealert 등으로 읽을 수 있습니다. 새 미션 'SELinux를 끈 채 돌아가는 사이트'를 추가했습니다(모두 35개).",

@@ -5,7 +5,7 @@
  * hostid), scheduling (at atq atrm), accounts (chsh chfn lastb), monitoring (sar pidstat pmap ionice
  * taskset chrt), terminal (tput stty wall mesg), network (ssh-keyscan ssh-agent ssh-add ethtool mtr
  * arping whois nmcli netplan resolvectl networkctl openssl) and service clients (apache2ctl a2ensite
- * httpd chronyc redis-cli psql mysql), plus honest hints for what a browser simulator can't run. */
+ * httpd chronyc redis-cli mysql; psql is cmd/pg.js), plus honest hints for what a browser simulator can't run. */
 (function (IG) {
   "use strict";
   const U = IG.util;
@@ -2310,28 +2310,6 @@
           .map((x) => `'${x}' `)
           .join("")}\n`;
     }
-  };
-  C.psql = (argv, ctx) => {
-    const h = ctx.host;
-    const user = argv.includes("-U") ? argv[argv.indexOf("-U") + 1] : ctx.user;
-    if (!svcActive(h, "postgresql"))
-      return fail(
-        'psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory\n\tIs the server running locally and accepting connections on that socket?',
-        2,
-      );
-    if (user !== "postgres")
-      return fail(
-        `psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: FATAL:  role "${user}" does not exist${user === ctx.user ? IG.t("\nℹ 初期状態では sudo -u postgres psql で接続します。") : ""}`,
-        2,
-      );
-    if (argv.includes("-l"))
-      return "                                                   List of databases\n   Name    |  Owner   | Encoding | Collate |  Ctype  | ICU Locale | Locale Provider |   Access privileges   \n-----------+----------+----------+---------+---------+------------+-----------------+-----------------------\n postgres  | postgres | UTF8     | C.UTF-8 | C.UTF-8 |            | libc            | \n template0 | postgres | UTF8     | C.UTF-8 | C.UTF-8 |            | libc            | =c/postgres          +\n           |          |          |         |         |            |                 | postgres=CTc/postgres\n template1 | postgres | UTF8     | C.UTF-8 | C.UTF-8 |            | libc            | =c/postgres          +\n           |          |          |         |         |            |                 | postgres=CTc/postgres\n(3 rows)\n\n";
-    const c = argv.includes("-c") ? argv[argv.indexOf("-c") + 1] : null;
-    if (c && /select\s+version\(\)/i.test(c))
-      return "                                                              version                                                              \n-----------------------------------------------------------------------------------------------------------------------------------\n PostgreSQL 16.4 (Ubuntu 16.4-0ubuntu0.24.04.2) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0, 64-bit\n(1 row)\n\n";
-    return hint(
-      IG.t('psql の対話操作や任意の SQL は再現していません（psql -l と psql -c "SELECT version();" に対応）。'),
-    );
   };
   C.mysql = (argv, ctx) =>
     svcActive(ctx.host, "mysql") || svcActive(ctx.host, "mariadb")

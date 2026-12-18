@@ -335,7 +335,7 @@ IG.i18n.add({
   "オン": "on",
   "ダークモード 自動（端末の設定に合わせる）、押すと切り替え": "Dark mode: auto (follows your device). Press to switch",
   "ダークモード {state}、押すと切り替え": "Dark mode: {state}. Press to switch",
-  "止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 35 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。": "A web server that has stopped, a Pod that will not start, a disk that is full: you fix outages like these by typing commands into a terminal inside your browser. 35 missions, from Linux basics to Docker, Kubernetes and AWS. The servers and logs are all made up, so nothing you type can do any harm.",
+  "止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 36 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。": "A web server that has stopped, a Pod that will not start, a disk that is full: you fix outages like these by typing commands into a terminal inside your browser. 36 missions, from Linux basics to Docker, Kubernetes and AWS. The servers and logs are all made up, so nothing you type can do any harm.",
   "クリアしたミッションの設備が、ここで 1 台ずつ動き出します。ラックを押すと、そのミッションが開きます。": "Each mission you clear switches on its equipment here, one machine at a time. Select a rack to open its mission.",
   "データセンター": "Data centre",
   "フリーラボ": "Free lab",
@@ -510,4 +510,5 @@ IG.i18n.add({
   "Ready の Pod": "Ready Pods",
   "HTTP リクエスト（毎分）": "HTTP requests (per minute)",
   "件名: web-21 のショップサイト（ポート 8081）\n対象: web-21 (10.0.1.71) / ユーザー ec2-user（sudo 可）\n接続: ssh web-21\n\n夜間の引き継ぎ:\n  httpd が起動しなかったので SELinux を止めた（setenforce 0）。表示は確認済み。\n  /etc/selinux/config はそのまま（Enforcing）。\n\n依頼: SELinux を Enforcing に戻しても、サイトが表示されるようにしてください。\n": "Subject: the shop site on web-21 (port 8081)\nHost: web-21 (10.0.1.71) / user ec2-user (can sudo)\nConnect: ssh web-21\n\nNight shift handover:\n  httpd would not start, so I stopped SELinux (setenforce 0). Checked the site shows.\n  /etc/selinux/config left as it was (Enforcing).\n\nRequest: make the site show with SELinux back to enforcing.\n",
+  "件名: shop-api が app-05 で起動しない\n対象: app-05 (10.0.1.95) と db-03 (10.0.1.93) / ユーザー ubuntu（どちらも sudo 可）\n接続: ssh app-05 / ssh db-03\n\nメモ:\n  shop-api の接続先は /etc/shop-api.env（DB_HOST・DB_USER・DB_PASSWORD）\n  db-03 では sudo -u postgres psql で管理者として入れます\n  shop-api が使うのはデータベース shop の orders と customers（読み取りと、orders への追加）\n": "Subject: shop-api will not start on app-05\nHosts: app-05 (10.0.1.95) and db-03 (10.0.1.93) / user ubuntu (can sudo on both)\nConnect: ssh app-05 / ssh db-03\n\nNotes:\n  shop-api's database settings are in /etc/shop-api.env (DB_HOST, DB_USER, DB_PASSWORD)\n  On db-03, sudo -u postgres psql logs you in as the administrator\n  shop-api uses the orders and customers tables of the shop database (reads both, adds to orders)\n",
 });

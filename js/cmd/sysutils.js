@@ -1413,7 +1413,7 @@
         svcCustom: s,
       });
     }
-    const err = svcCheck(h, s);
+    const err = svcCheck(h, s) || pgCheck(h, s);
     if (err) {
       h.setSvc(s, "failed");
       for (const l of err) h.log(s, `${s}[${2400 + (U.hash(l) % 99)}]: ${l}`);
@@ -1455,6 +1455,16 @@
       }
     }
     return null;
+  }
+  // PostgreSQL does not start with a pg_hba.conf it cannot read
+  function pgCheck(h, s) {
+    if (s !== "postgresql" || !IG.pg) return null;
+    const text = h.vfs.read(IG.pg.paths(h).hba);
+    if (text == null) return null;
+    const r = IG.pg.parseHba(text);
+    return r.error
+      ? [`LOG:  ${r.error}`, "FATAL:  could not load pg_hba.conf", "LOG:  database system is shut down"]
+      : null;
   }
   function nginxCheck(h) {
     const files = [
@@ -1775,6 +1785,8 @@
           }
           h.log(s, `systemd[1]: Reloading ${s}.service - ${unitInfo(h, s).desc}...`);
           h.log(s, `systemd[1]: Reloaded ${s}.service - ${unitInfo(h, s).desc}.`);
+          // PostgreSQL reads pg_hba.conf again (a broken file is logged and the old rules stay)
+          if (s === "postgresql" && IG.pg) IG.pg.load(h, false);
           break;
         }
         case "enable":
@@ -2440,6 +2452,7 @@
         h.pids[name] = 3500 + (U.hash(name) % 400);
         h.writeUnit(name);
         if (name === "nginx") h.installNginxFiles();
+        if (name === "postgresql" && IG.pg && h.os === "ubuntu") IG.pg.install(h);
         if (name === "apache2" || name === "httpd") {
           ctx.vfs.write(
             name === "httpd" ? "/var/www/html/index.html" : "/var/www/html/index.html",

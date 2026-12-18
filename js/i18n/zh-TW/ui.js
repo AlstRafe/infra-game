@@ -335,7 +335,7 @@ IG.i18n.add({
   "オン": "開",
   "ダークモード 自動（端末の設定に合わせる）、押すと切り替え": "深色模式：自動（依裝置設定），按下切換",
   "ダークモード {state}、押すと切り替え": "深色模式：{state}，按下切換",
-  "止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 35 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。": "停掉的 Web 伺服器、起不來的 Pod、容量不足的磁碟。這類故障，要在瀏覽器裡的終端機輸入指令來修好。從 Linux 基礎到 Docker、Kubernetes、AWS，共 35 個任務。伺服器和日誌全是虛構的，輸入什麼都沒關係。",
+  "止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 36 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。": "停掉的 Web 伺服器、起不來的 Pod、容量不足的磁碟。這類故障，要在瀏覽器裡的終端機輸入指令來修好。從 Linux 基礎到 Docker、Kubernetes、AWS，共 36 個任務。伺服器和日誌全是虛構的，輸入什麼都沒關係。",
   "クリアしたミッションの設備が、ここで 1 台ずつ動き出します。ラックを押すと、そのミッションが開きます。": "完成的任務，對應的設備會在這裡一台台開始運轉。點一下機櫃，就會打開那個任務。",
   "データセンター": "資料中心",
   "フリーラボ": "自由實驗室",
@@ -510,4 +510,5 @@ IG.i18n.add({
   "Ready の Pod": "Ready 的 Pod",
   "HTTP リクエスト（毎分）": "HTTP 請求（每分鐘）",
   "件名: web-21 のショップサイト（ポート 8081）\n対象: web-21 (10.0.1.71) / ユーザー ec2-user（sudo 可）\n接続: ssh web-21\n\n夜間の引き継ぎ:\n  httpd が起動しなかったので SELinux を止めた（setenforce 0）。表示は確認済み。\n  /etc/selinux/config はそのまま（Enforcing）。\n\n依頼: SELinux を Enforcing に戻しても、サイトが表示されるようにしてください。\n": "主旨：web-21 的商店網站（連接埠 8081）\n對象：web-21 (10.0.1.71) / 使用者 ec2-user（可 sudo）\n連線：ssh web-21\n\n夜班交接：\n  httpd 起不來，所以停掉了 SELinux（setenforce 0）。已確認網站能顯示。\n  /etc/selinux/config 沒動（Enforcing）。\n\n請求：請讓 SELinux 改回 Enforcing 後網站仍能顯示。\n",
+  "件名: shop-api が app-05 で起動しない\n対象: app-05 (10.0.1.95) と db-03 (10.0.1.93) / ユーザー ubuntu（どちらも sudo 可）\n接続: ssh app-05 / ssh db-03\n\nメモ:\n  shop-api の接続先は /etc/shop-api.env（DB_HOST・DB_USER・DB_PASSWORD）\n  db-03 では sudo -u postgres psql で管理者として入れます\n  shop-api が使うのはデータベース shop の orders と customers（読み取りと、orders への追加）\n": "主旨：shop-api 在 app-05 上起不來\n對象：app-05 (10.0.1.95) 與 db-03 (10.0.1.93) / 使用者 ubuntu（兩台都可 sudo）\n連線：ssh app-05 / ssh db-03\n\n備註：\n  shop-api 的連線設定在 /etc/shop-api.env（DB_HOST、DB_USER、DB_PASSWORD）\n  在 db-03 上用 sudo -u postgres psql 以管理者身分進入\n  shop-api 使用 shop 資料庫的 orders 與 customers（讀取，以及新增到 orders）\n",
 });
