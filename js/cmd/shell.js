@@ -142,6 +142,7 @@
       return u ? u.home : "/";
     }
     prompt() {
+      if (this.repl) return this.repl.prompt();
       const f = this.frame,
         h = this.host;
       const home = this.home(f.user);
@@ -332,6 +333,18 @@
     // Run a full command line. Returns {out, code, err, chunks, clear?, editor?, incomplete?}
     exec(line, over = null) {
       const raw = String(line);
+      // an interactive client (psql) reads the line instead of bash
+      if (this.repl && !over) {
+        if (raw.trim()) this.pushHistory(raw);
+        const r = this.repl.line(raw);
+        const chunks = [];
+        if (r.out) chunks.push({ text: r.out, stream: "out" });
+        if (r.err) chunks.push({ text: r.err, stream: "err" });
+        if (r.done) this.repl = null;
+        this.lastCode = r.code || 0;
+        const text = chunks.map((c) => c.text).join("");
+        return { out: text.replace(/\n$/, ""), code: this.lastCode, err: !!r.err && !r.out, chunks };
+      }
       if (!raw.trim()) return { out: "", code: 0, chunks: [] };
       const prevOver = this.over,
         prevChunks = this.chunks;
@@ -626,6 +639,7 @@
         "ansible-inventory",
         "ansible-doc",
         "promtool",
+        "psql",
       ];
       if (args.includes("--help") && !selfHelp.includes(name) && IG.manpages) {
         const help = IG.manpages.help(name);

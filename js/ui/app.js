@@ -1152,7 +1152,9 @@
     $("termPrompt").textContent = term.search
       ? `(reverse-i-search)\`${term.search.q}': ${term.search.match || (term.search.q ? T("（一致なし）") : "")}`
       : p;
-    if (term.pending === null)
+    // an interactive client (psql) names itself in the title; the shell shows user@host
+    if (term.pending === null && session.shell.repl) $("termTitle").textContent = `psql · ${session.shell.frame.host}`;
+    else if (term.pending === null)
       $("termTitle").textContent = p
         .replace(/^\[/, "")
         .replace(/[$#]$/, "")
