@@ -1917,6 +1917,265 @@ html.i18n-wait body {
   position: relative;
   z-index: 1;
 }
+.dc-panel .panel-head {
+  gap: 10px;
+}
+.dc-panel.grow {
+  flex-basis: 66%;
+}
+.dc-views {
+  display: flex;
+  gap: 2px;
+  margin-right: auto;
+}
+.dc-views button,
+.dc-grow {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--term-ph);
+  font: 600 13px var(--sans);
+  padding: 3px 8px;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.dc-views button[aria-selected="true"] {
+  color: var(--term-cmd);
+  border-color: rgb(255 255 255 / 0.22);
+}
+.dc-views button:hover,
+.dc-grow:hover {
+  color: var(--term-cmd);
+}
+.dc-panel[data-view="monitor"] .legend {
+  display: none;
+}
+.dc-alt {
+  position: absolute;
+  inset: 34px 0 0;
+  overflow: auto;
+  padding: 4px 10px 10px;
+  color: var(--term-out);
+  font-size: 13px;
+}
+.dc-alt[hidden],
+.dc-canvas[hidden] {
+  display: none;
+}
+#netMap svg {
+  display: block;
+}
+#netMap .nm-node {
+  cursor: default;
+}
+#netMap [data-id="prometheus"] {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #netMap .nm-live {
+    stroke-dasharray: 6 4;
+    animation: nm-flow 0.9s linear infinite;
+  }
+}
+@keyframes nm-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.mon-alerts {
+  border-left: 3px solid var(--ok);
+  padding: 4px 10px;
+  margin-bottom: 8px;
+  background: rgb(255 255 255 / 0.03);
+}
+.mon-alerts.on {
+  border-left-color: var(--bad);
+}
+.mon-alerts ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.mon-alerts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.mon-alerts li i {
+  font-style: normal;
+  color: var(--bad);
+}
+.mon-alerts li.pending i {
+  color: var(--warn);
+}
+.mon-alerts li span {
+  color: var(--term-ph);
+}
+.mon-alerts small {
+  flex-basis: 100%;
+  color: var(--term-ph);
+  padding-left: 18px;
+}
+.mon-q {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.mon-q label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--term-bar);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--r);
+  padding: 0 8px;
+}
+.mon-q label span {
+  color: var(--term-ph);
+  font-size: 12px;
+}
+.mon-q input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--term-cmd);
+  font: 13px var(--mono);
+  padding: 6px 0;
+  outline: none;
+}
+.mon-q label:focus-within {
+  border-color: var(--term-sys);
+}
+.mon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+.mon-panel,
+.mon-explore {
+  position: relative;
+  background: rgb(255 255 255 / 0.03);
+  padding: 6px 8px;
+  min-width: 0;
+}
+.mon-explore {
+  margin-bottom: 8px;
+}
+.mon-panel h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mon-panel h4 .linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--term-out);
+  font: inherit;
+  cursor: pointer;
+}
+.mon-panel h4 .linkish:hover {
+  color: var(--term-cmd);
+  text-decoration: underline;
+}
+.mon-chart {
+  display: block;
+  overflow: visible;
+}
+.mon-legend {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  font: 11px var(--mono);
+}
+.mon-legend li,
+.mon-tip li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mon-legend span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mon-legend i,
+.mon-tip i {
+  width: 10px;
+  height: 3px;
+  flex: none;
+}
+.mon-legend b {
+  font-weight: 600;
+  color: var(--term-cmd);
+}
+.mon-more,
+.mon-empty {
+  color: var(--term-ph);
+  font-size: 12px;
+}
+.mon-err {
+  color: var(--term-err);
+  font: 12px var(--mono);
+  margin: 0 0 8px;
+}
+.mon-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.mon-table th {
+  white-space: nowrap;
+  text-align: left;
+  color: var(--term-ph);
+  font-weight: 600;
+}
+.mon-table td,
+.mon-table th {
+  padding: 3px 6px;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+  overflow-wrap: anywhere;
+}
+.mon-table td:last-child {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--term-cmd);
+}
+.mon-table td[colspan] {
+  text-align: left;
+  color: var(--term-ph);
+}
+.mon-tip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--term-bar);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  padding: 4px 8px;
+  font: 11px var(--mono);
+  color: var(--term-out);
+  max-width: 260px;
+}
+.mon-tip ul {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.mon-tip b {
+  color: var(--term-cmd);
+  margin-left: auto;
+  padding-left: 8px;
+}
 .terminal {
   flex: 1;
   min-height: 0;
@@ -2586,6 +2845,9 @@ html.i18n-wait body {
   .dc-panel {
     flex: none;
     height: 230px;
+  }
+  .dc-panel.grow {
+    height: 70vh;
   }
   .terminal {
     flex: none;

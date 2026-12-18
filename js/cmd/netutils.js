@@ -505,6 +505,8 @@
       "header",
       "data",
       "data-raw",
+      "data-binary",
+      "data-urlencode",
       "write-out",
       "user",
       "max-time",
@@ -515,13 +517,81 @@
       "cert",
       "key",
     ]);
-    const url = pos[0];
+    let url = pos[0];
     if (!url)
       return { stdout: "", stderr: "curl: try 'curl --help' or 'curl --manual' for more information\n", code: 2 };
+    // URL globbing: {a,b} and [1-3] are curl's own patterns unless -g (PromQL's {} and [5m] trip over it)
+    if (!(f.g || f.globoff)) {
+      const bad = (what, at) => ({
+        stdout: "",
+        stderr: `curl: (3) ${what} in URL position ${at + 1}:\n${url}\n${" ".repeat(at)}^\n`,
+        code: 3,
+      });
+      const sq = url.indexOf("[");
+      if (sq >= 0 && !/^\[\d+-\d+\]|^\[[a-z]-[a-z]\]/.test(url.slice(sq))) return bad("bad range", sq);
+      const parts = [];
+      let rest = url;
+      for (;;) {
+        const o = rest.indexOf("{"),
+          c = rest.indexOf("}");
+        if (o < 0 && c < 0) break;
+        if (o < 0 || c < o || rest.slice(o + 1, c).includes("{"))
+          return bad("unmatched brace", url.length - rest.length + (o >= 0 ? o : c));
+        parts.push(rest.slice(0, o), rest.slice(o + 1, c).split(","));
+        rest = rest.slice(c + 1);
+      }
+      if (parts.length) {
+        let urls = [""];
+        for (const p of parts.concat([rest]))
+          urls = Array.isArray(p) ? urls.flatMap((u) => p.map((x) => u + x)) : urls.map((u) => u + p);
+        if (urls.length > 1) {
+          const outs = urls
+            .slice(0, 20)
+            .map((u) => C.curl(argv.map((a) => (a === pos[0] ? u : a)).concat(["-g"]), ctx));
+          return {
+            stdout: outs.map((o) => (typeof o === "string" ? o + "\n" : o.stdout)).join(""),
+            stderr: outs.map((o) => (typeof o === "string" ? "" : o.stderr || "")).join(""),
+            code: outs.reduce((n, o) => (typeof o === "string" ? n : o.code || n), 0),
+          };
+        }
+        url = urls[0];
+      }
+    }
+    // -d / --data-urlencode: the request body, or with -G the query string
+    const data = [];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      const m = /^--data-urlencode(?:=([\s\S]*))?$/.exec(a);
+      if (m) {
+        const v = m[1] !== undefined ? m[1] : argv[++i] || "";
+        const eq = v.indexOf("=");
+        data.push(
+          eq > 0
+            ? v.slice(0, eq) + "=" + encodeURIComponent(v.slice(eq + 1))
+            : encodeURIComponent(eq === 0 ? v.slice(1) : v),
+        );
+        continue;
+      }
+      const d = /^--data(?:-raw|-binary)?(?:=([\s\S]*))?$/.exec(a);
+      if (d) data.push(d[1] !== undefined ? d[1] : argv[++i] || "");
+      else if (/^-[a-zA-Z]*d/.test(a) && !a.startsWith("--")) {
+        const rest = a.slice(a.indexOf("d") + 1);
+        data.push(rest || argv[++i] || "");
+      } else if (
+        /^-[a-zA-Z]*[oXHwumAeT]$/.test(a) ||
+        /^--(output|request|header|write-out|user|max-time|connect-timeout|user-agent|resolve|cacert|cert|key)$/.test(a)
+      )
+        i++;
+    }
+    const get = f.G || f.get;
+    if (get && data.length) url += (url.includes("?") ? "&" : "?") + data.join("&");
     const head = f.I || f.head;
-    const method = f.X || f.request || (head ? "HEAD" : f.d || f.data || f["data-raw"] ? "POST" : "GET");
+    const method = f.X || f.request || (head ? "HEAD" : data.length && !get ? "POST" : "GET");
     const t0 = Date.now();
-    let r = ctx.world.http(/^\w+:\/\//.test(url) ? url : "http://" + url, ctx.from, { method });
+    let r = ctx.world.http(/^\w+:\/\//.test(url) ? url : "http://" + url, ctx.from, {
+      method,
+      body: get ? "" : data.join("&"),
+    });
     // -L follows redirects (up to 10, as a real "Maximum (50) redirects" guard is never reached here); the
     // headers of each hop are kept for -i / -I
     const hops = [];

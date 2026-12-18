@@ -753,9 +753,8 @@
     );
     return join(rows.map((r) => r.replace(/\s+$/, "")));
   };
-  function memInfo(h) {
+  function memInfo(h, procs = h.processes()) {
     const total = h.memMiB * 1024;
-    const procs = h.processes();
     const used = Math.min(
       total * 0.9,
       380000 +

@@ -410,6 +410,7 @@
     "kustomize": "kustomize",
     "terraform": "terraform",
     "ansible-core": "ansible ansible-playbook ansible-inventory ansible-doc ansible-galaxy",
+    "prometheus": "prometheus promtool",
     "openshift-clients": "oc",
     "awscli": "aws",
     "harbor-cli": "harbor",

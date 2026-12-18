@@ -2643,4 +2643,11 @@ IG.i18n.add({
   "流す": "Run",
   "確認なしで反映": "Apply without the prompt",
   "計画をファイルに保存": "Save the plan to a file",
+  "PromQL を送る（{} と [] を curl に解釈させない）": "Send PromQL (without curl reading {} and [])",
+  "Prometheus に PromQL で問い合わせる。ルールや設定ファイルの文法も確かめられる。": "Queries Prometheus with PromQL. Also checks the syntax of rule and config files.",
+  "発火中のアラート": "Alerts firing",
+  "負荷が 1 を超えたサーバー": "Servers with a load over 1",
+  "30 分間の推移": "The last 30 minutes",
+  "アラートルールの文法チェック": "Check the syntax of alert rules",
+  "監視 メトリクス アラート prometheus promql": "monitoring metrics alerts prometheus promql",
 });

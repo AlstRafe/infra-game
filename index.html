@@ -58,7 +58,7 @@
       <div class="hero">
         <div class="hero-in">
           <h1 class="name"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>CoreLab</h1>
-          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 33 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
+          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 34 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
           <div class="go">
             <button class="btn primary" id="continueBtn">▶ はじめる</button>
             <a class="go-more" href="#/play/sandbox">フリーラボで遊ぶ<span aria-hidden="true">›</span></a>
@@ -236,8 +236,10 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
 
         <div class="stage">
           <section class="panel dc-panel">
-            <div class="panel-head"><span class="kicker"><i class="live-dot"></i>LIVE VIEW</span><span class="legend"><i class="ok"></i>正常<i class="warn"></i>注意<i class="bad"></i>異常<i class="off"></i>停止中</span></div>
+            <div class="panel-head"><span class="kicker"><i class="live-dot"></i>LIVE VIEW</span><span class="dc-views" role="tablist" aria-label="表示の切り替え"><button type="button" role="tab" aria-selected="true" data-view="racks">ラック</button><button type="button" role="tab" aria-selected="false" data-view="map">構成図</button><button type="button" role="tab" aria-selected="false" data-view="monitor">モニタ</button></span><span class="legend"><i class="ok"></i>正常<i class="warn"></i>注意<i class="bad"></i>異常<i class="off"></i>停止中</span><button type="button" class="dc-grow" id="dcGrow" aria-pressed="false" title="表示を大きく">⤢</button></div>
             <canvas id="dcMission" class="dc-canvas" role="img" aria-label="ミッション環境の状態"></canvas>
+            <div class="dc-alt" id="netMap" hidden></div>
+            <div class="dc-alt mon" id="monView" hidden></div>
           </section>
           <section class="panel terminal" id="terminal">
             <div class="term-head">
@@ -371,13 +373,15 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/game/missions/basics.js" defer></script>
   <script src="./js/game/missions/linux-admin.js" defer></script>
   <script src="./js/game/missions/chaos.js" defer></script>
-    <script src="./js/game/missions/iac.js" defer></script>
+  <script src="./js/game/missions/iac.js" defer></script>
+  <script src="./js/game/missions/observe.js" defer></script>
   <script src="./js/game/missions/docker.js" defer></script>
   <script src="./js/game/missions/harbor.js" defer></script>
   <script src="./js/game/missions/k8s.js" defer></script>
   <script src="./js/game/missions/openshift.js" defer></script>
   <script src="./js/game/missions/aws.js" defer></script>
   <script src="./js/ui/datacenter.js" defer></script>
+  <script src="./js/ui/observe.js" defer></script>
   <script src="./js/ui/ref.js" defer></script>
   <script src="./js/ui/wrap.js" defer></script>
   <script src="./js/ui/changes.js" defer></script>
@@ -392,6 +396,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
     <script src="./js/sim/docker.js" defer></script>
     <script src="./js/sim/harbor.js" defer></script>
     <script src="./js/sim/aws.js" defer></script>
+    <script src="./js/sim/monitor.js" defer></script>
     <script src="./js/core/vim.js" defer></script>
     <script src="./js/cmd/bash.js" defer></script>
     <script src="./js/cmd/shell.js" defer></script>
@@ -407,6 +412,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
     <script src="./js/cmd/helm.js" defer></script>
     <script src="./js/cmd/terraform.js" defer></script>
     <script src="./js/cmd/ansible.js" defer></script>
+    <script src="./js/cmd/promtool.js" defer></script>
   </template>
 </body>
 </html>

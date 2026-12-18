@@ -3,6 +3,15 @@
     {
       "day": "2026-12-18",
       "kind": "new",
+      "pr": [30],
+      "ja": "ミッション画面の LIVE VIEW に「構成図」と「モニタ」を追加しました。構成図はサーバー・コンテナ・Service と Pod・AWS のつながりと状態を自動で描き、モニタは Grafana 風のグラフ・発火中のアラート・PromQL 欄を表示します。すべてのミッションで Prometheus と promtool が使え、新ミッション「監視のアラートから直す」を追加しました（全 34 本）。",
+      "ko": "미션 화면의 LIVE VIEW에 '구성도'와 '모니터'를 추가했습니다. 구성도는 서버·컨테이너·Service와 Pod·AWS의 연결과 상태를 자동으로 그리고, 모니터는 Grafana 같은 그래프·발생 중인 알림·PromQL 칸을 보여 줍니다. 모든 미션에서 Prometheus와 promtool을 쓸 수 있고, 새 미션 '모니터링 알림에서 출발해 고치기'를 추가했습니다(모두 34개).",
+      "en-GB": "The mission screen's LIVE VIEW now has a Map and a Monitor. The map draws how servers, containers, Services and Pods and AWS connect, and how each is doing; the monitor shows Grafana-style graphs, the alerts that are firing and a PromQL box. Prometheus and promtool work in every mission, and a new mission, \"Fix it from the monitoring alerts\", has been added (34 in all).",
+      "zh-TW": "任務畫面的 LIVE VIEW 新增「架構圖」與「監控」。架構圖會自動畫出伺服器、容器、Service 與 Pod、AWS 之間的連線與狀態；監控則顯示類似 Grafana 的圖表、觸發中的警示與 PromQL 欄。所有任務都能使用 Prometheus 與 promtool，並新增任務「從監控警示著手修復」（共 34 個）。"
+    },
+    {
+      "day": "2026-12-18",
+      "kind": "new",
       "pr": [29],
       "ja": "Ansible・Terraform・Helm・Kustomize が使えるようになりました。プレイブックで複数台をそろえる、Terraform の plan で手作業の変更を見つけて戻す、Helm のリリースを巻き戻す、Kustomize で本番だけ変える、の 4 ミッションを追加しました（全 33 本）。",
       "ko": "Ansible, Terraform, Helm, Kustomize를 쓸 수 있게 되었습니다. 플레이북으로 여러 대를 맞추기, Terraform plan으로 수작업 변경을 찾아 되돌리기, Helm 릴리스 되돌리기, Kustomize로 운영만 바꾸기의 4개 미션을 추가했습니다(모두 33개).",

@@ -21,6 +21,7 @@
       this.docker = IG.Docker ? new IG.Docker(this) : null;
       this.harbor = null;
       this.aws = null;
+      this.monitor = null; // the lab's Prometheus (sim/monitor.js), started with the session
       const b = this.addHost("bastion", {
         publicIp: "198.51.100.20",
         userGroups: ["docker"],
@@ -37,6 +38,7 @@
           "kustomize",
           "terraform",
           "ansible-core",
+          "prometheus",
           "zip",
           "unzip",
         ],
@@ -145,6 +147,7 @@
 
     reconcile() {
       for (const c of Object.values(this.clusters)) c.reconcile();
+      if (this.monitor && !this.bootstrap) this.monitor.record();
     }
 
     /* ------------------------------------------------------------- network */
@@ -156,7 +159,7 @@
       const host = m[2].toLowerCase();
       const port = m[3] ? Number(m[3]) : scheme === "https" ? 443 : 80;
       const path = m[4] || "/";
-      const req = { scheme, host, port, path, method: opt.method || "GET" };
+      const req = { scheme, host, port, path, method: opt.method || "GET", body: opt.body || "" };
       let res = this.route(req, from);
       if (!res) res = { error: `curl: (6) Could not resolve host: ${host}` };
       const rec = {
@@ -216,6 +219,10 @@
       }
       if (this.harbor) {
         const r = this.harbor.http(req);
+        if (r) return r;
+      }
+      if (this.monitor && from.kind !== "pod") {
+        const r = this.monitor.http(req);
         if (r) return r;
       }
       const ip = src ? this.hostsFile(src, host) : null;
@@ -367,6 +374,7 @@
         if (ip) return ip;
       }
       if (this.harbor && name === this.harbor.host) return "10.0.2.30";
+      if (this.monitor && IG.promql.HOSTS.includes(name)) return "10.0.2.40";
       if (this.aws) {
         const ip = this.aws.dns(name);
         if (ip) return ip;
