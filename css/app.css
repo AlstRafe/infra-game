@@ -5142,3 +5142,239 @@ a.study-tile:hover {
 .steps-save {
   margin: 12px 0 0;
 }
+
+/* ------------------------------------------------ own missions (#/make, js/ui/make.js) */
+#viewMake {
+  padding: clamp(32px, 16px + 3vw, 64px) var(--gutter) 72px;
+}
+#viewMake > * {
+  max-width: var(--wide);
+  margin-inline: auto;
+}
+.make-form,
+.make-form fieldset,
+.make-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 14px 20px;
+}
+.make-form {
+  margin-top: 24px;
+}
+.make-form fieldset {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  padding: 20px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.make-form legend {
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.make-form .wide,
+.make-form .note,
+.make-form .make-acts,
+.make-form .make-link,
+.make-form .make-problems,
+.make-rows,
+.make-row > button {
+  grid-column: 1 / -1;
+}
+.make-form .note {
+  margin: 0;
+  color: var(--soft);
+  font-size: 14px;
+}
+.make-form label,
+.make-link label,
+.sync-join label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.make-form input,
+.make-form select,
+.make-form textarea,
+.make-link input,
+.sync-join input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.make-form textarea {
+  font-family: var(--mono);
+  font-size: 14px;
+  resize: vertical;
+}
+.make-rows {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.make-row {
+  padding: 16px 0 0;
+  border-top: 1px dashed var(--line);
+}
+.make-row > button {
+  justify-self: start;
+}
+.make-row[data-kind="ran"] .o-host,
+.make-row[data-kind="ran"] .o-target,
+.make-row[data-kind="nofile"] .o-text,
+.make-row[data-kind="active"] .o-text,
+.make-row[data-kind="inactive"] .o-text {
+  display: none;
+}
+.make-problems {
+  margin: 0;
+  color: var(--term-err);
+  font-size: 14px;
+}
+.make-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.make-link {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.make-link small,
+.cmp-note small {
+  color: var(--soft);
+  font-size: 13px;
+}
+.make-list {
+  display: grid;
+  gap: 0;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.make-list li {
+  display: grid;
+  gap: 10px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.make-list li > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.make-list b {
+  font-size: 1.1rem;
+}
+.make-list small,
+.make-goals small {
+  color: var(--soft);
+}
+.make-share {
+  max-width: 44rem;
+}
+.make-share h2 {
+  margin: 8px 0 12px;
+  font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+}
+.make-story p {
+  line-height: 1.7;
+  white-space: pre-line;
+}
+.make-goals {
+  display: grid;
+  gap: 10px;
+}
+.make-goals li {
+  display: grid;
+  gap: 2px;
+}
+
+/* sync between devices, others' solutions (js/game/cloud.js) */
+.modal.sync > :not(header) {
+  margin-inline: 20px;
+}
+.sync-join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.sync-join label {
+  flex: 1 1 14rem;
+}
+.sync-code {
+  font: 700 1.15rem var(--mono);
+  letter-spacing: 0.06em;
+}
+.sync-msg {
+  min-height: 1.5em;
+  padding-bottom: 12px;
+  font-size: 14px;
+}
+.cmp p,
+.cmp h4 {
+  margin: 8px 0;
+}
+.cmp h4 {
+  font-size: 13px;
+  color: var(--soft);
+}
+.cmp-cmds {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.cmp-cmds li {
+  display: grid;
+  grid-template-columns: minmax(7rem, 12rem) 1fr 3rem;
+  align-items: center;
+  gap: 10px;
+}
+.cmp-cmds .bar {
+  height: 8px;
+  width: var(--w);
+  border-radius: 0 4px 4px 0;
+  background: var(--link);
+}
+.cmp-cmds small {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-route {
+  line-height: 2;
+}
+.cmp-note {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+.cmp-note label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.make-form fieldset > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}

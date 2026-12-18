@@ -7,14 +7,15 @@
  *   ran      a command containing the text was run
  *   file     the file exists (and contains the text, when one is given)
  *   nofile   the file does not exist
- *   service  the service is active (text "inactive": is not active)
+ *   active   the service is active
+ *   inactive the service is not active
  * The text a visitor writes is shown as they wrote it (it is not translated). DOM-free. */
 (function (IG) {
   "use strict";
   const KEY = "corelab.custom.v1";
   const HOME = "/home/operator";
   const HOSTS = ["bastion", "lab-ubuntu", "lab-rhel"];
-  const KINDS = ["ran", "file", "nofile", "service"];
+  const KINDS = ["ran", "file", "nofile", "active", "inactive"];
   const LIMIT = {
     title: 80,
     story: 2000,
@@ -70,7 +71,12 @@
     return out;
   }
   function newId() {
-    return "my-" + Math.floor(Math.random() * 36 ** 8).toString(36).padStart(8, "0");
+    return (
+      "my-" +
+      Math.floor(Math.random() * 36 ** 8)
+        .toString(36)
+        .padStart(8, "0")
+    );
   }
 
   /* What is missing before the mission can be played: [] when it is ready. */
@@ -84,7 +90,7 @@
       if (o.kind === "ran" && !o.text) p.push(IG.t("目標 {n}: コマンドに含まれる文字を入れてください。", n));
       if ((o.kind === "file" || o.kind === "nofile") && !(o.target && goodPath(o.target)))
         p.push(IG.t("目標 {n}: / で始まるファイルの場所を入れてください。", n));
-      if (o.kind === "service" && !/^[\w@.-]{1,80}$/.test(o.target))
+      if ((o.kind === "active" || o.kind === "inactive") && !/^[\w@.-]{1,80}$/.test(o.target))
         p.push(IG.t("目標 {n}: サービスの名前を入れてください。", n));
     });
     return p;
@@ -94,10 +100,8 @@
     const at = o.host === "bastion" ? "" : ` (${o.host})`;
     if (o.kind === "ran") return IG.t("「{text}」を含むコマンドを実行する", { text: o.text });
     if (o.kind === "nofile") return IG.t("{path} を消す", { path: o.target + at });
-    if (o.kind === "service")
-      return o.text === "inactive"
-        ? IG.t("サービス {name} を止める", { name: o.target + at })
-        : IG.t("サービス {name} を動かす", { name: o.target + at });
+    if (o.kind === "inactive") return IG.t("サービス {name} を止める", { name: o.target + at });
+    if (o.kind === "active") return IG.t("サービス {name} を動かす", { name: o.target + at });
     return o.text
       ? IG.t("{path} に「{text}」を書く", { path: o.target + at, text: o.text })
       : IG.t("{path} を作る", { path: o.target + at });
@@ -106,11 +110,10 @@
     if (o.kind === "ran") return (w, c) => c.lines.some((l) => l.includes(o.text));
     const vfs = (w) => w.hosts[o.host] && w.hosts[o.host].vfs;
     if (o.kind === "nofile") return (w) => !!vfs(w) && !vfs(w).exists(o.target);
-    if (o.kind === "service")
+    if (o.kind === "active" || o.kind === "inactive")
       return (w) => {
         const h = w.hosts[o.host];
-        const on = !!h && h.svcState(o.target) === "active";
-        return o.text === "inactive" ? !!h && !on : on;
+        return !!h && (h.svcState(o.target) === "active") === (o.kind === "active");
       };
     return (w) => {
       const v = vfs(w);
@@ -138,7 +141,13 @@
       setup(w, B) {
         base.setup(w, B);
         if (spec.files.length)
-          B.files(w, Object.fromEntries(spec.files.map((f) => [f.path, f.text.endsWith("\n") || !f.text ? f.text : f.text + "\n"])), spec.host);
+          B.files(
+            w,
+            Object.fromEntries(
+              spec.files.map((f) => [f.path, f.text.endsWith("\n") || !f.text ? f.text : f.text + "\n"]),
+            ),
+            spec.host,
+          );
         for (const line of spec.setup)
           try {
             B.sh(w, line, HOME);
@@ -220,7 +229,8 @@
   /* ---------------------------------------------------- shared as a link */
   const toB64url = (bytes) => {
     let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   };
   const fromB64url = (s) => {
