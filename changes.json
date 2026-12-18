@@ -3,6 +3,15 @@
     {
       "day": "2026-12-18",
       "kind": "new",
+      "pr": [31],
+      "ja": "RHEL のサーバーで SELinux と監査ログが使えるようになりました。ファイルのラベル（ls -Z・restorecon・chcon）、ポートの型（semanage port）、boolean、Enforcing と Permissive があり、拒否は ausearch・sealert などで読めます。新ミッション「SELinux を切ったまま動くサイト」を追加しました（全 35 本）。",
+      "ko": "RHEL 서버에서 SELinux와 감사 로그를 쓸 수 있게 되었습니다. 파일 레이블(ls -Z, restorecon, chcon), 포트 타입(semanage port), boolean, Enforcing과 Permissive가 있으며, 거부 기록은 ausearch, sealert 등으로 읽을 수 있습니다. 새 미션 'SELinux를 끈 채 돌아가는 사이트'를 추가했습니다(모두 35개).",
+      "en-GB": "SELinux and the audit log now work on the RHEL servers: file labels (ls -Z, restorecon, chcon), port types (semanage port), booleans, and enforcing and permissive modes. Denials can be read with ausearch, sealert and more. A new mission, \"A site running with SELinux switched off\", has been added (35 in all).",
+      "zh-TW": "RHEL 伺服器現在可以使用 SELinux 與稽核日誌：檔案標籤（ls -Z、restorecon、chcon）、連接埠類型（semanage port）、布林值，以及 Enforcing 與 Permissive 模式。拒絕紀錄可用 ausearch、sealert 等查看。新增任務「關掉 SELinux 才能運作的網站」（共 35 個）。"
+    },
+    {
+      "day": "2026-12-18",
+      "kind": "new",
       "pr": [30],
       "ja": "ミッション画面の LIVE VIEW に「構成図」と「モニタ」を追加しました。構成図はサーバー・コンテナ・Service と Pod・AWS のつながりと状態を自動で描き、モニタは Grafana 風のグラフ・発火中のアラート・PromQL 欄を表示します。すべてのミッションで Prometheus と promtool が使え、新ミッション「監視のアラートから直す」を追加しました（全 34 本）。",
       "ko": "미션 화면의 LIVE VIEW에 '구성도'와 '모니터'를 추가했습니다. 구성도는 서버·컨테이너·Service와 Pod·AWS의 연결과 상태를 자동으로 그리고, 모니터는 Grafana 같은 그래프·발생 중인 알림·PromQL 칸을 보여 줍니다. 모든 미션에서 Prometheus와 promtool을 쓸 수 있고, 새 미션 '모니터링 알림에서 출발해 고치기'를 추가했습니다(모두 34개).",

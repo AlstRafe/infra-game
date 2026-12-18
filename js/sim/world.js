@@ -293,8 +293,20 @@
         if (r) root = r[1].trim();
         const i = conf.match(/^\s*index\s+([^;]+);/m);
         if (i) index = i[1].trim().split(/\s+/);
+      } else if (svc === "httpd") {
+        // Red Hat's Apache: DocumentRoot from httpd.conf, a conf.d file may override it
+        const conf = ["/etc/httpd/conf/httpd.conf", ...h.vfs.walk("/etc/httpd/conf.d")]
+          .map((p) => h.vfs.read(p) || "")
+          .join("\n");
+        const r = [...conf.matchAll(/^\s*DocumentRoot\s+"?([^"\s]+)"?/gm)].pop();
+        if (r) root = r[1];
       }
-      const server = svc === "nginx" ? "nginx/1.24.0 (Ubuntu)" : "Apache/2.4.58 (Ubuntu)";
+      const server =
+        svc === "nginx"
+          ? "nginx/1.24.0 (Ubuntu)"
+          : svc === "httpd"
+            ? "Apache/2.4.57 (Red Hat Enterprise Linux)"
+            : "Apache/2.4.58 (Ubuntu)";
       const file = IG.VFS.norm(path.split("?")[0], "/");
       let p = root.replace(/\/$/, "") + file;
       if (h.vfs.isDir(p)) {
@@ -326,7 +338,7 @@
 </html>`,
         };
       const user = svc === "nginx" || svc === "apache2" ? "www-data" : "apache";
-      if (!h.canRead(user, p))
+      if (!h.canRead(user, p) || (IG.selinux && !IG.selinux.webCanRead(h, svc, p)))
         return {
           status: 403,
           server,

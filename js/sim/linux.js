@@ -283,10 +283,15 @@
     "hostname",
     "tcpdump",
     "git",
+    "libselinux-utils",
+    "policycoreutils",
+    "policycoreutils-python-utils",
+    "audit",
+    "setroubleshoot-server",
   ];
   const PKG = {
     "coreutils":
-      "ls cp mv rm mkdir rmdir touch cat tac head tail wc sort uniq cut paste tr rev nl fold seq yes tee basename dirname realpath readlink stat chmod chown chgrp ln du df date sleep env printenv echo printf whoami id groups uname nproc mktemp truncate dd md5sum sha1sum sha256sum sha384sum sha512sum cksum base64 comm join split shuf expr test [ true false users who timeout nice nohup pwd install sync od fmt numfmt factor unexpand tty logname hostid link unlink mkfifo shred stty",
+      "ls cp mv rm mkdir rmdir touch cat tac head tail wc sort uniq cut paste tr rev nl fold seq yes tee basename dirname realpath readlink stat chmod chown chgrp ln du df date sleep env printenv echo printf whoami id groups uname nproc mktemp truncate dd md5sum sha1sum sha256sum sha384sum sha512sum cksum base64 comm join split shuf expr test [ true false users who timeout nice nohup pwd install sync od fmt chcon numfmt factor unexpand tty logname hostid link unlink mkfifo shred stty",
     "bash": "bash sh",
     "grep": "grep egrep fgrep",
     "sed": "sed",
@@ -411,6 +416,11 @@
     "terraform": "terraform",
     "ansible-core": "ansible ansible-playbook ansible-inventory ansible-doc ansible-galaxy",
     "prometheus": "prometheus promtool",
+    "libselinux-utils": "getenforce setenforce getsebool selinuxenabled matchpathcon",
+    "policycoreutils": "restorecon sestatus setsebool semodule",
+    "policycoreutils-python-utils": "semanage audit2allow audit2why",
+    "audit": "ausearch aureport",
+    "setroubleshoot-server": "sealert",
     "openshift-clients": "oc",
     "awscli": "aws",
     "harbor-cli": "harbor",
@@ -545,6 +555,7 @@
       for (const p of this.pkgs) for (const c of (PKG[p] || "").split(" ")) void c;
       this.vfs = new VFS({
         ownerFor: (p) => this.ownerFor(p),
+        onMove: (moves) => IG.selinux && IG.selinux.keepOnMove(this, moves),
         clock: () => (world ? world.now() : Date.now()) - 30 * 86400e3,
       });
       this.initAccounts(spec);
@@ -910,7 +921,15 @@
           `# See http://help.ubuntu.com/community/UpgradeNotes for how to upgrade to\n# newer versions of the distribution.\ndeb http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu/ jammy main restricted universe multiverse\ndeb http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu/ jammy-updates main restricted universe multiverse\ndeb http://security.ubuntu.com/ubuntu jammy-security main restricted universe multiverse\n`,
           { mkdirs: true },
         );
-      else
+      else {
+        v.write(
+          "/etc/selinux/config",
+          "# This file controls the state of SELinux on the system.\n# SELINUX= can take one of these three values:\n#     enforcing - SELinux security policy is enforced.\n#     permissive - SELinux prints warnings instead of enforcing.\n#     disabled - No SELinux policy is loaded.\nSELINUX=enforcing\n# SELINUXTYPE= can take one of these three values:\n#     targeted - Targeted processes are protected,\n#     minimum - Modification of targeted policy. Only selected processes are protected.\n#     mls - Multi Level Security protection.\nSELINUXTYPE=targeted\n",
+          { mkdirs: true },
+        );
+        v.mkdirp("/var/log/audit", { mode: 0o700 });
+      }
+      if (!ubuntu)
         v.write(
           "/etc/yum.repos.d/redhat.repo",
           "[rhel-9-for-x86_64-baseos-rpms]\nname = Red Hat Enterprise Linux 9 for x86_64 - BaseOS (RPMs)\nenabled = 1\n",
@@ -1034,7 +1053,7 @@
         for (const c of (PKG[p] || "").split(" ").filter(Boolean)) {
           if (c === "[") continue;
           const sbin =
-            /^(useradd|usermod|userdel|groupadd|groupdel|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|nologin)$/.test(
+            /^(useradd|usermod|userdel|groupadd|groupdel|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert)$/.test(
               c,
             );
           const path = (sbin ? "/usr/sbin/" : "/usr/bin/") + c;
@@ -1309,7 +1328,16 @@
               .join("\n")
           : "";
       const m = conf.match(/^\s*listen\s+(\d+)/m);
-      return m ? Number(m[1]) : null;
+      if (m) return Number(m[1]);
+      if (s === "httpd") {
+        // Apache: the first Listen of httpd.conf and conf.d/*.conf ("Listen 8081" or "Listen 0.0.0.0:8081")
+        const a = ["/etc/httpd/conf/httpd.conf", ...this.vfs.walk("/etc/httpd/conf.d")]
+          .map((p) => this.vfs.read(p) || "")
+          .join("\n")
+          .match(/^\s*Listen\s+(?:[\d.]+:)?(\d+)/m);
+        return a ? Number(a[1]) : null;
+      }
+      return null;
     }
     // How the host's firewall treats inbound traffic: null lets it in; "drop" discards it silently
     // (ufw's default deny, iptables DROP: the client times out); "unreachable" answers with ICMP

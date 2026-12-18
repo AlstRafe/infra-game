@@ -740,6 +740,15 @@
         ["TIME", (p) => "00:00:00", 8],
         ["CMD", (p) => p.cmd.replace(/^-/, "").split(" ")[0].split("/").pop(), 0],
       ];
+    // -Z / --context: each process's SELinux domain first (RHEL hosts)
+    if (
+      (f.has("Z") || /(^|\s)--context\b/.test(a)) &&
+      IG.selinux &&
+      IG.selinux.on(ctx.host) &&
+      !ctx.pod &&
+      !ctx.container
+    )
+      cols.unshift(["LABEL", (p) => IG.selinux.procLabel(p), -40]);
     if (/--no-headers?/.test(a))
       return join(
         procs.map((p) =>
@@ -1404,7 +1413,7 @@
         svcCustom: s,
       });
     }
-    const err = h.checks[s] ? h.checks[s](h) : s === "nginx" && !h.web ? nginxCheck(h) : null;
+    const err = svcCheck(h, s);
     if (err) {
       h.setSvc(s, "failed");
       for (const l of err) h.log(s, `${s}[${2400 + (U.hash(l) % 99)}]: ${l}`);
@@ -1418,6 +1427,33 @@
     h.setSvc(s, "active");
     h.log(s, `systemd[1]: Started ${s}.service - ${info.desc}.`);
     ctx.world.emit(`${h.hostname}: systemctl ${verb} ${s}`);
+    return null;
+  }
+  // why a service would fail to start: the mission's own check, nginx's configuration, or SELinux
+  // refusing the port it listens on (each line goes to its journal)
+  function svcCheck(h, s) {
+    const err = h.checks[s] ? h.checks[s](h) : s === "nginx" && !h.web ? nginxCheck(h) : null;
+    if (err) return err;
+    const def = L.SVC[s];
+    if (IG.selinux && h.os === "rhel" && def && def.ports && def.ports[0]) {
+      const port = h.webPort(s) || def.ports[0].port;
+      if (!IG.selinux.canBind(h, s, port)) {
+        if (s === "httpd")
+          return [
+            `(13)Permission denied: AH00072: make_sock: could not bind to address [::]:${port}`,
+            `(13)Permission denied: AH00072: make_sock: could not bind to address 0.0.0.0:${port}`,
+            "no listening sockets available, shutting down",
+            "AH00015: Unable to open logs",
+          ];
+        if (s === "nginx") return [`[emerg] bind() to 0.0.0.0:${port} failed (13: Permission denied)`];
+        if (s === "sshd")
+          return [
+            `error: Bind to port ${port} on 0.0.0.0 failed: Permission denied.`,
+            "fatal: Cannot bind any address.",
+          ];
+        return [`could not bind IPv4 address "0.0.0.0": Permission denied`];
+      }
+    }
     return null;
   }
   function nginxCheck(h) {
@@ -1727,7 +1763,7 @@
             o.e(`Failed to reload ${s}.service: Job type reload is not applicable for unit ${s}.service.`);
             break;
           }
-          const err = h.checks[s] ? h.checks[s](h) : s === "nginx" && !h.web ? nginxCheck(h) : null;
+          const err = svcCheck(h, s);
           if (err) {
             for (const l of err) h.log(s, `${s}[${h.pids[s]}]: ${l}`);
             h.log(s, `systemd[1]: ${s}.service: Control process exited, code=exited, status=1/FAILURE`);
@@ -2150,6 +2186,15 @@
     if (h.name === "bastion")
       return { stdout: "", stderr: IG.t("ℹ 踏み台（作業端末）の再起動は訓練環境では行いません。\n"), code: 1 };
     h.bootAt = ctx.world.now();
+    // SELinux comes back as /etc/selinux/config says, with only the booleans set with -P
+    if (IG.selinux && h.os === "rhel") {
+      const se = IG.selinux.state(h);
+      const m = /^\s*SELINUX\s*=\s*(enforcing|permissive|disabled)\s*$/m.exec(h.vfs.read("/etc/selinux/config") || "");
+      se.config = m ? m[1] : "enforcing";
+      se.mode = se.config;
+      se.modeAt = ctx.world.now();
+      se.bools = Object.assign({}, se.boolsP);
+    }
     h.extraProcs = h.extraProcs.filter((p) => p.persistent);
     for (const s of Object.keys(h.services))
       h.setSvc(s, h.enabled[s] === false || h.masked.has(s) ? "inactive" : "active");
@@ -2160,7 +2205,7 @@
           startService(ctx, h, s, "start");
           continue;
         }
-        const err = h.checks[s] ? h.checks[s](h) : s === "nginx" && !h.web ? nginxCheck(h) : null;
+        const err = svcCheck(h, s);
         if (err) h.setSvc(s, "failed");
       }
     // firewalld comes back with its permanent configuration; runtime-only changes are gone
