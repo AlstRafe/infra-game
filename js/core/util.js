@@ -554,6 +554,7 @@
       this.nodes = new Map();
       this.clock = spec.clock || (() => (IG.clock ? IG.clock.now() : Date.now()));
       this.ownerFor = spec.ownerFor || (() => ["root", "root"]);
+      this.onMove = spec.onMove || null; // (moves: [path, node][]) before a rename (SELinux keeps labels)
       this.nodes.set("/", {
         type: "d",
         mode: 0o755,
@@ -768,6 +769,7 @@
       if (!this.nodes.has(s)) throw new Error("ENOENT");
       const pre = s + "/";
       const moves = [...this.nodes.entries()].filter(([k]) => k === s || k.startsWith(pre));
+      if (this.onMove) this.onMove(moves);
       for (const [k] of moves) this.nodes.delete(k);
       for (const [k, v] of moves) this.nodes.set(to + k.slice(s.length), v);
     }

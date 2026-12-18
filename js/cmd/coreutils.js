@@ -248,6 +248,9 @@
       if (f.r || f.reverse) s.reverse();
       return s;
     };
+    // -Z: the SELinux label (RHEL hosts); "?" where there is no policy
+    const seOn = !!(f.Z || f.context) && !ctx.pod && !ctx.container && IG.selinux && IG.selinux.on(ctx.host);
+    const secon = (e) => (seOn ? IG.selinux.label(ctx.host, e.path) : "?");
     const longLine = (e, cols) => {
       const n = e.node;
       const user = f.n ? String((ctx.host.users[n.owner] || { uid: n.owner }).uid) : n.owner;
@@ -263,6 +266,7 @@
       parts.push(modeStr(n) + (n.acl || n.dacl ? "+" : cols.acl ? " " : ""), String(links).padStart(cols.links));
       if (!f.g) parts.push(user.padEnd(cols.user));
       if (!f.o) parts.push(grp.padEnd(cols.group));
+      if (f.Z || f.context) parts.push(secon(e));
       parts.push(sz.padStart(cols.size), lsTime(n.mtime, now), name);
       return parts.join(" ");
     };
@@ -295,7 +299,10 @@
         const cols = colsFor(list);
         return join(list.map((e) => longLine(e, cols)));
       }
-      const names = list.map((e) => (f.i ? inode(e.path) + " " : "") + lsName(ctx, e, f, useColor));
+      const names = list.map(
+        (e) =>
+          (f.i ? inode(e.path) + " " : "") + (f.Z || f.context ? secon(e) + " " : "") + lsName(ctx, e, f, useColor),
+      );
       if (f["1"] || !tty(ctx)) return join(names);
       if (f.m) return names.join(", ") + "\n";
       return columns(names);
@@ -1676,6 +1683,12 @@
     if (ctx.pod && ctx.pod.openshift) return "uid=1000680000(1000680000) gid=0(root) groups=0(root),1000680000";
     if (ctx.pod || ctx.container) return "uid=0(root) gid=0(root) groups=0(root)";
     const h = ctx.host;
+    if (f.Z || f.context) {
+      if (!(IG.selinux && IG.selinux.active(h)))
+        return { stdout: "", stderr: "id: --context (-Z) works only on an SELinux-enabled kernel\n", code: 1 };
+      if (pos.length) return { stdout: "", stderr: "id: cannot print security context when user specified\n", code: 1 };
+      return "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023";
+    }
     const u = pos[0] || ctx.user;
     const x = h.users[u];
     if (!x) return { stdout: "", stderr: `id: ‘${u}’: no such user\n`, code: 1 };
