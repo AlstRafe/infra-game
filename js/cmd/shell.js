@@ -625,6 +625,7 @@
         "ansible-playbook",
         "ansible-inventory",
         "ansible-doc",
+        "promtool",
       ];
       if (args.includes("--help") && !selfHelp.includes(name) && IG.manpages) {
         const help = IG.manpages.help(name);

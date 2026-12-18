@@ -924,6 +924,7 @@
     if (!missionView) missionView = new IG.DC.View($("dcMission"), { compact: true, onHover: (h) => missionTip(h) });
     missionView.setScene(IG.DC.sceneFromWorld(session.world));
     requestAnimationFrame(() => missionView.resize());
+    setDcView(dcView);
     tick = setInterval(onTick, 500);
     onTick();
     $("termInput").value = "";
@@ -947,6 +948,44 @@
       $("mStars").title = T("目標時間 {time} · ヒントを使うと★が減ります", { time: fmtTime(session.m.par) });
     }
     missionView && missionView.setScene(IG.DC.sceneFromWorld(session.world));
+    if (dcView === "map") drawMap();
+    else if (dcView === "monitor" && dash) dash.update();
+  }
+  /* LIVE VIEW: the racks (canvas), the network map or the monitoring dashboard (ui/observe.js) */
+  let dcView = (storage && storage.getItem("corelab.dcView")) || "racks";
+  let dash = null;
+  let mapSvg = "";
+  function setDcView(v) {
+    if (!["racks", "map", "monitor"].includes(v)) v = "racks";
+    dcView = v;
+    try {
+      storage && storage.setItem("corelab.dcView", v);
+    } catch (e) {
+      /* private mode */
+    }
+    document
+      .querySelectorAll(".dc-views button")
+      .forEach((/** @type {HTMLElement} */ b) => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+    const panel = /** @type {HTMLElement} */ (document.querySelector(".dc-panel"));
+    panel.dataset.view = v;
+    $("dcMission").hidden = v !== "racks";
+    $("netMap").hidden = v !== "map";
+    $("monView").hidden = v !== "monitor";
+    if (!session) return;
+    if (v === "racks") requestAnimationFrame(() => missionView && missionView.resize());
+    if (v === "map") {
+      mapSvg = "";
+      drawMap();
+    }
+    if (v === "monitor") {
+      if (!dash) dash = new IG.Observe.Dashboard($("monView"));
+      dash.show(session.world);
+    }
+  }
+  function drawMap() {
+    const el = $("netMap");
+    const svg = IG.Observe.netmap(session.world, el.clientWidth - 2);
+    if (svg !== mapSvg) el.innerHTML = mapSvg = svg;
   }
   function renderObjectives() {
     const m = session.m;
@@ -1922,6 +1961,26 @@
     $("termInput").focus();
   };
   $("termMax").onclick = () => toggleMax();
+  document
+    .querySelectorAll(".dc-views button")
+    .forEach((/** @type {HTMLElement} */ b) => b.addEventListener("click", () => setDcView(b.dataset.view)));
+  $("dcGrow").onclick = () => {
+    const p = document.querySelector(".dc-panel");
+    const on = !p.classList.contains("grow");
+    p.classList.toggle("grow", on);
+    $("dcGrow").setAttribute("aria-pressed", String(on));
+    $("dcGrow").title = on ? T("元の大きさに戻す") : T("表示を大きく");
+    $("dcGrow").textContent = on ? "⤡" : "⤢";
+    mapSvg = "";
+    requestAnimationFrame(() => {
+      if (dcView === "racks" && missionView) missionView.resize();
+      else if (dcView === "map" && session) drawMap();
+    });
+  };
+  $("netMap").addEventListener("click", (e) => {
+    const n = /** @type {HTMLElement} */ (e.target).closest('[data-id="prometheus"]');
+    if (n) setDcView("monitor");
+  });
   // Up to 1280px the events and the cheat sheet sit folded under the briefing (the objectives keep the room):
   // a tab opens them, the open tab folds them again
   const side = document.querySelector(".side");

@@ -248,6 +248,25 @@ const ODD_HASHES = [
       await look(page, `${id} played`);
       await page.keyboard.press("Escape");
     }
+    // LIVE VIEW: the map and the monitor (alerts, panels, a PromQL query and a bad one, the hover), bigger
+    for (const id of ["basics-11", "k8s-02", "docker-04"]) {
+      await go(page, "#/play/" + id);
+      await page.click('.dc-views [data-view="map"]');
+      await look(page, `${id} map`);
+      await page.click('.dc-views [data-view="monitor"]');
+      await look(page, `${id} monitor`);
+    }
+    await page.click("#dcGrow");
+    await page.fill(".mon-q input", "sum by (instance) (node_load1)");
+    await page.press(".mon-q input", "Enter");
+    await look(page, "PromQL");
+    await page.hover(".mon-chart", { position: { x: 120, y: 40 } });
+    await look(page, "monitor hover");
+    await page.fill(".mon-q input", "up{");
+    await page.press(".mon-q input", "Enter");
+    await look(page, "PromQL error");
+    await page.click("#dcGrow");
+    await page.click('.dc-views [data-view="racks"]');
     await go(page, "#/play/basics-01");
     await type(page, "vi /tmp/x.txt");
     await settle(page, 200);

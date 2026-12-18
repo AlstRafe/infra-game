@@ -192,6 +192,10 @@
       mission.setup(w, IG.build);
       w.reconcile();
       w.bootstrap = false;
+      if (IG.Monitor) {
+        w.monitor = new IG.Monitor(w);
+        w.monitor.start();
+      }
       this.shell = new IG.Shell(w);
       if (mission.cwd) this.shell.frame.cwd = mission.cwd;
       // a mission whose hints or answers use jq: fetch the real one now, so it is ready by the first jq
