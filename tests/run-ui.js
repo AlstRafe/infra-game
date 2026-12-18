@@ -33,8 +33,52 @@ const TYPES = {
   ".json": "application/json",
   ".png": "image/png",
 };
+// A stand-in for the Home Page server's /_corelab/ (sync codes, solution numbers: homepage/corelab.py)
+const synced = new Map();
+const cleared = [];
+function corelabApi(req, res, url) {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    const body = raw ? JSON.parse(raw) : {};
+    const send = (status, data) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(data));
+    };
+    if (url === "/_corelab/runs") {
+      if (req.method === "POST") cleared.push(body);
+      const mine = cleared.filter(
+        (r) => r.mission === (body.mission || new URL(req.url, "http://x").searchParams.get("mission")),
+      );
+      if (req.method === "POST") return send(200, { ok: true });
+      if (!mine.length) return send(200, { n: 0 });
+      const q = { p25: 3, median: 5, p75: 8 };
+      return send(200, {
+        n: mine.length,
+        lines: q,
+        seconds: q,
+        commands: [
+          ["ls", 100],
+          ["cat", 50],
+        ],
+        routes: [{ route: ["ls", "cat"], n: 2 }],
+      });
+    }
+    if (body.op === "new") {
+      const code = "ABCDEFGHJKM" + "NPQRS"[synced.size % 5];
+      synced.set(code, body.data);
+      return send(200, { code });
+    }
+    if (!synced.has(body.code)) return send(404, { error: "missing" });
+    if (body.op === "get") return send(200, { data: synced.get(body.code) });
+    if (body.op === "put") synced.set(body.code, body.data);
+    if (body.op === "drop") synced.delete(body.code);
+    return send(200, { ok: true });
+  });
+}
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (url.startsWith("/_corelab/")) return corelabApi(req, res, url);
   const file = path.join(root, url.endsWith("/") ? url + "index.html" : url);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404);
@@ -87,6 +131,9 @@ const BROKEN_STORE = [
   '{"__proto__":{"stars":3},"badges":["nope",null,3],"seenIntro":"yes"}',
 ];
 const ODD_HASHES = [
+  "#/share/zzz",
+  "#/share/z%E0",
+  "#/make/nope",
   "#/ref/c/%E0%A4%A",
   "#/ref?q=%E0%A4%A",
   "#/ref/t/%",
@@ -218,6 +265,53 @@ const ODD_HASHES = [
     // (one entry page is like the next: every 10th; their texts are checked by run-i18n.js)
     for (const r of info.ref.filter((x, i) => i % (quick ? 40 : 10) === 0)) await go(page, "#/ref/" + r);
     stamp("pages");
+
+    // own missions (#/make): an empty form, a mission made, shared as a link, opened from it and played;
+    // a sync code made and used (the stand-in server above)
+    await go(page, "#/make");
+    await go(page, "#/make/new");
+    await page.click('[data-go="save"]');
+    await look(page, "#/make/new problems");
+    await page.fill('[name="title"]', "Test mission");
+    await page.fill('[name="otitle"]', "List files");
+    await page.fill('[name="otext"]', "ls");
+    await page.click('[data-add="file"]');
+    await page.fill('[name="fpath"]', "/home/operator/hello.txt");
+    await page.fill('[name="ftext"]', "hello");
+    await page.click('[data-add="obj"]');
+    await page.selectOption('[data-i="1"] [name="okind"]', "file");
+    await page.fill('[data-i="1"] [name="otitle"]', "Read it");
+    await page.fill('[data-i="1"] [name="otarget"]', "/home/operator/hello.txt");
+    await look(page, "#/make editor filled");
+    await page.click('[data-go="share"]');
+    await page.waitForFunction(() => /#\/share\//.test(document.querySelector(".make-link input").value));
+    await look(page, "#/make shared");
+    const shared = await page.$eval(".make-link input", (i) => i.value);
+    await go(page, "#/make");
+    await go(page, shared.slice(shared.indexOf("#")), "#/share/…");
+    await page.waitForSelector(".make-share [data-add]");
+    await look(page, "#/share page");
+    await page.click(".make-share [data-add]");
+    await page.waitForSelector("#viewMission:not([hidden])");
+    await type(page, "ls");
+    await page.waitForSelector("#resultModal:not([hidden])", { timeout: 5000 });
+    await look(page, "own mission cleared");
+    await page.click("#rNext");
+    await go(page, "#/");
+    await page.click("#openSync");
+    await look(page, "sync dialog");
+    await page.click("#syncNew");
+    await page.waitForFunction(() => document.querySelector("#syncCode").textContent.length > 0);
+    await look(page, "sync code made");
+    await page.click("#syncNow");
+    await settle(page, 200);
+    await page.click("#syncDrop");
+    await settle(page, 200);
+    await page.fill("#syncJoin", "nope");
+    await page.press("#syncJoin", "Enter");
+    await look(page, "sync bad code");
+    await page.keyboard.press("Escape");
+    stamp("own missions");
 
     // 2. the missions, played to the end, with the terminal's keys and the editor
     for (const id of pick(info.missions, 5)) {

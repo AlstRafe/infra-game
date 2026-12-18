@@ -16,6 +16,10 @@
     storage = null;
   }
   const progress = new IG.Progress(storage);
+  // missions written in the mission editor (#/make) and the sync code (js/game/custom.js, cloud.js)
+  const customStore = (IG.customStore = new IG.custom.Store(storage));
+  const sync = new IG.cloud.Sync(storage, progress, customStore);
+  let makeUI = null;
   const unlockAll = /[?&]unlock=all\b/.test(location.search);
   let homeView = null,
     missionView = null,
@@ -59,7 +63,7 @@
         : `<code data-cmd="${c.replace(/"/g, "&quot;")}" title="${T("クリックでターミナルに入力")}">${c}</code>`,
     );
   }
-  const VIEWS = ["viewHome", "viewLearn", "viewDrill", "viewMission", "viewRef", "viewChanges"];
+  const VIEWS = ["viewHome", "viewLearn", "viewDrill", "viewMission", "viewRef", "viewChanges", "viewMake"];
   function showView(id) {
     for (const v of VIEWS) $(v).hidden = v !== id;
   }
@@ -856,7 +860,7 @@
       location.hash = "#/";
       return;
     }
-    if (!m.sandbox && !progress.unlocked(m, unlockAll)) {
+    if (!m.sandbox && !m.custom && !progress.unlocked(m, unlockAll)) {
       toast(T("このミッションはまだロックされています"));
       location.hash = "#/";
       return;
@@ -879,10 +883,12 @@
       session = new IG.Session(m);
     }
     showView("viewMission");
-    setNav(m.sandbox ? "sandbox" : "home");
+    setNav(m.sandbox ? "sandbox" : m.custom ? "make" : "home");
     document.title = `${m.title} | CoreLab`;
     renderProfile();
-    const t = trackOf(m.track) || { name: "FREE LAB", color: "#d9783f" };
+    const t =
+      trackOf(m.track) ||
+      (m.custom ? { name: "MY MISSION", color: "#7c6cd9" } : { name: "FREE LAB", color: "#d9783f" });
     const chip = $("mTrack");
     chip.textContent = t.name;
     chip.style.setProperty("--tc", t.color);
@@ -1474,9 +1480,12 @@
     const m = session.m,
       r = session.result;
     if (!r) return;
-    const rec = session.gaveUp ? { gain: 0, newBadges: [], rankUp: null } : progress.record(m, r);
-    progress.addHistory(session);
+    // a mission written in the editor earns nothing and is not in the history (it can be deleted)
+    const rec = session.gaveUp || m.custom ? { gain: 0, newBadges: [], rankUp: null } : progress.record(m, r);
+    if (!m.custom) progress.addHistory(session);
     progress.save();
+    showCompare(session);
+    if (sync.code) syncQuietly();
     $("resultTitle").textContent = T(
       session.gaveUp ? "復旧完了（解答参照）" : ["", "復旧完了！", "ナイス対応！", "完璧な障害対応！"][r.stars],
     );
@@ -1489,6 +1498,7 @@
     $("rXp").textContent = session.gaveUp ? "0" : `+${rec.gain}`;
     const extra = [];
     if (session.gaveUp) extra.push(T("解答を見たため XP は獲得できません。もう一度挑戦してみましょう！"));
+    else if (m.custom) extra.push(T("自作ミッションでは XP は増えません"));
     else if (!rec.gain && progress.stars(m.id) >= r.stars) extra.push(T("ベスト記録以下のため追加 XP はありません"));
     if (rec.rankUp) extra.push(`🎉 ${T("ランクアップ！「{rank}」になりました", { rank: esc(rec.rankUp.name) })}`);
     for (const b of rec.newBadges)
@@ -1523,11 +1533,15 @@
     $("rSteps").open = false;
     $("rSteps").hidden = !model.length;
     const list = IG.missionsOf(m.track);
-    const nx = list[list.indexOf(m) + 1] || nextMission();
-    $("rNext").textContent = nx ? `${T("次へ")}: ${nx.title} →` : `${T("ミッション一覧へ")} →`;
+    const nx = m.custom ? null : list[list.indexOf(m) + 1] || nextMission();
+    $("rNext").textContent = nx
+      ? `${T("次へ")}: ${nx.title} →`
+      : m.custom
+        ? `${T("自作ミッションへ")} →`
+        : `${T("ミッション一覧へ")} →`;
     $("rNext").onclick = () => {
       $("resultModal").hidden = true;
-      location.hash = nx ? `#/play/${nx.id}` : "#/";
+      location.hash = nx ? `#/play/${nx.id}` : m.custom ? "#/make" : "#/";
       if (nx && location.hash === `#/play/${nx.id}`) openMission(nx.id);
     };
     $("rRetry").onclick = () => {
@@ -1566,6 +1580,134 @@
       if (m.id !== "editorModal") m.hidden = true;
     });
   }
+
+  /* ------------------------------------------------------------ own missions (#/make, js/ui/make.js) */
+  function showMake(what) {
+    stashMission();
+    stopMission();
+    run = null;
+    showView("viewMake");
+    setNav("make");
+    renderProfile();
+    window.scrollTo(0, 0);
+    document.title = `${T("ミッションを作る")} | CoreLab`;
+    makeUI =
+      makeUI ||
+      IG.MakeUI({
+        store: customStore,
+        esc,
+        T,
+        toast,
+        root: $("makeBody"),
+        onChange: () => sync.code && syncQuietly(),
+      });
+    what(makeUI);
+  }
+
+  /* ------------------------------------------------------------ sync between devices (js/game/cloud.js) */
+  const syncError = (e) =>
+    T(
+      e.kind === "missing"
+        ? "この同期コードは見つかりません（90 日使わないと消えます）。"
+        : e.kind === "format"
+          ? "同期コードの形が違います（英数字 12 文字）。"
+          : e.kind === "full"
+            ? "いまは新しい同期コードを作れません。時間をおいて試してください。"
+            : "同期できませんでした。このページの置き場所では同期を使えないか、つながっていません。",
+    );
+  let syncing = null;
+  function syncQuietly() {
+    if (syncing) return syncing;
+    syncing = sync
+      .now()
+      .then(() => renderProfile())
+      .catch(() => null)
+      .finally(() => (syncing = null));
+    return syncing;
+  }
+  function renderSync(msg) {
+    const code = sync.code;
+    $("syncOn").hidden = !code;
+    $("syncOff").hidden = !!code;
+    $("syncCode").textContent = code ? IG.cloud.show(code) : "";
+    $("syncMsg").textContent = msg || "";
+  }
+  function openSync() {
+    renderSync("");
+    $("syncModal").hidden = false;
+  }
+  async function syncDo(job, done) {
+    $("syncMsg").textContent = T("同期しています…");
+    try {
+      const r = await job();
+      renderSync(done(r));
+      renderProfile();
+      if (!$("viewHome").hidden) showHome();
+    } catch (e) {
+      renderSync(syncError(e));
+    }
+  }
+  $("openSync").onclick = openSync;
+  $("syncNew").onclick = () =>
+    syncDo(
+      () => sync.create(),
+      () => T("同期コードを作りました。ほかの端末の「端末間で同期」でこのコードを入れてください。"),
+    );
+  $("syncJoinForm").onsubmit = (/** @type {SubmitEvent} */ e) => {
+    e.preventDefault();
+    syncDo(
+      () => sync.join($("syncJoin").value),
+      (r) => T("同期しました（自作ミッション {n} 個を取り込みました）", { n: r ? r.added : 0 }),
+    );
+  };
+  $("syncNow").onclick = () =>
+    syncDo(
+      () => sync.now(),
+      (r) => T("同期しました（自作ミッション {n} 個を取り込みました）", { n: r ? r.added : 0 }),
+    );
+  $("syncDrop").onclick = () =>
+    syncDo(
+      () => sync.drop(),
+      () => T("この端末の同期をやめ、同期コードを消しました。進捗はこの端末に残っています。"),
+    );
+  // a device with a code picks up what the other devices did since the last visit
+  if (sync.code) setTimeout(syncQuietly, 1500);
+
+  /* ------------------------------------------------------------ others' solutions (result screen) */
+  function showCompare(s) {
+    const box = $("rCompare");
+    box.hidden = true;
+    if (s.m.custom || s.m.sandbox) return;
+    const send = IG.cloud.comparing(storage);
+    $("rCompareSend").checked = send;
+    const shown = s;
+    IG.cloud
+      .runs(s, send)
+      .then((d) => {
+        if (shown !== session || !d || !(d.n > 0)) return;
+        const pct = (v) => `${Math.round(v)}%`;
+        const cmds = (d.commands || [])
+          .slice(0, 8)
+          .map(
+            ([c, p]) =>
+              `<li><code>${esc(c)}</code><span class="bar" style="--w:${Math.max(2, Math.min(100, Number(p) || 0))}%"></span><small>${pct(p)}</small></li>`,
+          )
+          .join("");
+        const top = (d.routes || [])[0];
+        $("rCompareBody").innerHTML = `
+          <p>${T("{n} 回のクリア: コマンドは中央値 {m} 行（あなたは {mine} 行）、時間は中央値 {t}", {
+            n: d.n,
+            m: d.lines.median,
+            mine: s.lines.length,
+            t: fmtTime(d.seconds.median),
+          })}</p>
+          ${cmds ? `<h4>${T("よく使われたコマンド（使った人の割合）")}</h4><ul class="cmp-cmds">${cmds}</ul>` : ""}
+          ${top && top.route.length ? `<h4>${T("いちばん多い手順（{n} 回）", { n: top.n })}</h4><p class="cmp-route">${top.route.map((c) => `<code>${esc(c)}</code>`).join(" → ")}</p>` : ""}`;
+        box.hidden = false;
+      })
+      .catch(() => null);
+  }
+  $("rCompareSend").onchange = () => IG.cloud.setComparing(storage, $("rCompareSend").checked);
 
   /* ------------------------------------------------------------ release notes (#/changes) */
   //: PR 番号のリンク先
@@ -1704,6 +1846,12 @@
     }
     if ((m = h.match(/^#\/learn(?:\/([\w-]+))?/))) return showLearn(m[1]);
     if (h === "#/changes") return showChanges();
+    if ((m = h.match(/^#\/make(?:\/([\w-]+))?$/)))
+      return showMake(m[1] ? (mk) => mk.showEdit(m[1]) : (mk) => mk.showList());
+    if ((m = h.match(/^#\/share\/(.+)$/))) {
+      const data = m[1];
+      return showMake((mk) => mk.showShare(data));
+    }
     showHome();
   }
   window.addEventListener("hashchange", route);

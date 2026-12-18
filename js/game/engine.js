@@ -88,7 +88,9 @@
     IG.missions.push(Object.assign({}, defaults, IG.i18n.deep(m)));
   };
   IG.missionsOf = (track) => IG.missions.filter((m) => m.track === track).sort((a, b) => a.order - b.order);
-  IG.mission = (id) => IG.missions.find((m) => m.id === id);
+  // a mission written in the mission editor (js/game/custom.js) is looked up there, not listed here
+  IG.mission = (id) =>
+    IG.missions.find((m) => m.id === id) || (IG.customStore ? IG.customStore.mission(id) : undefined);
 
   /* ------------------------------------------------------------ mission-building helpers */
   IG.build = {

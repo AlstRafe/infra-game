@@ -132,6 +132,12 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
         </div>
       </section>
 
+      <section aria-labelledby="mkTitle">
+        <h2 class="headline" id="mkTitle">ミッションを作る</h2>
+        <p class="desc">ファイルを置き、サービスを止め、目標を決めるだけ。作ったミッションはリンクにして人に渡せます。</p>
+        <p class="go"><a class="btn primary" href="#/make">ミッションを作る</a></p>
+      </section>
+
       <section class="band" aria-labelledby="crTitle">
         <p class="name">キャリア</p>
         <h2 class="headline" id="crTitle"><span id="rankNow">見習いオペレーター</span></h2>
@@ -143,8 +149,9 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
       </section>
 
       <footer class="home-foot">
-        <p class="backup-note">進捗はこのブラウザにだけ保存されます。別の端末や別のブラウザで続けるときは、書き出したファイルを読み込んでください。</p>
+        <p class="backup-note">進捗はこのブラウザに保存されます。別の端末や別のブラウザで続けるときは、同期コードを使うか、書き出したファイルを読み込んでください。</p>
         <div class="backup-actions">
+          <button class="btn ghost small" id="openSync" type="button">端末間で同期</button>
           <button class="btn ghost small" id="exportProgress" type="button">進捗を書き出す</button>
           <button class="btn ghost small" id="importProgress" type="button">ファイルから読み込む</button>
           <button class="btn ghost small" id="exportHistory" type="button">コマンド履歴を書き出す</button>
@@ -197,6 +204,15 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
         <p class="note-more" id="changesPortal" hidden><a href="../changes">ほかのサイトのリリースノート</a></p>
       </div>
       <div id="changesBody"></div>
+    </section>
+
+    <!-- ============================== OWN MISSIONS (js/ui/make.js, js/game/custom.js) -->
+    <section id="viewMake" class="view" aria-label="ミッションを作る" hidden>
+      <div class="learn-head">
+        <h1>ミッションを作る</h1>
+        <p class="lead">フリーラボの環境にファイルや壊れた設定を仕込み、目標を決めて、自分だけのミッションにします。作ったミッションはこのブラウザに保存され、共有リンクで人に渡せます。</p>
+      </div>
+      <div id="makeBody"></div>
     </section>
 
     <!-- ============================== MISSION -->
@@ -307,7 +323,25 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
       <h3>覚えておきたいコマンド</h3>
       <table class="cmd-table" id="rCommands"></table>
       <details class="steps" id="rSteps"><summary id="rStepsSum"></summary><div class="steps-cols"><div><h4>あなたの手順</h4><ol id="rMine"></ol></div><div><h4>模範解答</h4><ol id="rModel"></ol></div></div><p class="steps-save"><button class="btn ghost small" id="rSave" type="button">あなたの手順をファイルに保存（.sh）</button></p></details>
+      <details class="steps cmp" id="rCompare" hidden><summary>ほかの人の解き方</summary><div id="rCompareBody"></div><p class="cmp-note"><label><input type="checkbox" id="rCompareSend"> クリアした記録を匿名で送って比べる</label><small>送るのはミッション名・行数・時間・使ったコマンドの名前だけです（引数や入力した文字は送りません）。</small></p></details>
       <footer><button class="btn ghost" id="rStay">環境に残る</button><button class="btn ghost" id="rRetry">もう一度</button><button class="btn primary" id="rNext">次のミッション →</button></footer>
+    </section>
+  </div>
+
+  <!-- sync between devices (js/game/cloud.js) -->
+  <div class="modal-backdrop" id="syncModal" hidden>
+    <section class="modal sync" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+      <header><h2 id="syncTitle">端末間で同期</h2><button class="icon-btn" data-close aria-label="閉じる">×</button></header>
+      <p class="muted">同期コードを入れた端末どうしで、進捗と自作ミッションが同じになります。名前やメールアドレスは要りません。コードを知っている人は誰でも読めるので、人に見せないでください。90 日使わないと消えます。</p>
+      <div id="syncOff">
+        <p><button class="btn primary" id="syncNew" type="button">同期コードを作る</button></p>
+        <form id="syncJoinForm" class="sync-join"><label>ほかの端末で作ったコード<input id="syncJoin" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-JKLM"></label><button class="btn ghost" type="submit">このコードで同期</button></form>
+      </div>
+      <div id="syncOn" hidden>
+        <p>この端末の同期コード: <b class="sync-code" id="syncCode"></b></p>
+        <p><button class="btn primary" id="syncNow" type="button">いま同期する</button> <button class="link-btn" id="syncDrop" type="button">この端末の同期をやめる</button></p>
+      </div>
+      <p class="sync-msg" id="syncMsg" aria-live="polite"></p>
     </section>
   </div>
 
@@ -370,6 +404,8 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/game/certs/openshift.js" defer></script>
   <script src="./js/game/certs/aws.js" defer></script>
   <script src="./js/game/study.js" defer></script>
+  <script src="./js/game/custom.js" defer></script>
+  <script src="./js/game/cloud.js" defer></script>
   <script src="./js/game/missions/basics.js" defer></script>
   <script src="./js/game/missions/linux-admin.js" defer></script>
   <script src="./js/game/missions/chaos.js" defer></script>
@@ -387,6 +423,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/ui/ref.js" defer></script>
   <script src="./js/ui/wrap.js" defer></script>
   <script src="./js/ui/changes.js" defer></script>
+  <script src="./js/ui/make.js" defer></script>
   <script src="./js/ui/app.js" defer></script>
   <!-- The terminal (js/sim, js/cmd: over half of the game's code) is not needed for the first screen: app.js
        loads these after it, in this order, and a mission, drill or the reference waits for them. -->
