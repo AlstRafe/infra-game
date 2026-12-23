@@ -63,7 +63,16 @@
         : `<code data-cmd="${c.replace(/"/g, "&quot;")}" title="${T("クリックでターミナルに入力")}">${c}</code>`,
     );
   }
-  const VIEWS = ["viewHome", "viewLearn", "viewDrill", "viewMission", "viewRef", "viewChanges", "viewMake"];
+  const VIEWS = [
+    "viewHome",
+    "viewLearn",
+    "viewDrill",
+    "viewMission",
+    "viewRef",
+    "viewChanges",
+    "viewSurvey",
+    "viewMake",
+  ];
   function showView(id) {
     for (const v of VIEWS) $(v).hidden = v !== id;
   }
@@ -860,7 +869,7 @@
       location.hash = "#/";
       return;
     }
-    if (!m.sandbox && !m.custom && !progress.unlocked(m, unlockAll)) {
+    if (!m.sandbox && !m.custom && !progress.unlocked(m, unlockAll) && !advised(id)) {
       toast(T("このミッションはまだロックされています"));
       location.hash = "#/";
       return;
@@ -1763,7 +1772,101 @@
     });
   }
 
+  /* ------------------------------------------------------------ the skills check (#/survey) */
+  // js/survey/survey.js is shared by every site of the list (its origin: home-page homepage/survey/); the questions
+  // are js/survey/survey-data.js. Fetched when the screen is first opened. Answers stay in localStorage "survey".
+  let surveyLoad = null;
+  function surveyParts() {
+    if (!surveyLoad) {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "./css/survey.css";
+      document.head.appendChild(css);
+      surveyLoad = loadScripts(["./js/survey/survey.js", "./js/survey/survey-data.js"]).catch((e) => {
+        surveyLoad = null; // tried again the next time the screen is opened
+        css.remove();
+        throw e;
+      });
+    }
+    return surveyLoad;
+  }
+  /** What this browser's progress says, beside the answers ([ja, ko, en-GB, zh-TW]). */
+  function surveyFacts() {
+    const names = ["ja", "ko", "en-GB", "zh-TW"];
+    const all = IG.tracks.flatMap((t) => IG.missionsOf(t.id));
+    const done = all.filter((m) => progress.cleared(m.id)).length;
+    if (!done) return [];
+    const facts = [
+      [
+        `ミッションは ${all.length} 本のうち ${done} 本をクリアしています。`,
+        `미션 ${all.length}개 가운데 ${done}개를 클리어했습니다.`,
+        `You have cleared ${done} of ${all.length} missions.`,
+        `${all.length} 個任務中已完成 ${done} 個。`,
+      ],
+    ];
+    const untouched = IG.tracks.filter((t) => {
+      const list = IG.missionsOf(t.id);
+      return list.length && !list.some((m) => progress.cleared(m.id));
+    });
+    if (untouched.length) {
+      const name = untouched.map((t) => t.name).join(names[2] === IG.i18n.lang ? ", " : "、");
+      facts.push([
+        `まだ手をつけていないトラック: ${name}`,
+        `아직 시작하지 않은 트랙: ${name}`,
+        `Tracks you haven't started: ${name}`,
+        `還沒開始的路線：${name}`,
+      ]);
+    }
+    return facts;
+  }
+  /** Did the skills check recommend this mission? Then it opens without clearing the ones before it. */
+  function advised(id) {
+    try {
+      const { result } = JSON.parse(storage.getItem("survey"))["/infra"];
+      return [...result.next, ...result.gaps].some((x) => x.href.endsWith(`#/play/${id}`));
+    } catch (_) {
+      return false; // never answered, or not readable
+    }
+  }
+  function showSurvey() {
+    stashMission();
+    stopMission();
+    run = null;
+    showView("viewSurvey");
+    setNav("");
+    renderProfile();
+    window.scrollTo(0, 0);
+    document.title = `${T("インフラ業務の力だめし")} | CoreLab`;
+    const box = $("surveyBody");
+    surveyParts()
+      .then(() => {
+        if ($("viewSurvey").hidden) return;
+        window.Survey.mount(box, window.SURVEY, {
+          base: location.pathname.replace(/[^/]*$/, ""), // the summary on the site list links back here
+          home: $("portalLink").hidden ? "" : "../survey",
+          facts: surveyFacts,
+        });
+      })
+      .catch(() => toast(T("読み込めませんでした。ページを再読み込みしてください。")));
+  }
+
   /* ------------------------------------------------------------ the terminal's scripts, after the first screen */
+  /** Adds the scripts to the page and waits until all have run, in the order given. */
+  function loadScripts(list) {
+    return Promise.all(
+      list.map(
+        (src) =>
+          new Promise((done, fail) => {
+            const s = document.createElement("script");
+            s.src = src;
+            s.async = false; // run in the written order, as deferred scripts do
+            s.onload = done;
+            s.onerror = () => fail(new Error(src));
+            document.head.appendChild(s);
+          }),
+      ),
+    );
+  }
   // js/sim and js/cmd (over half of the code; <template id="later"> in index.html, one bundle on the server)
   // load after the first screen is up, in their order; a screen that runs commands waits for them.
   let laterLoad = null;
@@ -1771,19 +1874,7 @@
     if (IG.Shell) return Promise.resolve();
     if (!laterLoad) {
       const list = $("later") ? [...$("later").content.querySelectorAll("script[src]")] : [];
-      laterLoad = Promise.all(
-        list.map(
-          (tag) =>
-            new Promise((done, fail) => {
-              const s = document.createElement("script");
-              s.src = tag.getAttribute("src");
-              s.async = false; // run in the written order, as deferred scripts do
-              s.onload = done;
-              s.onerror = () => fail(new Error(tag.getAttribute("src")));
-              document.head.appendChild(s);
-            }),
-        ),
-      ).catch((e) => {
+      laterLoad = loadScripts(list.map((tag) => tag.getAttribute("src"))).catch((e) => {
         laterLoad = null; // tried again on the next screen that needs them
         throw e;
       });
@@ -1846,6 +1937,7 @@
     }
     if ((m = h.match(/^#\/learn(?:\/([\w-]+))?/))) return showLearn(m[1]);
     if (h === "#/changes") return showChanges();
+    if (h === "#/survey") return showSurvey();
     if ((m = h.match(/^#\/make(?:\/([\w-]+))?$/)))
       return showMake(m[1] ? (mk) => mk.showEdit(m[1]) : (mk) => mk.showList());
     if ((m = h.match(/^#\/share\/(.+)$/))) {

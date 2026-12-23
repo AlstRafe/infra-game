@@ -601,4 +601,8 @@ IG.i18n.add({
   "同期コードの形が違います（英数字 12 文字）。": "That doesn't look like a sync code (12 letters and digits).",
   "いまは新しい同期コードを作れません。時間をおいて試してください。": "A new sync code can't be made right now. Please try again later.",
   "同期できませんでした。このページの置き場所では同期を使えないか、つながっていません。": "Couldn't sync. Syncing isn't available where this page is served, or you're offline.",
+  "インフラ業務の力だめし": "Infrastructure skills check",
+  "15 問に答えると、分野ごとの正解数、補うとよいところ、向いている仕事がわかり、次に解くミッションまで出ます。": "Answer 15 questions to see your score by area, what to work on, the kind of work that suits you and which mission to take next.",
+  "力だめしをする": "Take the check",
+  "前半の 12 問は現場でよくある場面の判断、後半の 3 問は仕事の進め方です。わからない問題はとばせます。": "The first 12 questions are judgement calls that come up on the job; the last three are about how you work. Skip any you don't know.",
 });

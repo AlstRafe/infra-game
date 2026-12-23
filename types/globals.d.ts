@@ -24,5 +24,10 @@ interface CoreLab {
 }
 
 declare var IG: CoreLab;
+interface Window {
+  /** js/survey/survey.js and survey-data.js, loaded when #/survey is opened. */
+  Survey: any;
+  SURVEY: any;
+}
 /** Node's Buffer, when js/core and js/cmd run under tests/. */
 declare var Buffer: any;

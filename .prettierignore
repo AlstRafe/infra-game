@@ -6,3 +6,5 @@ js/i18n/
 # BudouX's phrase models, copied unchanged (one line each).
 js/phrases/
 package-lock.json
+# Survey questions: one option per line, four languages side by side.
+js/survey/survey-data.js

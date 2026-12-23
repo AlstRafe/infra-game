@@ -257,6 +257,34 @@ const ODD_HASHES = [
       ...ODD_HASHES,
     ])
       await go(page, h);
+    // the skills check: every question answered, then a mission it recommends opens before its turn
+    await go(page, "#/survey");
+    await page.click("#surveyBody .sv-main");
+    for (let n = 0; await page.$(".sv-ask"); n++) {
+      await look(page, `#/survey question ${n + 1}`);
+      await page.click(`.sv-option:nth-child(${(n % 4) + 1})`);
+      // "pick up to 2" waits for the button; one choice moves on by itself
+      const many = await page.$(".sv-ask:has([aria-pressed=true]) .sv-main");
+      if (many) await many.click();
+    }
+    await look(page, "#/survey result");
+    const next = await page.evaluate((known) => {
+      const { result } = JSON.parse(localStorage.getItem("survey"))["/infra"];
+      const play = /#\/play\/([\w-]+)/;
+      const all = [];
+      JSON.stringify(window.SURVEY, (k, v) => (k === "href" && play.test(v) && all.push(play.exec(v)[1]), v)); // all it can name
+      return {
+        play: [...result.gaps, ...result.next].map((x) => (play.exec(x.href) || [])[1]).find(Boolean),
+        unknown: all.filter((id) => !known.includes(id)),
+      };
+    }, info.missions);
+    for (const id of next.unknown) errors.push(`survey: no such mission ${id}`);
+    const kept = await page.evaluate(() => localStorage.getItem("survey"));
+    const fresh = await newPage(`localStorage.setItem("survey", ${JSON.stringify(kept)})`); // nothing cleared
+    where = "a recommended mission";
+    await fresh.goto(BASE + "#/play/" + next.play);
+    await fresh.waitForSelector("#viewMission:not([hidden])", { timeout: 5000 });
+    await fresh.context().close();
     for (const t of info.tracks) {
       await go(page, "#/learn/" + t);
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
