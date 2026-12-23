@@ -132,6 +132,12 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
         </div>
       </section>
 
+      <section class="band" aria-labelledby="svTitle">
+        <h2 class="headline" id="svTitle">インフラ業務の力だめし</h2>
+        <p class="desc">15 問に答えると、分野ごとの正解数、補うとよいところ、向いている仕事がわかり、次に解くミッションまで出ます。</p>
+        <p class="go"><a class="btn primary" href="#/survey">力だめしをする</a></p>
+      </section>
+
       <section aria-labelledby="mkTitle">
         <h2 class="headline" id="mkTitle">ミッションを作る</h2>
         <p class="desc">ファイルを置き、サービスを止め、目標を決めるだけ。作ったミッションはリンクにして人に渡せます。</p>
@@ -158,7 +164,7 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
           <button class="link-btn" id="resetProgress" type="button">進捗をリセット</button>
         </div>
-        <p class="foot-links"><a href="#/changes">リリースノート</a></p>
+        <p class="foot-links"><a href="#/survey">インフラ業務の力だめし</a><a href="#/changes">リリースノート</a></p>
         <p class="small-print">表示されるホスト名・IP・ログ・脆弱性・顧客データはすべて訓練用の架空データです。実在の環境・手順書を表すものではありません。</p>
       </footer>
     </section>
@@ -204,6 +210,15 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
         <p class="note-more" id="changesPortal" hidden><a href="../changes">ほかのサイトのリリースノート</a></p>
       </div>
       <div id="changesBody"></div>
+    </section>
+
+    <!-- ============================== SKILLS CHECK (js/survey/, shared by every site of the list) -->
+    <section id="viewSurvey" class="view" aria-label="インフラ業務の力だめし" hidden>
+      <div class="learn-head">
+        <h1>インフラ業務の力だめし</h1>
+        <p class="lead">前半の 12 問は現場でよくある場面の判断、後半の 3 問は仕事の進め方です。わからない問題はとばせます。</p>
+      </div>
+      <div class="sv" id="surveyBody"></div>
     </section>
 
     <!-- ============================== OWN MISSIONS (js/ui/make.js, js/game/custom.js) -->
