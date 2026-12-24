@@ -237,8 +237,8 @@
     browse() {
       const topics = this.s.topic ? [this.s.topic] : R.topics;
       const picks = topics.flatMap((id) => R.tasks.filter((t) => t.topic === id).slice(0, this.s.topic ? 8 : 2));
-      return `<h3 class="ref-h">${T("よく使うレシピ")}</h3><ul class="ref-items">${picks.map((t) => this.item("task", t)).join("")}</ul>
-        <h3 class="ref-h">${T("分類から探す")}</h3>
+      return `<h2 class="ref-h">${T("よく使うレシピ")}</h2><ul class="ref-items">${picks.map((t) => this.item("task", t)).join("")}</ul>
+        <h2 class="ref-h">${T("分類から探す")}</h2>
         ${topics
           .map((id) => {
             const t = trackOf(id);

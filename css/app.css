@@ -1606,16 +1606,23 @@ html.i18n-wait body {
   }
 }
 @media (max-width: 480px) {
+  /* three short numbers: side by side, not a screen of rows */
   .facts,
   .hero-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
   }
   .facts > *,
   .hero-stats > div {
-    padding: 14px 0;
+    padding: 0 10px;
+  }
+  .facts > :first-child,
+  .hero-stats > div:first-child {
+    padding-left: 0;
     border-left: 0;
-    border-top: 1px solid var(--line);
+  }
+  .facts :is(span, dt) {
+    font-size: 14px;
   }
   .first-run {
     padding: 16px 44px 16px 16px;
@@ -1956,6 +1963,36 @@ html.i18n-wait body {
   padding: 4px 10px 10px;
   color: var(--term-out);
   font-size: 13px;
+}
+/* a phone: what the colours mean is a row of its own under the views (it was cut at the right edge) */
+@media (max-width: 520px) {
+  .dc-panel .panel-head {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+  .dc-views button {
+    padding-inline: 6px;
+  }
+  .dc-panel .kicker {
+    white-space: nowrap;
+  }
+  .dc-grow {
+    position: absolute;
+    top: 9px;
+    right: 6px;
+  }
+  .dc-panel .legend {
+    order: 1;
+    flex-basis: 100%;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .dc-panel .legend i:first-child {
+    margin-left: 0;
+  }
+  .dc-panel:not([data-view="monitor"]) .dc-alt {
+    top: 58px;
+  }
 }
 .dc-alt[hidden],
 .dc-canvas[hidden] {
@@ -2898,6 +2935,16 @@ html.i18n-wait body {
   margin-block: 0 8px;
   font-size: 14px;
 }
+/* links on a line of their own: tall enough for a finger, the lines where they were */
+.note-more a,
+.src-list a {
+  display: inline-block;
+  padding-block: 5px;
+}
+.ref-back {
+  padding-block: 8px;
+  margin-block: -8px;
+}
 .note-day {
   margin-top: 32px;
   padding-top: 28px;
@@ -2986,6 +3033,11 @@ html.i18n-wait body {
   gap: 14px;
   margin-top: 12px;
   font-size: 14px;
+}
+.learn-crumb a {
+  flex: none;
+  padding-block: 10px;
+  margin-block: -10px;
 }
 .learn-crumb .cert-hint {
   color: var(--dim);
@@ -4362,6 +4414,7 @@ code[data-ref-cmd]:hover {
   .ref-item .ref-kind {
     grid-row: auto;
     margin: 0 0 2px;
+    padding-inline: 0;
   }
   .ref-cmdline {
     flex-direction: column;
@@ -4485,6 +4538,13 @@ code[data-ref-cmd]:hover {
 @media (max-width: 760px) {
   .brand-text {
     display: flex;
+  }
+  /* the tab bar has コマンド辞典; beside the search of every site (homepage/common.js) this was a second magnifier */
+  .search-btn {
+    display: none;
+  }
+  .search-btn + .profile {
+    margin-left: auto;
   }
   /* contents: "コマンド" and "辞典" make one line of the tab's label */
   .nav-long {
@@ -4915,6 +4975,14 @@ body.loading {
 }
 a.study-tile:hover {
   background: var(--mark);
+}
+/* the search tile is one of the three: none of the header search's own width, indent and frame */
+.study-tile.find {
+  min-width: 0;
+  max-width: none;
+  margin-left: 0;
+  border-block: 0;
+  border-right: 0;
 }
 .study-tile b {
   font-size: 17px;
