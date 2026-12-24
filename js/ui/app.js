@@ -2109,15 +2109,21 @@
     const phone = getComputedStyle(topnav).position === "fixed"; // the places are tabs at the bottom
     const over = () =>
       topbar.scrollWidth > topbar.clientWidth + 1 || (!phone && topnav.scrollWidth > topnav.clientWidth + 1);
+    // The search over every site, a button of the site list: it comes after this script or before it, and hides itself
+    // when the bar is full. It counts here, so the bar makes room for it first.
+    const find = /** @type {HTMLElement | null} */ (topbar.querySelector(".common-find"));
+    if (find) find.hidden = false;
     for (let n = 1; n <= 8; n++) root.remove(`fit${n}`);
-    for (const n of phone ? [6, 8] : [1, 2, 3, 4, 5, 6, 7, 8]) {
+    for (const n of phone ? [8, 6] : [1, 2, 3, 4, 5, 6, 7, 8]) {
       if (!over()) break;
       root.add(`fit${n}`);
     }
+    if (find) find.hidden = over();
   }
   const barSize = new ResizeObserver(() => requestAnimationFrame(fitBar));
   barSize.observe(topbar);
   barSize.observe(topnav);
+  new MutationObserver(fitBar).observe(topbar, { childList: true });
   // Served under a sub-path of a site list (e.g. /infra/ on this PC's front page)? Then offer the way back to it.
   if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname))
     $("portalLink").hidden = $("portalTab").hidden = false;

@@ -611,7 +611,7 @@ input:placeholder-shown {
   flex: 0 1 auto;
   min-width: 0;
   gap: 2px;
-  margin-left: 8px;
+  margin: 0 auto 0 8px; /* the rest of the bar stays at the right, whatever is hidden of it */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -653,7 +653,6 @@ input:placeholder-shown {
   background: var(--alarm);
 }
 .profile {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1829,7 +1828,7 @@ input:placeholder-shown {
 }
 .obj-head {
   display: grid;
-  grid-template-columns: 24px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr);
   gap: 9px;
   align-items: start;
 }
@@ -2029,6 +2028,7 @@ input:placeholder-shown {
 /* a phone: what the colours mean is a row of its own under the views (it was cut at the right edge) */
 @media (max-width: 520px) {
   .dc-panel .panel-head {
+    container-type: inline-size;
     flex-wrap: wrap;
     gap: 2px 6px;
   }
@@ -2051,6 +2051,16 @@ input:placeholder-shown {
   }
   .dc-panel .legend i:first-child {
     margin-left: 0;
+  }
+  /* the smallest phone with the largest text (/settings) */
+  @container (max-width: 250px) {
+    .dc-panel .legend {
+      gap: 2px;
+      font-size: 12px;
+    }
+    .dc-panel .legend i {
+      margin-left: 4px;
+    }
   }
   .dc-panel:not([data-view="monitor"]) .dc-alt {
     top: 58px;
@@ -2151,7 +2161,7 @@ input:placeholder-shown {
 }
 .mon-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
   gap: 8px;
 }
 .mon-panel,
@@ -2534,7 +2544,7 @@ input:placeholder-shown {
 }
 .events li {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
   padding: 6px 8px;
   border-left: 3px solid var(--info);
@@ -2812,7 +2822,7 @@ input:placeholder-shown {
 }
 .steps-cols {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 6px 24px;
   margin-top: 8px;
 }
@@ -3458,7 +3468,7 @@ input:placeholder-shown {
 }
 .need-link {
   display: grid;
-  grid-template-columns: 40px 1fr;
+  grid-template-columns: 40px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
   border: 1px solid var(--line);
@@ -3507,7 +3517,7 @@ input:placeholder-shown {
 }
 .cert > summary {
   display: grid;
-  grid-template-columns: 110px 1fr 150px;
+  grid-template-columns: 110px minmax(0, 1fr) 150px;
   gap: 12px;
   align-items: center;
   padding: 11px 14px;
@@ -3591,6 +3601,7 @@ input:placeholder-shown {
   margin-bottom: 16px;
 }
 .drill-bar h1 {
+  min-width: 0;
   margin: 0;
   font-size: 18px;
 }
@@ -3688,7 +3699,7 @@ input:placeholder-shown {
 }
 .choice {
   display: grid;
-  grid-template-columns: 28px 1fr;
+  grid-template-columns: 28px minmax(0, 1fr); /* a command as an answer breaks instead of widening the page */
   gap: 10px;
   align-items: center;
   width: 100%;
@@ -3765,7 +3776,7 @@ input:placeholder-shown {
 }
 .typed input {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
   padding: 10px 12px;
   border-radius: var(--r);
   border: 1px solid var(--edge);
@@ -3852,7 +3863,7 @@ input:placeholder-shown {
 }
 @media (max-width: 1000px) {
   .drill-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .drill-notes {
     grid-area: auto;
@@ -3863,7 +3874,7 @@ input:placeholder-shown {
     grid-template-columns: minmax(0, 1fr);
   }
   .cert > summary {
-    grid-template-columns: 90px 1fr;
+    grid-template-columns: 90px minmax(0, 1fr);
   }
   .cert > summary .cov {
     grid-column: 1 / -1;
@@ -3927,7 +3938,6 @@ input:placeholder-shown {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
   min-height: 34px;
   padding: 0 10px 0 12px;
   border: 1px solid var(--edge);
@@ -3953,9 +3963,6 @@ input:placeholder-shown {
 .search-btn kbd {
   font-size: 12.5px;
   color: var(--dim);
-}
-.search-btn + .profile {
-  margin-left: 0;
 }
 
 /* ------------------------------------------------ theme button: automatic → light → dark (js/core/theme.js); the icon is the current one */
@@ -4428,7 +4435,7 @@ input:placeholder-shown {
 }
 .ref-opts {
   display: grid;
-  grid-template-columns: minmax(90px, max-content) 1fr;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
   gap: 4px 12px;
   margin: 0;
   font-size: 14px;
@@ -4672,7 +4679,7 @@ code[data-ref-cmd]:hover {
     padding: 12px;
   }
   .ref-opts {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .ref-opts dd {
     margin-bottom: 6px;
@@ -4806,8 +4813,8 @@ code[data-ref-cmd]:hover {
   .search-btn {
     display: none;
   }
-  .search-btn + .profile {
-    margin-left: auto;
+  .brand {
+    margin-right: auto;
   }
   .topnav {
     position: fixed;
@@ -4911,7 +4918,7 @@ code[data-ref-cmd]:hover {
     padding: 0 12px;
   }
   .topbar > .brand {
-    margin-right: 6px;
+    padding-right: 6px;
   }
 }
 /* ── Motion ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -5147,7 +5154,7 @@ a.study-tile:hover {
 }
 .roadmap-card {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 6px 12px;
   align-items: center;
   padding: 14px 0 0;
@@ -5212,6 +5219,9 @@ a.study-tile:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 0 18px;
+}
+.roadmap ul li {
+  max-width: 100%;
 }
 .roadmap ul a {
   display: block;

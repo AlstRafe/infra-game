@@ -1,6 +1,24 @@
 {
   "changes": [
     {
+      "day": "2026-12-25",
+      "kind": "fix",
+      "pr": [39],
+      "ja": "小さいスマホで、答えがコマンドの学習問題が画面の右へはみ出し、文の途中が見えないことがありました。長いコマンドは画面の幅で折れるようになりました。文字を大きくしたときのミッションの一覧と早見表も収まります。上の帯の検索ボタンが、小さいスマホで消えることもなくなりました。",
+      "ko": "작은 스마트폰에서 답이 명령어인 학습 문제가 화면 오른쪽으로 넘쳐 일부가 보이지 않던 문제를 고쳤습니다. 긴 명령어는 화면 너비에 맞춰 줄이 바뀝니다. 글자를 크게 했을 때의 미션 목록과 명령어 표도 화면에 들어옵니다. 작은 스마트폰에서 위쪽 검색 버튼이 사라지던 것도 고쳤습니다.",
+      "en-GB": "On small phones, practice questions whose answers are commands ran off the right of the screen. Long commands now break to fit. The list of missions and the command reference fit with larger text too. The search button at the top no longer disappears on small phones.",
+      "zh-TW": "修正在小尺寸手機上，選項為指令的練習題超出畫面右側、部分內容看不到的問題。較長的指令會配合畫面寬度換行。把文字調大時，任務清單與指令速查表也能完整顯示。也修正上方搜尋按鈕在小尺寸手機上消失的問題。"
+    },
+    {
+      "day": "2026-12-25",
+      "kind": "better",
+      "pr": [39],
+      "ja": "日本語、韓国語、中国語の文が、長い用語や名前の途中で折れにくくなりました。",
+      "ko": "긴 용어나 이름의 중간에서 줄이 바뀌는 일이 줄었습니다.",
+      "en-GB": "Japanese, Korean and Chinese text breaks between words more often, not inside long terms and names.",
+      "zh-TW": "較長的用語與名稱比較不會在中間被換行切開。"
+    },
+    {
       "day": "2026-12-24",
       "kind": "new",
       "pr": [38],
