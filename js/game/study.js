@@ -155,13 +155,13 @@
 
   /* ------------------------------------------------------------ achievements of the study loop */
   Object.assign(IG.badges, {
-    daily: { name: IG.t("朝練"), icon: "☀", desc: IG.t("今日の 5 問を初めて解く") },
-    streak7: { name: IG.t("一週間皆勤"), icon: "🔥", desc: IG.t("今日の 5 問を 7 日続けて解く") },
-    streak30: { name: IG.t("習慣の人"), icon: "🗓", desc: IG.t("今日の 5 問を 30 日続けて解く") },
-    learnt: { name: IG.t("苦手克服"), icon: "🧠", desc: IG.t("復習で 10 問を覚えきる（5 回続けて正解）") },
-    timed: { name: IG.t("本番に強い"), icon: "⏱", desc: IG.t("時間制限ありの本番モードで模擬試験に合格") },
-    roadmap: { name: IG.t("ロードマップ完走"), icon: "🗺", desc: IG.t("資格別ロードマップの全ステップを終える") },
-    rewind: { name: IG.t("やり直し上手"), icon: "↶", desc: IG.t("巻き戻しを使ってミッションをクリア") },
+    daily: { name: IG.t("朝練"), desc: IG.t("今日の 5 問を初めて解く") },
+    streak7: { name: IG.t("一週間皆勤"), desc: IG.t("今日の 5 問を 7 日続けて解く") },
+    streak30: { name: IG.t("習慣の人"), desc: IG.t("今日の 5 問を 30 日続けて解く") },
+    learnt: { name: IG.t("苦手克服"), desc: IG.t("復習で 10 問を覚えきる（5 回続けて正解）") },
+    timed: { name: IG.t("本番に強い"), desc: IG.t("時間制限ありの本番モードで模擬試験に合格") },
+    roadmap: { name: IG.t("ロードマップ完走"), desc: IG.t("資格別ロードマップの全ステップを終える") },
+    rewind: { name: IG.t("やり直し上手"), desc: IG.t("巻き戻しを使ってミッションをクリア") },
   });
   P.give = function (id) {
     if (this.data.badges.includes(id) || !IG.badges[id]) return false;

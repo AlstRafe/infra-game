@@ -246,7 +246,7 @@
       const lp = P(z.x, z.y + z.d);
       const big = `600 ${Math.max(10, 10.5 * s)}px "Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif`;
       const small = `${Math.max(9, 9 * s)}px "Segoe UI","Hiragino Sans",system-ui,sans-serif`;
-      const name = (z.icon ? z.icon + " " : "") + z.label,
+      const name = z.label,
         line = Math.max(11, 12 * s);
       g.font = big;
       let w = g.measureText(name).width;
@@ -547,7 +547,7 @@
       links = [];
     const now = w.now();
     const recent = w.traffic.filter((x) => now - x.at < 3500);
-    const bast = { id: "bastion", label: IG.t("踏み台"), sub: "bastion", color: "#8fa3b8", icon: "❯_", racks: [] };
+    const bast = { id: "bastion", label: IG.t("踏み台"), sub: "bastion", color: "#8fa3b8", racks: [] };
     for (const h of Object.values(w.hosts)) {
       const isNode = Object.values(w.clusters).some((c) => c.nodes.some((n) => n.host === h.name));
       if (isNode) continue;
@@ -569,7 +569,6 @@
         label: IG.t("Docker ホスト"),
         sub: `${cs.filter((c) => c.status === "running").length}/${cs.length} running`,
         color: "#2496ed",
-        icon: "🐳",
         racks: [
           {
             label: "docker-engine",
@@ -660,7 +659,6 @@
         label: c.name,
         sub: `${c.openshift ? "OpenShift" : c.flavor === "eks" ? "Amazon EKS" : "Kubernetes"}${ctx && ctx.cluster === c.name ? IG.t(" · 接続中") : IG.t(" · 未接続")}`,
         color,
-        icon: c.openshift ? "⛭" : "☸",
         racks,
       });
       links.push({
@@ -678,7 +676,6 @@
         label: "Harbor",
         sub: w.harbor.host,
         color: "#4cae4c",
-        icon: "⚓",
         racks: ps.length
           ? ps.map((p) => {
               const arts = Object.entries(p.repos).flatMap(([r, tags]) =>
@@ -748,7 +745,6 @@
         label: "AWS ap-northeast-1",
         sub: `account ${A.account}`,
         color: "#f5a524",
-        icon: "☁",
         racks: racks.length ? racks : [{ label: IG.t("(リソースなし)"), state: "off", units: [] }],
       });
       links.push({
@@ -769,7 +765,6 @@
         label: "CoreLab",
         sub: "NOC",
         color: "#e08a55",
-        icon: "◈",
         racks: [
           {
             label: IG.t("あなた"),
@@ -790,7 +785,6 @@
         label: t.name,
         sub: IG.t(`{0}/{1} 稼働`, { 0: done, 1: ms.length }),
         color: t.color,
-        icon: t.icon,
         ghost: done === 0 && !progress.unlocked(ms[0], unlockAll),
         cols: Math.min(3, ms.length),
         racks: ms.map((m) => {

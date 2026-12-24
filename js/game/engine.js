@@ -12,7 +12,6 @@
       short: "Linux",
       label: "Linux",
       color: "#8fa3b8",
-      icon: "❯_",
       blurb: IG.t("端末操作・権限・ディスク・サービス・ファイアウォール"),
     },
     {
@@ -21,7 +20,6 @@
       short: "Docker",
       label: "Docker",
       color: "#2496ed",
-      icon: "🐳",
       blurb: IG.t("コンテナの起動・ビルド・Compose"),
     },
     {
@@ -30,7 +28,6 @@
       short: "Harbor",
       label: "Harbor",
       color: "#4cae4c",
-      icon: "⚓",
       blurb: IG.t("レジストリ・脆弱性スキャン・pull 認証"),
     },
     {
@@ -39,7 +36,6 @@
       short: "K8s",
       label: "Kubernetes",
       color: "#4f7cf0",
-      icon: "☸",
       blurb: IG.t("Pod・Service・ロールアウト・ノード障害"),
     },
     {
@@ -48,7 +44,6 @@
       short: "OCP",
       label: "OpenShift",
       color: "#e5484d",
-      icon: "⛭",
       blurb: IG.t("プロジェクト・Route・SCC"),
     },
     {
@@ -57,7 +52,6 @@
       short: "AWS",
       label: "AWS",
       color: "#f5a524",
-      icon: "☁",
       blurb: IG.t("EKS 接続・セキュリティグループ・S3"),
     },
   ];
@@ -71,16 +65,16 @@
     { xp: 6500, name: IG.t("インフラレジェンド"), en: "Infra Legend" },
   ];
   IG.badges = {
-    first: { name: IG.t("初出動"), icon: "🚨", desc: IG.t("最初のミッションをクリア") },
-    flawless: { name: IG.t("ノーヒント"), icon: "🎯", desc: IG.t("ヒントなしで ★3 クリア") },
-    speed: { name: IG.t("神速対応"), icon: "⚡", desc: IG.t("目標時間の半分以内でクリア") },
-    basics: { name: IG.t("ターミナル使い"), icon: "❯_", desc: IG.t("Linux 基礎トラックを完走") },
-    docker: { name: IG.t("コンテナ職人"), icon: "🐳", desc: IG.t("Docker トラックを完走") },
-    harbor: { name: IG.t("ハーバーマスター"), icon: "⚓", desc: IG.t("Harbor トラックを完走") },
-    k8s: { name: IG.t("クラスタの航海士"), icon: "☸", desc: IG.t("Kubernetes トラックを完走") },
-    ocp: { name: IG.t("OpenShift パイロット"), icon: "⛭", desc: IG.t("OpenShift トラックを完走") },
-    aws: { name: IG.t("クラウドレンジャー"), icon: "☁", desc: IG.t("AWS トラックを完走") },
-    all: { name: IG.t("データセンター完成"), icon: "🏆", desc: IG.t("全ミッションをクリア") },
+    first: { name: IG.t("初出動"), desc: IG.t("最初のミッションをクリア") },
+    flawless: { name: IG.t("ノーヒント"), desc: IG.t("ヒントなしで ★3 クリア") },
+    speed: { name: IG.t("神速対応"), desc: IG.t("目標時間の半分以内でクリア") },
+    basics: { name: IG.t("ターミナル使い"), desc: IG.t("Linux 基礎トラックを完走") },
+    docker: { name: IG.t("コンテナ職人"), desc: IG.t("Docker トラックを完走") },
+    harbor: { name: IG.t("ハーバーマスター"), desc: IG.t("Harbor トラックを完走") },
+    k8s: { name: IG.t("クラスタの航海士"), desc: IG.t("Kubernetes トラックを完走") },
+    ocp: { name: IG.t("OpenShift パイロット"), desc: IG.t("OpenShift トラックを完走") },
+    aws: { name: IG.t("クラウドレンジャー"), desc: IG.t("AWS トラックを完走") },
+    all: { name: IG.t("データセンター完成"), desc: IG.t("全ミッションをクリア") },
   };
   IG.missions = [];
   IG.registerMission = (m) => {
@@ -466,6 +460,13 @@
           if (Number.isInteger(r.box) && r.box >= 1 && r.box <= 5 && Number.isFinite(r.due))
             out.srs[k] = { box: r.box, due: r.due };
       }
+      // the best shift of each length (js/game/shift.js)
+      if ("shifts" in raw) {
+        out.shifts = {};
+        for (const [k, r] of Object.entries(records(raw.shifts)))
+          if (/^\d{1,3}$/.test(k) && [r.fixed, r.mean].every((n) => Number.isInteger(n) && n >= 0))
+            out.shifts[k] = { fixed: r.fixed, mean: r.mean, ...(Number.isFinite(r.last) ? { last: r.last } : {}) };
+      }
       const d = raw.daily;
       if (d && typeof d === "object" && !Array.isArray(d)) {
         const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
@@ -605,6 +606,13 @@
           best: Math.max(a.best, b.best),
           days: Math.max(a.days, b.days),
         };
+      }
+      for (const [k, r] of Object.entries(extra.shifts || {})) {
+        const all = (mine.shifts = mine.shifts || {});
+        const a = all[k];
+        const last = Math.max((a && a.last) || 0, r.last || 0);
+        if (!a || r.fixed > a.fixed || (r.fixed === a.fixed && r.mean < a.mean)) all[k] = { ...r };
+        if (last) all[k].last = last;
       }
       mine.learnt = Math.max(mine.learnt || 0, extra.learnt || 0);
       if (extra.history) {

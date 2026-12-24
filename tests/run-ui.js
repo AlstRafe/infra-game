@@ -341,6 +341,43 @@ const ODD_HASHES = [
     await page.keyboard.press("Escape");
     stamp("own missions");
 
+    // the desk: another incident chosen, its first command typed there starts the mission with it; a shift is
+    // taken, an incident fixed in it, its report written, and the shift ended
+    await go(page, "#/");
+    await page.click("#alertList li:nth-child(2) [data-alert]");
+    await look(page, "#/ second incident");
+    await page.click("#alertList li:nth-child(1) [data-alert]");
+    await page.fill("#incInput", "ls runbook");
+    await page.press("#incInput", "Enter");
+    await page.waitForSelector("#viewMission:not([hidden])");
+    await settle(page, 600);
+    const begun = await page.evaluate(() => document.querySelector("#termOut").textContent);
+    if (!begun.includes("oncall.md")) errors.push("the first command of the desk did not run");
+    await go(page, "#/shift");
+    for (const box of await page.$$("#shiftBody input[name=track]:not([value=basics])"))
+      await box.evaluate((/** @type {HTMLInputElement} */ e) => (e.checked = false));
+    // (every mission is open here and a shift rings a random one: always the first, which needs no waiting)
+    await page.evaluate(() => {
+      const real = Math.random;
+      Math.random = () => 0;
+      /** @type {HTMLButtonElement} */ (document.querySelector("#shiftBody button[type=submit]")).click();
+      Math.random = real;
+    });
+    await page.waitForSelector("#viewMission:not([hidden])");
+    await settle(page, 700);
+    await look(page, "shift: an incident");
+    const rung = await page.evaluate(() => IG.mission(location.hash.split("/").pop()).solution.map(String));
+    for (const line of rung) await type(page, line);
+    await page.waitForSelector("#rNext", { state: "visible", timeout: 5000 });
+    await page.click("#rReport summary");
+    await page.fill("#rReportBody textarea", "x");
+    await page.click("[data-rep=check]");
+    await page.click(".rep-check input");
+    await look(page, "shift: the report");
+    await page.keyboard.press("Escape");
+    await go(page, "#/shift");
+    await page.click("#shiftEnd");
+    await look(page, "shift: the results");
     // 2. the missions, played to the end, with the terminal's keys and the editor
     for (const id of pick(info.missions, 5)) {
       await go(page, "#/play/" + id);
@@ -516,7 +553,7 @@ const ODD_HASHES = [
     await phone.goto(BASE + "#/");
     await settle(phone, 500);
     await look(phone, "phone #/");
-    for (const h of ["#/play/basics-01", "#/learn", "#/ref"]) await go(phone, h, `phone ${h}`);
+    for (const h of ["#/play/basics-01", "#/shift", "#/learn", "#/ref"]) await go(phone, h, `phone ${h}`);
     await phone.context().close();
 
     stamp("storage, phone");

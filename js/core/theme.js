@@ -7,7 +7,6 @@
   "use strict";
   const doc = typeof document !== "undefined" ? document : null;
   const ORDER = ["auto", "light", "dark"];
-  const PAINT = { light: "#fbfbfa", dark: "#0f0f10" }; // --bg of each palette (css/app.css), for phone toolbars
 
   function get() {
     try {
@@ -23,9 +22,6 @@
     const root = doc.documentElement;
     if (theme === "light" || theme === "dark") root.dataset.theme = theme;
     else delete root.dataset.theme;
-    doc.querySelectorAll('meta[name="theme-color"]').forEach((/** @type {HTMLMetaElement} */ m) => {
-      m.content = PAINT[theme === "auto" ? (m.media.includes("dark") ? "dark" : "light") : theme];
-    });
   }
   /** The top bar's button: its icon follows <html data-theme> (css), its name says the state. */
   function button(el) {

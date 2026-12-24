@@ -1,9 +1,9 @@
 {
   "title": {
-    "ja": "すぐ遊べるミッション",
-    "ko": "바로 해 볼 수 있는 미션",
-    "en-GB": "Missions to play right away",
-    "zh-TW": "馬上就能玩的任務"
+    "ja": "いま鳴っている障害",
+    "ko": "지금 울리는 장애",
+    "en-GB": "Ringing now",
+    "zh-TW": "正在響的故障"
   },
   "items": [
     [
@@ -13,7 +13,8 @@
         "en-GB": "First day on call (Linux basics)",
         "zh-TW": "第一天值班（Linux 基礎）"
       },
-      "/#/play/basics-01"
+      "/#/play/basics-01",
+      "4:00"
     ],
     [
       {
@@ -22,7 +23,18 @@
         "en-GB": "Your first container (Docker)",
         "zh-TW": "第一個容器（Docker）"
       },
-      "/#/play/docker-01"
+      "/#/play/docker-01",
+      "4:00"
+    ],
+    [
+      {
+        "ja": "社内レジストリへ push（Harbor）",
+        "ko": "사내 레지스트리로 push (Harbor)",
+        "en-GB": "Push to the in-house registry (Harbor)",
+        "zh-TW": "push 到公司內部映像倉庫（Harbor）"
+      },
+      "/#/play/harbor-01",
+      "5:00"
     ],
     [
       {
@@ -31,7 +43,18 @@
         "en-GB": "Restore the capacity (Kubernetes)",
         "zh-TW": "恢復容量（Kubernetes）"
       },
-      "/#/play/k8s-01"
+      "/#/play/k8s-01",
+      "5:00"
+    ],
+    [
+      {
+        "ja": "EKS クラスタにつなげ（AWS）",
+        "ko": "EKS 클러스터에 연결하라 (AWS)",
+        "en-GB": "Connect to the EKS cluster (AWS)",
+        "zh-TW": "連上 EKS 叢集（AWS）"
+      },
+      "/#/play/aws-01",
+      "6:00"
     ]
   ]
 }

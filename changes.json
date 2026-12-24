@@ -2,6 +2,42 @@
   "changes": [
     {
       "day": "2026-12-24",
+      "kind": "new",
+      "pr": [36],
+      "ja": "画面を障害対応の机に作り直しました。開くとすぐ、いま鳴っている障害とターミナルが並び、その場でコマンドを打つとミッションが始まります。ミッション中はターミナルが広くなり、時計は目標時間を過ぎると色が変わります。",
+      "ko": "화면을 장애 대응 책상으로 새로 만들었습니다. 열자마자 지금 울리는 장애와 터미널이 나란히 놓이고, 그 자리에서 명령어를 치면 미션이 시작됩니다. 미션 중에는 터미널이 넓어지고, 목표 시간을 넘기면 시계 색이 바뀝니다.",
+      "en-GB": "CoreLab now opens as an on-call desk: the incidents ringing now beside a terminal, and typing a command there starts the mission. During a mission the terminal has far more room, and the clock changes colour once you pass the target time.",
+      "zh-TW": "畫面改成故障處理的值班桌：一打開就是正在響的故障和終端機，直接輸入指令，任務就開始。任務中終端機變寬，超過目標時間時鐘會變色。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "new",
+      "pr": [36],
+      "ja": "「当番」を加えました。15 分、30 分、60 分から選ぶと、その間、障害が 1 件ずつ鳴ります。直した件数と、直すまでの平均時間が残ります。",
+      "ko": "‘당번’을 추가했습니다. 15분, 30분, 60분 가운데 고르면 그동안 장애가 한 건씩 울립니다. 고친 건수와 고치기까지 걸린 평균 시간이 남습니다.",
+      "en-GB": "New: go on shift. Choose 15, 30 or 60 minutes and incidents ring one at a time; your count and average time to fix are kept.",
+      "zh-TW": "新增「值班」：選擇 15、30 或 60 分鐘，期間故障會一件一件響起，並記錄修好的件數與平均修復時間。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "new",
+      "pr": [36],
+      "ja": "ミッションを終えたあと、障害報告書を書けます。経過は打ったコマンドから自動で入り、影響・原因・対応・再発防止を書いて要点と照らせます。Markdown でコピーや保存もできます。",
+      "ko": "미션을 마친 뒤 장애 보고서를 쓸 수 있습니다. 경과는 입력한 명령어로 자동으로 채워지고, 영향·원인·대응·재발 방지를 써서 요점과 맞춰 볼 수 있습니다. Markdown으로 복사하거나 저장할 수도 있습니다.",
+      "en-GB": "After a mission you can write its incident report. The timeline is filled in from your commands; write the impact, cause, response and prevention, check them against the key points, then copy or save it as Markdown.",
+      "zh-TW": "完成任務後可以寫故障報告。經過會依你輸入的指令自動填入，寫下影響、原因、處理與防止再發，再對照重點，還能複製或存成 Markdown。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "better",
+      "pr": [36],
+      "ja": "「インフラ業務の力だめし」の結果に、7 日分の課題が付きました。足りない分野から順にミッションが並び、それぞれに何ができれば終わりかを書いています。解くと自動で印が付きます。",
+      "ko": "‘인프라 업무 실력 점검’ 결과에 7일 치 과제가 붙었습니다. 부족한 분야부터 미션이 놓이고, 무엇을 할 수 있으면 끝인지 각각 적혀 있습니다. 풀면 자동으로 표시됩니다.",
+      "en-GB": "The skills check now gives you tasks for the next seven days: missions from your weakest area first, each with what counts as done. They are ticked off as you solve them.",
+      "zh-TW": "「基礎架構實務能力檢測」的結果加上 7 天份的課題：從較弱的領域開始排任務，每項都寫明做到什麼程度算完成，解完會自動打勾。"
+    },
+    {
+      "day": "2026-12-24",
       "kind": "fix",
       "pr": [35],
       "ja": "スマホの画面を整えました。ミッションのライブ表示で色の意味（正常・注意・異常・停止中）が切れず、ラーニングの検索欄がほかの枠とそろい、数字は横に 3 つ並びます。",

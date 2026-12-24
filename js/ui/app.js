@@ -21,8 +21,7 @@
   const sync = new IG.cloud.Sync(storage, progress, customStore);
   let makeUI = null;
   const unlockAll = /[?&]unlock=all\b/.test(location.search);
-  let homeView = null,
-    missionView = null,
+  let missionView = null,
     session = null,
     tick = null,
     toastTimer = null;
@@ -72,6 +71,7 @@
     "viewChanges",
     "viewSurvey",
     "viewMake",
+    "viewShift",
   ];
   function showView(id) {
     for (const v of VIEWS) $(v).hidden = v !== id;
@@ -102,10 +102,34 @@
       : T("最高ランク到達");
   }
 
-  /* ------------------------------------------------------------ home: a product page (index.html, css "home") */
-  const LOCK =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="1"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>';
-  const fact = (big, words) => `<li><b>${esc(String(big))}</b><span>${esc(words)}</span></li>`;
+  /* ------------------------------------------------------------ home (js/ui/home.js), the shift and the report (duty.js) */
+  let homeUI = null;
+  let firstLine = null; // typed on the home's desk: runs as soon as its mission is open
+  const reports = new IG.report.Reports(storage);
+  /** Opens a mission afresh, from wherever the page is. */
+  function start(id) {
+    $("resultModal").hidden = true;
+    stash = null;
+    if (location.hash === `#/play/${id}`) openMission(id, true);
+    else location.hash = `#/play/${id}`;
+  }
+  const shared = {
+    progress,
+    reports,
+    unlockAll,
+    toast,
+    fmtTime,
+    starText,
+    inlineCode,
+    trackOf,
+    nextMission,
+    download,
+    start,
+    begin(id, line) {
+      firstLine = line ? { id, line } : null;
+      start(id);
+    },
+  };
   function showHome() {
     stopMission();
     run = null;
@@ -113,142 +137,20 @@
     document.title = `CoreLab | ${T("インフラ運用トレーニングゲーム")}`;
     setNav("home");
     renderProfile();
-    renderTracks();
-    renderSide();
-    renderHomeLearn();
-    renderHomeRef();
-    const all = IG.missions.filter((m) => !m.sandbox);
-    $("statClear").textContent = `${all.filter((m) => progress.cleared(m.id)).length}/${all.length}`;
-    $("statStars").textContent = `${all.reduce((n, m) => n + progress.stars(m.id), 0)}/${all.length * 3}`;
-    $("statBadges").textContent = `${progress.data.badges.length}/${Object.keys(IG.badges).length}`;
-    const nx = nextMission();
-    const btn = $("continueBtn");
-    const anyClear = all.some((m) => progress.cleared(m.id));
-    btn.textContent = nx ? `▶ ${anyClear ? T("続きから") : T("はじめる")}: ${nx.title}` : `▶ ${T("フリーラボへ")}`;
-    btn.onclick = () => {
-      location.hash = nx ? `#/play/${nx.id}` : "#/play/sandbox";
-    };
-    $("firstRun").hidden = !!progress.data.seenIntro || anyClear;
-    document.documentElement.classList.remove("returning"); // from js/core/early.js; from here on, hidden decides
-    if (!homeView) {
-      homeView = new IG.DC.View($("dcHome"), {
-        rackLabels: false,
-        onHover: (h) => homeTip(h),
-        onClick: (r) => {
-          if (r.mission) {
-            const m = IG.mission(r.mission);
-            if (progress.unlocked(m, unlockAll)) location.hash = `#/play/${m.id}`;
-            else toast(T("前のミッションをクリアすると解放されます"));
-          }
-        },
-      });
-    }
-    homeView.setScene(IG.DC.sceneFromProgress(progress, unlockAll));
-    requestAnimationFrame(() => homeView.resize());
+    homeUI = homeUI || new IG.Home(shared);
+    homeUI.show();
   }
-  function homeTip(h) {
-    const tip = $("homeTip");
-    if (!h) {
-      tip.hidden = true;
-      return;
-    }
-    const box = tip.parentElement.getBoundingClientRect();
-    tip.innerHTML = `<strong>${esc(h.rack.title || h.rack.label)}</strong>${h.rack.info ? `<ul>${h.rack.info.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}`;
-    tip.hidden = false;
-    tip.style.left = Math.max(0, Math.min(h.x - box.left + 14, box.width - 310)) + "px";
-    tip.style.top = Math.max(0, Math.min(h.y - box.top + 14, box.height - 90)) + "px";
-  }
-  function renderTracks() {
-    const nx = nextMission();
-    $("trackList").innerHTML = IG.tracks
-      .map((t) => {
-        const ms = IG.missionsOf(t.id);
-        const done = ms.filter((m) => progress.cleared(m.id)).length;
-        return `<article class="track">
-        <header class="track-head"><span class="track-icon" data-t="${t.id}" aria-hidden="true"></span><div><h2>${esc(t.name)}</h2><p>${esc(t.blurb)}</p></div><span class="track-count">${done}/${ms.length}</span></header>
-        <ol class="mission-list">${ms
-          .map((m, i) => {
-            const st = progress.stars(m.id),
-              open = progress.unlocked(m, unlockAll);
-            // before a clear: the time for ★3; after: one's own best
-            const best = st ? (progress.data.missions[m.id] || {}).best : 0;
-            const cls = [st ? "cleared" : "", nx && nx.id === m.id ? "next" : ""].join(" ");
-            const num = !open ? LOCK : st ? "✓" : String(i + 1).padStart(2, "0");
-            // the button is named by what it shows (title, summary, stars, difficulty), so a voice user can say what they see
-            return `<li><button class="mission-row ${cls}" data-play="${m.id}" ${open ? "" : "disabled"}>
-            <span class="num" aria-hidden="true">${num}</span>
-            <span><strong>${esc(m.title)}</strong>${open ? "" : `<span class="sr-only">${T("（ロック中）")}</span>`}<small>${esc(m.summary)}</small></span>
-            <span class="meta"><span class="stars" role="img" aria-label="★${st}/3">${starText(st)}</span><span class="par">${best ? T("ベスト {time}", { time: fmtTime(best) }) : T("目標時間 {time}", { time: fmtTime(m.par) })}</span><span class="diff">${T("難易度")} <span role="img" aria-label="${m.difficulty}/3">${"●".repeat(m.difficulty)}${"○".repeat(3 - m.difficulty)}</span></span></span>
-          </button></li>`;
-          })
-          .join("")}</ol></article>`;
-      })
-      .join("");
-  }
-  function renderSide() {
-    const r = progress.rank();
-    $("rankNow").textContent = r.cur.name;
-    $("rankNext").textContent = r.next
-      ? T("次のランク「{rank}」まで {xp} XP", { rank: r.next.name, xp: r.next.xp - progress.data.xp })
-      : T("最高ランク到達");
-    $("rankLadder").innerHTML = IG.ranks
-      .map(
-        (k, i) =>
-          `<li class="${i < r.idx ? "reached" : ""} ${i === r.idx ? "current" : ""}"${i === r.idx ? ' aria-current="step"' : ""}><span>${esc(k.name)}</span><span>${k.xp} XP</span></li>`,
-      )
-      .join("");
-    $("badgeList").innerHTML = Object.entries(IG.badges)
-      .map(([id, b]) => {
-        const got = progress.data.badges.includes(id);
-        const label = got ? b.name : T("{name}（未獲得）", { name: b.name });
-        // what earns it is written under the name (a title alone never shows on a phone)
-        return `<li class="badge ${got ? "got" : ""}"><i aria-hidden="true">${b.icon}</i><span aria-hidden="true">${esc(b.name)}</span><small aria-hidden="true">${esc(b.desc)}</small><span class="sr-only">${esc(label)}: ${esc(b.desc)}</span></li>`;
-      })
-      .join("");
-  }
-  // The learning, as a preview: each topic, the level to take next and the five levels; then the facts
-  function renderHomeLearn() {
-    const topics = IG.drillTopics();
-    $("homeLearn").innerHTML = topics
-      .map((t) => {
-        const d = IG.drills[t],
-          tr = trackOf(t),
-          nx = progress.nextDrill(t);
-        const bars = d.levels
-          .map((l) => {
-            const c = unitStat(t, l).cls;
-            return `<i class="${c === "passed" ? "on" : c}"></i>`;
-          })
-          .join("");
-        const passed = progress.drillPassedCount(t);
-        return `<li><a href="#/learn/${t}"><span class="track-icon" data-t="${t}" aria-hidden="true"></span><span><b>${esc(tr.name)}</b><small>Lv${nx.n} ${esc(nx.title)}</small></span><span class="lv5" role="img" aria-label="${T("段階 {done}/{all} 合格", { done: passed, all: d.levels.length })}">${bars}</span></a></li>`;
-      })
-      .join("");
-    const units = topics.reduce((n, t) => n + IG.drillUnits(t).length, 0);
-    const qs = topics.reduce((n, t) => n + IG.drillUnits(t).reduce((m, u) => m + u.qs.length, 0), 0);
-    $("learnFacts").innerHTML =
-      fact(qs, T("収録問題")) + fact(units, T("問題集（入門〜資格対策）")) + fact(IG.certs.length, T("模擬試験"));
-  }
-  // The command dictionary, as a preview: a few things a visitor may want to do and the command for each
-  const HOME_TASKS = { basics: [0, 2], docker: [1], k8s: [1, 3], aws: [3] };
-  function renderHomeRef() {
-    const R = IG.cmdref;
-    if ($("homeRefTasks").childElementCount) return;
-    const picks = [];
-    for (const [topic, idx] of Object.entries(HOME_TASKS)) {
-      const list = R.tasks.filter((t) => t.topic === topic);
-      for (const i of idx) if (list[i]) picks.push(list[i]);
-    }
-    $("homeRefTasks").innerHTML = picks
-      .map(
-        (t) =>
-          `<li><a href="#/ref/t/${encodeURIComponent(t.id)}"><b>${esc(t.q)}</b><code>${esc(t.do[0][0])}</code></a></li>`,
-      )
-      .join("");
-    $("refFacts").innerHTML =
-      fact(R.entries.filter((e) => !e.same).length, T("コマンド")) +
-      fact(R.tasks.length, T("やりたいことのレシピ")) +
-      fact(R.topics.length, T("分野"));
+  const duty = new IG.Duty(shared);
+  const reportForm = new IG.ReportForm(shared);
+  function showShift() {
+    stopMission();
+    run = null;
+    showView("viewShift");
+    setNav("shift");
+    renderProfile();
+    window.scrollTo(0, 0);
+    document.title = `${T("当番に入る")} | CoreLab`;
+    duty.render();
   }
 
   /* ------------------------------------------------------------ learning: drills & certifications */
@@ -605,7 +507,7 @@
         <h2>${review ? (res.passed ? T("全問正解！") : T("あと少し")) : res.passed ? T("合格！") : T("もう一歩")} <span class="score">${res.score} / ${res.total}（${pct(res.pct)}）</span></h2>
         <p class="muted flat">${review ? T("間違えた問題の解き直し（記録には残りません） · 所要 {time}", { time: fmtTime(res.time) }) : T("合格ライン {pass}% · 所要 {time}", { pass: Math.round(run.meta.pass * 100), time: fmtTime(res.time) })}${rec.gain ? ` · ${T("獲得 +{xp} XP", { xp: rec.gain })}` : ""}</p>
         ${rec.rankUp ? `<p class="levelup">🎉 ${T("ランクアップ！「{rank}」になりました", { rank: esc(rec.rankUp.name) })}</p>` : ""}
-        ${rec.newBadges.map((b) => `<p class="levelup">${IG.badges[b].icon} ${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</p>`).join("")}
+        ${rec.newBadges.map((b) => `<p class="levelup">${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</p>`).join("")}
         ${exam && !review ? domainTable(run) : ""}
         ${
           res.missed.length
@@ -760,7 +662,7 @@
         <p class="kicker">${daily ? "DAILY" : "REVIEW"}</p>
         <h2>${res.score === res.total ? T("全問正解！") : T("おつかれさまでした")} <span class="score">${res.score} / ${res.total}</span></h2>
         ${day && day.first ? `<p class="levelup">🔥 ${T("{n} 日連続", { n: day.streak })}</p>` : ""}
-        ${badges.map((b) => `<p class="levelup">${IG.badges[b].icon} ${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</p>`).join("")}
+        ${badges.map((b) => `<p class="levelup">${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</p>`).join("")}
         ${res.missed.length ? `<p class="flat">${T("間違えた {n} 問は明日の復習に入りました。", { n: res.missed.length })}</p>` : ""}
         ${res.missed.length ? `<ol class="missed">${res.missed.map((m) => `<li><b>${inlineCode(m.item.q.q, true)}</b><span class="ans">${T("正解")}: <code>${esc(m.expected)}</code></span><span class="why">${inlineCode(m.item.q.x)}</span></li>`).join("")}</ol>` : ""}
         <footer class="result-actions"><a class="btn primary small" href="#/today">${T("今日の学習へ")}</a><a class="btn ghost small" href="#/learn">${T("ラーニング")}</a></footer>
@@ -947,6 +849,9 @@
     window.scrollTo(0, 0);
     requestAnimationFrame(() => window.scrollTo(0, 0));
     if (window.innerWidth > 820) setTimeout(() => $("termInput").focus({ preventScroll: true }), 50);
+    const line = firstLine && firstLine.id === id ? firstLine.line : "";
+    firstLine = null;
+    if (line) submit(line);
   }
   function onTick() {
     if (!session) return;
@@ -962,6 +867,9 @@
       $("mStars").innerHTML = starText(Math.max(session.gaveUp ? 0 : 1, stars));
       $("mStars").title = T("目標時間 {time} · ヒントを使うと★が減ります", { time: fmtTime(session.m.par) });
     }
+    duty.tick(session);
+    $("viewMission").classList.toggle("fixed", session.completed);
+    $("viewMission").classList.toggle("late", !session.completed && !session.m.sandbox && el > session.m.par);
     missionView && missionView.setScene(IG.DC.sceneFromWorld(session.world));
     if (dcView === "map") drawMap();
     else if (dcView === "monitor" && dash) dash.update();
@@ -1511,9 +1419,7 @@
     else if (!rec.gain && progress.stars(m.id) >= r.stars) extra.push(T("ベスト記録以下のため追加 XP はありません"));
     if (rec.rankUp) extra.push(`🎉 ${T("ランクアップ！「{rank}」になりました", { rank: esc(rec.rankUp.name) })}`);
     for (const b of rec.newBadges)
-      extra.push(
-        `<span class="badge-earned">${IG.badges[b].icon} ${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</span>`,
-      );
+      extra.push(`<span class="badge-earned">${T("バッジ獲得")}: ${esc(IG.badges[b].name)}</span>`);
     $("rExtra").innerHTML = extra.join("<br>");
     $("rPoints").innerHTML = m.debrief.points.map((p) => `<li>${inlineCode(p, true)}</li>`).join("");
     $("rCommands").innerHTML = m.debrief.commands
@@ -1541,6 +1447,8 @@
     $("rModel").innerHTML = model.map((c) => `<li><code>${esc(c)}</code></li>`).join("");
     $("rSteps").open = false;
     $("rSteps").hidden = !model.length;
+    $("rReport").hidden = false;
+    reportForm.show(session);
     const list = IG.missionsOf(m.track);
     const nx = m.custom ? null : list[list.indexOf(m) + 1] || nextMission();
     $("rNext").textContent = nx
@@ -1548,8 +1456,11 @@
       : m.custom
         ? `${T("自作ミッションへ")} →`
         : `${T("ミッション一覧へ")} →`;
+    const ring = duty.cleared(session); // on a shift, the next incident
+    if (ring) $("rNext").textContent = ring.label;
     $("rNext").onclick = () => {
       $("resultModal").hidden = true;
+      if (ring) return ring.go();
       location.hash = nx ? `#/play/${nx.id}` : m.custom ? "#/make" : "#/";
       if (nx && location.hash === `#/play/${nx.id}`) openMission(nx.id);
     };
@@ -1819,11 +1730,42 @@
     }
     return facts;
   }
+  /** What the missions and drills say about each area of the skills check, beside its answers: {area: {n, note}}. */
+  function surveyMeasured() {
+    const areas = { linux: ["basics"], docker: ["docker", "harbor"], k8s: ["k8s", "ocp"], cloud: ["aws"] };
+    const out = {};
+    for (const [axis, tracks] of Object.entries(areas)) {
+      const list = tracks.flatMap((t) => IG.missionsOf(t));
+      const kept = list.map((m) => progress.data.missions[m.id]).filter(Boolean);
+      if (!kept.length) continue;
+      const stars = kept.reduce((n, r) => n + (r.stars || 0), 0);
+      out[axis] = {
+        n: (stars / (list.length * 3)) * 100,
+        note: [
+          `ミッションは ${list.length} 本のうち ${kept.length} 本を解き、★は ${stars} 個。`,
+          `미션 ${list.length}개 중 ${kept.length}개를 풀어 ★ ${stars}개.`,
+          `${kept.length} of ${list.length} missions solved, ${stars} stars.`,
+          `${list.length} 個任務解了 ${kept.length} 個，共 ${stars} 顆★。`,
+        ],
+      };
+    }
+    return out;
+  }
+  /** A task of the seven-day plan is done once its mission (or a shift) was finished after the plan was made. */
+  function surveyDone(task, since) {
+    const last =
+      task.id === "shift"
+        ? Math.max(0, ...Object.values(progress.data.shifts || {}).map((s) => s.last || 0))
+        : (progress.data.missions[task.id] || {}).last || 0;
+    return last >= since;
+  }
   /** Did the skills check recommend this mission? Then it opens without clearing the ones before it. */
   function advised(id) {
     try {
-      const { result } = JSON.parse(storage.getItem("survey"))["/infra"];
-      return [...result.next, ...result.gaps].some((x) => x.href.endsWith(`#/play/${id}`));
+      const { result, plan } = JSON.parse(storage.getItem("survey"))["/infra"];
+      return [...result.next, ...result.gaps, ...((plan && plan.items) || [])].some((x) =>
+        x.href.endsWith(`#/play/${id}`),
+      );
     } catch (_) {
       return false; // never answered, or not readable
     }
@@ -1845,6 +1787,8 @@
           base: location.pathname.replace(/[^/]*$/, ""), // the summary on the site list links back here
           home: $("portalLink").hidden ? "" : "../survey",
           facts: surveyFacts,
+          measured: surveyMeasured,
+          done: surveyDone,
         });
       })
       .catch(() => toast(T("読み込めませんでした。ページを再読み込みしてください。")));
@@ -1938,6 +1882,7 @@
     if ((m = h.match(/^#\/learn(?:\/([\w-]+))?/))) return showLearn(m[1]);
     if (h === "#/changes") return showChanges();
     if (h === "#/survey") return showSurvey();
+    if (h === "#/shift") return showShift();
     if ((m = h.match(/^#\/make(?:\/([\w-]+))?$/)))
       return showMake(m[1] ? (mk) => mk.showEdit(m[1]) : (mk) => mk.showList());
     if ((m = h.match(/^#\/share\/(.+)$/))) {
@@ -2100,19 +2045,17 @@
   // Served under a sub-path of a site list (e.g. /infra/ on this PC's front page)? Then offer the way back to it.
   if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname))
     $("portalLink").hidden = $("portalTab").hidden = false;
-  $("dismissFirstRun").onclick = () => {
-    progress.data.seenIntro = true;
-    progress.save();
-    $("firstRun").hidden = true;
-  };
-  $("firstRunHowto").onclick = () => {
+  $("homeHowto").onclick = () => {
     $("howtoModal").hidden = false;
   };
-  // The home's dictionary preview: a search there opens the dictionary with it
-  $("homeRefForm").addEventListener("submit", (e) => {
+  // "全ミッション" beside the queue: down the same page (the hash is the screen's address, not a place in it)
+  document.addEventListener("click", (/** @type {MouseEvent & {target: HTMLElement}} */ e) => {
+    const a = /** @type {HTMLElement} */ (e.target.closest("[data-jump]"));
+    if (!a) return;
     e.preventDefault();
-    const q = $("homeRefQ").value.trim();
-    location.hash = q ? `#/ref?q=${encodeURIComponent(q)}` : "#/ref";
+    $(a.dataset.jump).scrollIntoView({
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
   });
   // On-screen keys for touch screens: they act as the key would in the input (Tab completes, ↑ recalls…),
   // and keep the keyboard open (mousedown would move the focus off the input).
@@ -2148,6 +2091,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(T("進捗を書き出しました（{file}）", { file: a.download }), true);
   };
+  $("exportReports").onclick = () => download(reports.markdown(), "corelab-reports.md", "text/markdown");
   function download(text, name, type) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type }));
