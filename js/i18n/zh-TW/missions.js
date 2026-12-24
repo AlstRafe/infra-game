@@ -429,7 +429,7 @@ IG.i18n.add({
   "すべての環境がそろった自由練習場。壊しても大丈夫。": "所有環境齊全的自由練習場。弄壞也沒關係。",
   "ミッションの制約なしで自由にコマンドを試せる練習場です。": "沒有任務限制、可以自由嘗試指令的練習場。",
   "Kubernetes（training-cluster）、Docker、Harbor（dev01 / Training2026）、AWS（EC2・S3・EKS）が使えます。": "可以使用 Kubernetes（training-cluster）、Docker、Harbor（dev01 / Training2026）、AWS（EC2、S3、EKS）。",
-  "Linux 練習用に `ssh lab-ubuntu`（Ubuntu 24.04・未フォーマットの追加ディスク付き）と `ssh lab-rhel`（RHEL 9）を用意しています。sudo・apt/dnf・systemctl・ufw/firewalld・parted/LVM/mkfs/fstab・ACL などを自由に試せます。対応範囲は docs/LINUX-COVERAGE.md にまとめています。": "Linux 練習用準備了 `ssh lab-ubuntu`（Ubuntu 24.04、附未格式化的額外磁碟）與 `ssh lab-rhel`（RHEL 9）。可以自由嘗試 sudo、apt/dnf、systemctl、ufw/firewalld、parted/LVM/mkfs/fstab、ACL 等。支援範圍整理在 docs/LINUX-COVERAGE.md。",
+  "Linux 練習用に `ssh lab-ubuntu`（Ubuntu 24.04・未フォーマットの追加ディスク付き）と `ssh lab-rhel`（RHEL 9）を用意しています。sudo・apt/dnf・systemctl・ufw/firewalld・parted/LVM/mkfs/fstab・ACL などを自由に試せます。使えるコマンドは `help` とコマンド辞典で確かめられます。": "Linux 練習用準備了 `ssh lab-ubuntu`（Ubuntu 24.04、附未格式化的額外磁碟）與 `ssh lab-rhel`（RHEL 9）。可以自由嘗試 sudo、apt/dnf、systemctl、ufw/firewalld、parted/LVM/mkfs/fstab、ACL 等。可用的指令請看 `help` 和指令辭典。",
   "共有ディレクトリに書き込めない": "無法寫入共用目錄",
   "新メンバーのアカウントを作り、グループと権限でリリース置き場を共有する": "為新成員建立帳號，用群組和權限共用發佈檔案的存放處",
   "リリース担当チームに新メンバーの bob さんが加わりました。成果物の置き場 /srv/releases は今まで alice さん一人で使っていたため、ほかの人は書き込めません。": "發佈團隊加入了新成員 bob。成品的存放處 /srv/releases 一直只有 alice 一個人在用，所以其他人無法寫入。",

@@ -9,20 +9,16 @@
   const $ = (id) => document.getElementById(id);
   // how loud an incident rings: from the mission's difficulty
   const SEV = ["", "SEV3", "SEV2", "SEV1"];
-  const LOCK =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="1"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>';
 
   IG.Home = function (ctx) {
-    const { progress, fmtTime, starText, inlineCode, trackOf, unlockAll } = ctx;
+    const { progress, fmtTime, starText, inlineCode, trackOf } = ctx;
     let view = null; // the data center's canvas
     let picked = null; // the incident on the desk
 
     /* What rings: the next mission of each track; when all is fixed, the ones not yet at ★3, else a drill
        whose fault differs every time. */
     function ringing() {
-      const next = IG.tracks
-        .map((t) => IG.missionsOf(t.id).find((m) => !progress.cleared(m.id) && progress.unlocked(m, unlockAll)))
-        .filter(Boolean);
+      const next = IG.tracks.map((t) => IG.missionsOf(t.id).find((m) => !progress.cleared(m.id))).filter(Boolean);
       if (next.length) return next;
       const again = IG.missions.filter((m) => !m.sandbox && progress.stars(m.id) < 3);
       return (again.length ? again : IG.missions.filter((m) => m.id === "basics-09")).slice(0, 6);
@@ -100,18 +96,16 @@
           return `<article class="track" data-track="${t.id}"><h3>${esc(t.name)}<span class="track-count">${done}/${ms.length}</span></h3>
           <ol class="mission-list">${ms
             .map((m, i) => {
-              const st = progress.stars(m.id),
-                open = progress.unlocked(m, unlockAll);
+              const st = progress.stars(m.id);
               // before a clear: the time for ★3; after: one's own best
               const best = st ? (progress.data.missions[m.id] || {}).best : 0;
               const cls = [st ? "cleared" : "", nx && nx.id === m.id ? "next" : ""].join(" ");
-              const num = !open ? LOCK : st ? "✓" : String(i + 1).padStart(2, "0");
-              // the button is named by what it shows, so a voice user can say what they see
-              return `<li><button class="mission-row ${cls}" data-play="${m.id}" title="${esc(m.summary)}" ${open ? "" : "disabled"}>
+              const num = st ? "✓" : String(i + 1).padStart(2, "0");
+              return `<li><a class="mission-row ${cls}" href="#/play/${m.id}" title="${esc(m.summary)}">
               <span class="num" aria-hidden="true">${num}</span>
-              <span class="what"><strong>${esc(m.title)}</strong>${open ? "" : `<span class="sr-only">${T("（ロック中）")}</span>`}</span>
+              <span class="what"><strong>${esc(m.title)}</strong></span>
               <span class="meta">${st ? `<span class="stars" role="img" aria-label="★${st}/3">${starText(st)}</span>` : `<span class="sev s${m.difficulty}">${SEV[m.difficulty]}</span>`}<span class="par">${fmtTime(best || m.par)}</span></span>
-            </button></li>`;
+            </a></li>`;
             })
             .join("")}</ol></article>`;
         })
@@ -231,14 +225,11 @@
           rackLabels: false,
           onHover: tip,
           onClick: (r) => {
-            if (!r.mission) return;
-            const m = IG.mission(r.mission);
-            if (progress.unlocked(m, unlockAll)) location.hash = `#/play/${m.id}`;
-            else ctx.toast(T("前のミッションをクリアすると解放されます"));
+            if (r.mission) location.hash = `#/play/${r.mission}`;
           },
         });
       }
-      view.setScene(IG.DC.sceneFromProgress(progress, unlockAll));
+      view.setScene(IG.DC.sceneFromProgress(progress));
       requestAnimationFrame(() => view.resize());
     }
 

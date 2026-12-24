@@ -1,12 +1,12 @@
-/* 当番（#/shift）: 決めた時間のあいだ、障害（開いているミッション）を 1 件ずつ鳴らす。何を鳴らすか、残り時間、
+/* 当番（#/shift）: 決めた時間のあいだ、障害（ミッション）を 1 件ずつ鳴らす。何を鳴らすか、残り時間、
  * 結果の数え方だけをここに置く（DOM-free。画面は js/ui/duty.js）。クリアの記録と XP は、ふだんのミッションと同じ。 */
 (function (IG) {
   "use strict";
   IG.SHIFT_MINUTES = [15, 30, 60];
 
-  /* The missions a shift can ring: those of the chosen tracks that are open to the player. */
+  /* The missions a shift can ring: those of the chosen tracks the player has come to, or all of them. */
   IG.shiftPool = (progress, tracks, all) =>
-    IG.missions.filter((m) => !m.sandbox && tracks.includes(m.track) && progress.unlocked(m, all));
+    IG.missions.filter((m) => !m.sandbox && tracks.includes(m.track) && (all || progress.reached(m)));
 
   class Shift {
     constructor({ minutes, pool, rnd = Math.random, now = IG.clock.now() }) {

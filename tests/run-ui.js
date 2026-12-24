@@ -215,7 +215,7 @@ const ODD_HASHES = [
 
     const page = await newPage();
     where = "load";
-    await page.goto(BASE + "?unlock=all#/");
+    await page.goto(BASE + "#/");
     await page.waitForFunction(
       () => window.IG && IG.missions && document.querySelector("#main").textContent.length > 50,
     );
@@ -257,7 +257,7 @@ const ODD_HASHES = [
       ...ODD_HASHES,
     ])
       await go(page, h);
-    // the skills check: every question answered, then a mission it recommends opens before its turn
+    // the skills check: every question answered, then a mission it recommends opens (nothing is locked)
     await go(page, "#/survey");
     await page.click("#surveyBody .sv-main");
     for (let n = 0; await page.$(".sv-ask"); n++) {
@@ -540,7 +540,7 @@ const ODD_HASHES = [
     for (const [i, init] of stores.entries()) {
       const p = await newPage(init);
       where = `stored progress ${i + 1}`;
-      await p.goto(BASE + "?unlock=all#/");
+      await p.goto(BASE + "#/");
       await settle(p, 400);
       for (const h of ["#/learn", "#/learn/linux", "#/play/basics-02", "#/drill/linux/1"])
         await go(p, h, `stored progress ${i + 1} ${h}`);
@@ -554,7 +554,46 @@ const ODD_HASHES = [
     await settle(phone, 500);
     await look(phone, "phone #/");
     for (const h of ["#/play/basics-01", "#/shift", "#/learn", "#/ref"]) await go(phone, h, `phone ${h}`);
+    // the last mission of a track straight from a link, with the goal at hand in the terminal
+    await go(phone, "#/play/basics-13", "phone #/play/basics-13");
+    if (!(await phone.isVisible("#termGoal"))) errors.push(`${where}: no goal in the terminal`);
+    // the sites' text-size setting zooms <html>: on a small phone nothing may be wider than the screen
+    await phone.setViewportSize({ width: 360, height: 740 });
+    await phone.evaluate(() => (document.documentElement.style.zoom = "1.3"));
+    for (const h of [
+      "#/",
+      "#/play/basics-03",
+      "#/shift",
+      "#/learn",
+      "#/learn/k8s",
+      "#/today",
+      "#/drill/aws/1",
+      "#/ref",
+    ]) {
+      await go(phone, h, `phone, large text ${h}`);
+      const over = await phone.evaluate(() => {
+        const html = document.documentElement;
+        return html.scrollWidth - html.clientWidth;
+      });
+      if (over > 0) errors.push(`${where}: ${over} px wider than the screen`);
+    }
     await phone.context().close();
+
+    // 7. the top bar gives way step by step, so that no name in it is ever cut
+    const bar = await newPage(null, { width: 1440, height: 700 });
+    where = "top bar";
+    await bar.goto(BASE + "#/");
+    for (const width of [1440, 1280, 1180, 1100, 1024, 960, 900, 840, 780]) {
+      await bar.setViewportSize({ width, height: 700 });
+      await settle(bar, 120);
+      const cut = await bar.evaluate(() => {
+        const nav = document.querySelector(".topnav");
+        const last = [...nav.children].filter((x) => x.getClientRects().length).pop();
+        return Math.round(last.getBoundingClientRect().right - nav.getBoundingClientRect().right);
+      });
+      if (cut > 1) errors.push(`${where}: cut by ${cut} px at ${width} px`);
+    }
+    await bar.context().close();
 
     stamp("storage, phone");
     report("errors", errors, "no script or console error on any screen");

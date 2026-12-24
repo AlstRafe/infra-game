@@ -189,7 +189,7 @@ window.SURVEY = {
     { axis: "design", name: ["設計・構築に向く人", "설계·구축에 맞는 사람", "Suited to design and build", "適合設計建置的人"], body: ["作る前に全体の形を考えたい人です。基盤の設計や移行の仕事に合います。図にした構成を自分で 1 度壊してみると、弱いところが机の上より早く見つかります。", "만들기 전에 전체 모습을 생각하고 싶은 사람입니다. 기반 설계나 이전 업무에 맞습니다. 그린 구성을 직접 한 번 망가뜨려 보면 약한 곳이 책상 위에서보다 빨리 보입니다.", "You want the whole shape before you build, which fits platform design and migration. Break your own design once for real: weak points show faster than on paper.", "你想在動手前先想好整體樣貌，適合平台設計與遷移工作。把自己畫的架構實際弄壞一次，會比紙上談兵更快找到弱點。"] },
     { axis: "guide", name: ["チームに広める人", "팀에 퍼뜨리는 사람", "The one who spreads know-how", "把知識帶給團隊的人"], body: ["自分だけでなく、ほかの人もできるようにしたい人です。手順書づくりや新人の受け入れに合います。書いた手順を別の人に実行してもらうと、抜けている一文が見つかります。", "나뿐 아니라 다른 사람도 할 수 있게 하고 싶은 사람입니다. 절차서 작성이나 신입 교육에 맞습니다. 적은 절차를 다른 사람이 실행해 보면 빠진 한 문장이 보입니다.", "You want others to be able to do it too, which fits runbooks and bringing new people in. Have someone else follow what you wrote and the missing sentence shows up.", "你希望別人也做得到，適合撰寫操作手冊與帶新人。請別人照著你寫的步驟做一次，就會發現漏掉的那一句。"] },
   ],
-  // 7 日分の課題（survey.js の「課題」）。足りない分野から順に出る。ミッションはロック中でも開く（js/ui/app.js の advised）
+  // 7 日分の課題（survey.js の「課題」）。足りない分野から順に出る
   tasks: [
     { id: "basics-02", axis: "linux", min: 10, href: "#/play/basics-02",
       text: ["起動しない nginx を直す", "켜지지 않는 nginx 고치기", "Fix an nginx that won't start", "修好啟動不了的 nginx"],

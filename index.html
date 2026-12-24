@@ -37,7 +37,7 @@
       <a href="#/shift" data-nav="shift">当番</a>
       <a href="#/learn" data-nav="learn">ラーニング</a>
       <a href="#/ref" data-nav="ref" data-i18n><span class="nav-long">コマンド</span>辞典</a>
-      <a href="#/play/sandbox" data-nav="sandbox">フリーラボ</a>
+      <a href="#/play/sandbox" data-nav="sandbox" data-i18n><span class="nav-long">フリー</span>ラボ</a>
       <button type="button" id="howtoBtn">遊び方</button>
     </nav>
     <button type="button" class="search-btn" id="searchBtn" title="コマンドを検索（Ctrl+K または /）" aria-label="コマンドを検索" aria-keyshortcuts="Control+K /"><span aria-hidden="true">⌕</span><span class="search-label">コマンド検索</span><kbd>Ctrl K</kbd></button>
@@ -150,8 +150,8 @@
         <div class="drill-meta"><span id="drillCount"></span><span class="drill-progress"><i id="drillFill"></i></span></div>
       </div>
       <div class="drill-layout">
-        <aside class="drill-notes" id="drillNotes" aria-label="要点と出典"></aside>
         <div class="drill-main" id="drillMain"></div>
+        <aside class="drill-notes" id="drillNotes" aria-label="要点と出典"></aside>
       </div>
     </section>
 
@@ -203,7 +203,7 @@
           <span>ヒント <b id="mHints">0</b></span>
           <span class="star-preview" id="mStars" title="現在の評価">★★★</span>
           <button class="btn ghost small to-term" id="mToTerm" type="button">ターミナルへ ↓</button>
-          <button class="btn ghost small" id="mRef" title="コマンドを調べる（Ctrl+K）。環境はそのままです">コマンド辞典</button>
+          <button class="btn ghost small" id="mRef" title="コマンドを調べる（Ctrl+K）。環境はそのままです" data-i18n><span class="nav-long">コマンド</span>辞典</button>
           <button class="btn ghost small" id="resetMission" title="最初からやり直す">リセット</button>
           <button class="btn ghost small" id="showSolution" title="模範解答を見る（XP なし）">解答</button>
         </div>
@@ -244,6 +244,7 @@
                 <button type="button" id="termClear" title="画面をクリア（Ctrl+L）">消去</button>
               </span>
             </div>
+            <div class="term-goal" id="termGoal" hidden></div>
             <div class="term-out" id="termOut" role="log" aria-live="polite"></div>
             <form class="term-in" id="termForm" autocomplete="off">
               <label class="prompt" for="termInput" id="termPrompt">operator@bastion:~$</label>
@@ -342,8 +343,8 @@
     <section class="modal howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle">
       <header><h2 id="howtoTitle">遊び方</h2><button class="icon-btn" data-close aria-label="閉じる">×</button></header>
       <ol class="howto-steps">
-        <li><b>ミッションを選ぶ</b><span>トラック（Linux / Docker / Harbor / Kubernetes / OpenShift / AWS）ごとに順番に解放されます。</span></li>
-        <li><b>ブリーフィングを読む</b><span>左側に状況と目標が出ます。目標は自動で判定され、達成するとチェックが付きます。</span></li>
+        <li><b>ミッションを選ぶ</b><span>どれからでも始められます。分野（Linux / Docker / Harbor / Kubernetes / OpenShift / AWS）ごとに、やさしい順に並んでいます。</span></li>
+        <li><b>ブリーフィングを読む</b><span>状況と目標が書いてあります。目標は自動で判定され、達成するとチェックが付きます。</span></li>
         <li><b>ターミナルで調査・修正</b><span data-i18n>本物と同じ書式のコマンドが使えます。<code>help</code> で一覧、Tab で補完、↑ で履歴。ファイル編集は <code>vi ファイル名</code>。</span></li>
         <li><b>LIVE VIEW で状態を確認</b><span>ラックの LED が緑＝正常、黄＝注意、赤＝異常。ラックにカーソルを合わせると詳細が見えます。</span></li>
         <li><b>クリアの評価</b><span>★3: ヒントなし＆目標時間内。ヒントを使うと ★ が減ります。獲得 XP でランクが上がり、データセンターのラックが稼働します。</span></li>

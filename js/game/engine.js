@@ -501,9 +501,10 @@
     cleared(id) {
       return this.stars(id) > 0;
     }
-    unlocked(m, all) {
-      // a mission once cleared stays open (cleared with ?unlock=all, or brought in from a progress file)
-      if (all || this.cleared(m.id)) return true;
+    /* How far the player has come in a track: what is cleared, and the mission after it. Every mission opens at any
+     * time; this only says which ones the front page rings and a shift draws from. */
+    reached(m) {
+      if (this.cleared(m.id)) return true;
       const list = IG.missionsOf(m.track);
       const i = list.indexOf(m);
       return i <= 0 || this.cleared(list[i - 1].id);

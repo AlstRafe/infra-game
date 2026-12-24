@@ -492,6 +492,13 @@ html.i18n-wait body {
   visibility: hidden;
 }
 /* read aloud, not shown */
+/* a word no line breaks in: an option, a host's name, an exam's code (js/ui/wrap.js) */
+.nb {
+  white-space: nowrap;
+}
+input:placeholder-shown {
+  text-overflow: ellipsis;
+}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -589,8 +596,15 @@ html.i18n-wait body {
   border-left: 1px solid var(--line);
 }
 .nav-portal,
+.nav-short,
 .howto-top {
   display: none;
+}
+.btn:has(> .nav-long) {
+  gap: 0; /* one name in two parts, with the space it has in Korean */
+}
+.btn > .nav-long {
+  white-space: pre;
 }
 .topnav {
   display: flex;
@@ -813,6 +827,7 @@ html.i18n-wait body {
 }
 
 .incident {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1136,27 +1151,15 @@ html.i18n-wait body {
   font: inherit;
   line-height: 1.5;
   text-align: left;
-  cursor: pointer;
+  text-decoration: none;
 }
-.mission-row:hover:not(:disabled) strong {
+.mission-row:hover strong {
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-.mission-row:disabled {
-  color: var(--soft);
-  cursor: default;
 }
 .mission-row .num {
   color: var(--soft);
   font: 600 13px var(--mono);
-}
-.mission-row .num svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  vertical-align: -2px;
 }
 .mission-row.cleared .num {
   color: var(--ok);
@@ -1263,6 +1266,11 @@ html.i18n-wait body {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
   gap: 8px;
+}
+@media (max-width: 520px) {
+  .badges {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); /* two side by side */
+  }
 }
 .badge {
   padding: 9px 12px 10px;
@@ -1481,7 +1489,7 @@ html.i18n-wait body {
   }
 }
 
-@media (max-width: 600px) {
+@container (max-width: 34rem) {
   .inc-foot {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2295,14 +2303,20 @@ html.i18n-wait body {
   display: none;
 }
 .term-title {
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font: 700 12.5px var(--mono);
   letter-spacing: 0.04em;
   color: var(--soft);
 }
 .term-actions {
+  flex: none;
   margin-left: auto;
   display: flex;
   gap: 4px;
+  white-space: nowrap;
 }
 .term-actions button {
   border: 1px solid rgb(255 255 255 / 0.14);
@@ -2316,6 +2330,33 @@ html.i18n-wait body {
 .term-actions button:hover {
   color: var(--ink);
   border-color: var(--edge);
+}
+/* the goal at hand (js/ui/app.js renderGoal): only where the list of goals is out of sight */
+.term-goal {
+  display: none;
+  padding: 9px 12px 10px;
+  border-bottom: 1px solid var(--term-line);
+  background: var(--term-bar);
+  color: var(--term-cmd);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.terminal.max .term-goal:not([hidden]) {
+  display: block;
+}
+.term-goal p {
+  margin: 0;
+}
+.term-goal b {
+  margin-right: 4px;
+  color: var(--term-ph);
+  font-weight: 600;
+}
+.term-goal .hint {
+  margin: 6px 0 2px;
+}
+.term-goal .hint-btn {
+  min-height: 30px;
 }
 .term-out {
   flex: 1;
@@ -2337,6 +2378,9 @@ html.i18n-wait body {
   color: var(--term-out);
   white-space: pre;
   overflow-x: auto;
+}
+.term-out .out.prose {
+  white-space: pre-wrap;
 }
 .term-out .out::-webkit-scrollbar {
   height: 6px;
@@ -2509,7 +2553,7 @@ html.i18n-wait body {
   font: 12.5px var(--mono);
 }
 .events span {
-  word-break: break-word;
+  overflow-wrap: anywhere;
   color: var(--soft);
 }
 .cheat h3 {
@@ -2953,6 +2997,8 @@ html.i18n-wait body {
     border-bottom-color: transparent;
   }
 }
+/* One column: what happened, the goals, the terminal with the goal at hand, then what can wait (the events, the racks,
+   the drills). The screen's parts are drawn in this order, not written in it: reading-flow follows the drawing. */
 @media (max-width: 820px) {
   #viewMission {
     height: auto;
@@ -2960,38 +3006,107 @@ html.i18n-wait body {
   .mission-layout {
     display: flex;
     flex-direction: column;
+    reading-flow: flex-visual;
   }
-  .brief {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    max-height: none;
-  }
+  .brief,
   .stage {
-    padding: 10px;
+    display: contents;
+  }
+  .brief > * {
+    margin-inline: 16px;
+  }
+  .story {
+    margin-top: 6px;
+    border-top: 0;
+  }
+  .terminal {
+    order: 1;
+    flex: none;
+    height: 62vh;
+    height: 62svh;
+    margin: 20px 10px 14px;
+    scroll-margin-top: calc(var(--nav) + 6px);
+  }
+  .term-goal:not([hidden]) {
+    display: block;
+  }
+  .side {
+    order: 2;
+    border-right: 0;
   }
   .dc-panel {
+    order: 3;
     flex: none;
     height: 230px;
+    margin: 14px 10px 0;
   }
   .dc-panel.grow {
     height: 70vh;
   }
-  .terminal {
-    flex: none;
-    height: 62vh;
+  .need-know {
+    order: 4;
+    margin-block: 14px 24px;
+  }
+  /* the banner: back, the name and the clock on one line, what can be done under it */
+  .mission-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding: 6px 12px 9px 4px;
+  }
+  .mission-bar h1 {
+    font-size: 1.15rem;
+  }
+  .clock {
+    font-size: 1.45rem;
+  }
+  .shift-bar,
+  .mission-meta {
+    grid-column: 1 / -1;
+    margin-left: 8px;
   }
   .mission-meta {
-    margin-left: 0;
-    width: 100%;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 6px 8px;
   }
-  .side {
-    border-right: 0;
+  .mission-meta .btn {
+    padding-inline: 9px;
+    font-size: 13.5px;
+  }
+  /* how many hints were opened stands with the goals here */
+  .mission-meta > span:first-child {
+    display: none;
   }
   /* the terminal is below the briefing here: a button in the bar jumps to it */
   .to-term {
     display: inline-flex;
+  }
+  /* while a command is typed the terminal has all that the keyboard leaves (its height: js/ui/app.js) */
+  body:has(#termInput:focus) .topbar {
+    position: static;
+  }
+  body:has(#termInput:focus) .terminal {
+    scroll-margin-top: 0;
+  }
+  body:has(#termInput:focus) .term-head {
+    display: none;
+  }
+  /* a long prompt (root@web-21:/etc/nginx/conf.d#) leaves the command a line of its own */
+  .term-in {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 9px 12px;
+  }
+  .term-in .prompt {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+  #termInput {
+    flex: 1 1 8.5rem;
+  }
+  .term-out {
+    padding: 10px 12px;
   }
 }
 @media (max-width: 520px) {
@@ -3000,11 +3115,6 @@ html.i18n-wait body {
   }
   .level-dots {
     gap: 4px;
-  }
-  .level-dots li span {
-    font-size: 12.5px;
-    letter-spacing: 0;
-    word-break: keep-all;
   }
   .result-stats {
     gap: 18px;
@@ -3175,6 +3285,7 @@ html.i18n-wait body {
   font-size: 14px;
 }
 .level-dots {
+  container-type: inline-size;
   list-style: none;
   display: flex;
   margin: 0;
@@ -3194,9 +3305,9 @@ html.i18n-wait body {
   display: block;
   font: 700 13px var(--mono);
 }
-/* one line even for 「エキスパート」 in a third of a wide window */
+/* one line even for 「エキスパート」 in a third of a wide window, or on a small phone with large text */
 .level-dots li span {
-  font-size: 12.5px;
+  font-size: min(12.5px, 4.2cqi);
   letter-spacing: 0;
   word-break: keep-all;
 }
@@ -3226,23 +3337,39 @@ html.i18n-wait body {
   gap: 30px 26px;
 }
 .unit {
+  container-type: inline-size;
   border-top: 1px solid var(--line);
   padding: 12px 0 0;
+}
+@container (max-width: 21rem) {
+  .unit header .unit-stat {
+    grid-area: 3 / 2 / auto / -1;
+    line-height: 1.5;
+  }
 }
 .unit.passed {
   border-top-color: var(--ok);
 }
+/* badge, title and state in one row; what it is about runs under both, over the whole width */
 .unit header {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 10px;
   align-items: start;
+}
+.unit header > div {
+  display: contents;
+}
+.unit-badge {
+  grid-row: span 2;
 }
 .unit header h3 {
   margin: 0;
   font-size: 15px;
+  line-height: 26px;
 }
 .unit header small {
+  grid-area: 2 / 2 / auto / -1;
   color: var(--soft);
   font-size: 14px;
 }
@@ -3257,7 +3384,8 @@ html.i18n-wait body {
   color: var(--bg);
 }
 .unit-stat {
-  font: 700 12.5px var(--mono);
+  grid-area: 1 / 3;
+  font: 700 12.5px/26px var(--mono);
   color: var(--dim);
   white-space: nowrap;
 }
@@ -3300,6 +3428,7 @@ html.i18n-wait body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 12px;
 }
 /* A long label ("関連ミッション: …", "次のレベル: …" in English) wraps instead of widening the page on a phone. */
 .learn-card footer .btn,
@@ -3493,7 +3622,9 @@ html.i18n-wait body {
   gap: 18px;
   align-items: start;
 }
+/* the question comes first (on a phone as well); the notes stand left of it where there is room */
 .drill-notes {
+  grid-area: 1 / 1;
   border-top: 1px solid var(--line);
   padding: 12px 0 0;
   position: sticky;
@@ -3505,12 +3636,20 @@ html.i18n-wait body {
   letter-spacing: 0.02em;
   color: var(--soft);
 }
+.drill-main,
+.feedback {
+  scroll-margin-block: calc(var(--nav) + 12px) 76px; /* clear of the bar and, on a phone, the tabs */
+}
 .qcard {
   border: 1px solid var(--edge);
   background: var(--screen);
   padding: 18px 20px;
 }
 .qnum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   margin: 0 0 8px;
   font: 700 12.5px var(--mono);
   letter-spacing: 0.02em;
@@ -3518,7 +3657,6 @@ html.i18n-wait body {
 }
 .qdomain {
   display: inline-block;
-  margin-left: 6px;
   padding: 2px 8px;
   border-radius: var(--r-pill);
   background: var(--panel2);
@@ -3601,6 +3739,18 @@ html.i18n-wait body {
   background: var(--bad);
   border-color: var(--bad);
   color: var(--on-bad);
+}
+/* the keys, only where there is a keyboard */
+.qkeys {
+  display: none;
+  margin: 10px 0 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .qkeys {
+    display: block;
+  }
 }
 .typed {
   display: flex;
@@ -3705,7 +3855,9 @@ html.i18n-wait body {
     grid-template-columns: 1fr;
   }
   .drill-notes {
+    grid-area: auto;
     position: static;
+    margin-top: 14px;
   }
   .units {
     grid-template-columns: minmax(0, 1fr);
@@ -4064,12 +4216,15 @@ html.i18n-wait body {
   color: var(--code-hi);
   font-size: 14px;
 }
+/* two lines at most: a recipe's first command is often longer than a phone is wide */
 .ref-item small {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--soft);
   font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .ref-item small code {
   color: var(--code-dim);
@@ -4259,7 +4414,7 @@ html.i18n-wait body {
   color: var(--code-hi);
   font-size: 14px;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .ref-acts {
   display: flex;
@@ -4337,11 +4492,6 @@ html.i18n-wait body {
 .ref-links .link-row:hover {
   text-decoration: underline;
 }
-.ref-links .locked {
-  color: var(--dim);
-  font-size: 14px;
-  padding: 3px 2px;
-}
 .ref-note {
   margin: 14px 0 0;
   padding: 10px 12px;
@@ -4400,6 +4550,8 @@ html.i18n-wait body {
   }
 }
 @media (max-width: 999px) {
+  /* a command open on a phone: the page's introduction would push it off the first screen */
+  #viewRef:has(.has-sel) .lead,
   .ref-page.has-sel .ref-list,
   .ref-page.has-sel .ref-topics {
     display: none;
@@ -4554,6 +4706,10 @@ code[data-ref-cmd]:hover {
   .search-btn {
     padding: 0 9px;
   }
+  /* without its words it is a second magnifier beside the site list's, which finds the commands too (find.json) */
+  .topbar:has(.common-find:not([hidden])) .search-btn {
+    display: none;
+  }
 }
 @media (max-width: 1000px) {
   .topbar {
@@ -4571,29 +4727,31 @@ code[data-ref-cmd]:hover {
     padding: 7px 8px;
   }
 }
-/* English labels are longer: the same steps come a little sooner */
-@media (max-width: 1475px) {
-  html:lang(en-GB) .search-btn kbd {
-    display: none;
-  }
+/* "How to play" becomes a "?" beside the theme button, and "Command reference" a shorter name: the nav keeps room for
+   the places themselves */
+.howto-top {
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color var(--t);
 }
-@media (max-width: 1320px) {
-  html:lang(en-GB) .profile {
-    padding-right: 6px;
-  }
-  html:lang(en-GB) .profile-text {
-    display: none;
-  }
+.howto-top:hover {
+  background: var(--mark);
 }
-@media (max-width: 1185px) {
-  html:lang(en-GB) .search-label {
-    display: none;
-  }
-  html:lang(en-GB) .search-btn {
-    padding: 0 9px;
-  }
+.howto-top svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
 }
-/* "How to play" becomes a "?" beside the theme button: the nav keeps room for the places themselves */
 @media (max-width: 880px) {
   .nav-long,
   .topnav #howtoBtn {
@@ -4601,31 +4759,47 @@ code[data-ref-cmd]:hover {
   }
   .howto-top {
     display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r);
-    background: transparent;
-    color: var(--ink);
-    cursor: pointer;
-    transition: background-color var(--t);
   }
-  .howto-top:hover {
-    background: var(--mark);
-  }
-  .howto-top svg {
-    width: 19px;
-    height: 19px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.7;
-    stroke-linecap: round;
+  .nav-short {
+    display: inline;
   }
 }
+/* What a width in pixels cannot tell (longer words in another language, a larger text size, the buttons the site list
+   adds): js/ui/app.js fitBar() takes the same steps one after another until the places fit */
+.fit1 .search-btn kbd,
+.fit2 .profile-text,
+.fit3 .search-label,
+.fit4 .topnav #howtoBtn,
+.fit5 .nav-long,
+.fit6 .brand-text {
+  display: none;
+}
+.fit3 .search-btn {
+  padding: 0 9px;
+}
+.fit4 .howto-top {
+  display: grid;
+}
+.fit5 .nav-short {
+  display: inline;
+}
+.fit6 .topbar {
+  gap: 6px;
+  padding: 0 12px;
+}
+.fit6 .topnav {
+  margin-left: 0;
+}
+.fit6 :is(.topnav a, .topnav button) {
+  padding: 7px 6px;
+}
+.fit3 .topbar:has(.common-find:not([hidden])) .search-btn,
+.fit7 .search-btn,
+.fit8 .profile {
+  display: none;
+}
 @media (max-width: 760px) {
-  .brand-text {
+  html:not(.fit6) .brand-text {
     display: flex;
   }
   /* the tab bar has コマンド辞典; beside the search of every site (homepage/common.js) this was a second magnifier */
@@ -4634,10 +4808,6 @@ code[data-ref-cmd]:hover {
   }
   .search-btn + .profile {
     margin-left: auto;
-  }
-  /* contents: "コマンド" and "辞典" make one line of the tab's label */
-  .nav-long {
-    display: contents;
   }
   .topnav {
     position: fixed;
@@ -4648,10 +4818,12 @@ code[data-ref-cmd]:hover {
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: 0;
-    padding: 0 4px env(safe-area-inset-bottom);
+    margin: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
     overflow: visible;
     background: var(--topbar);
     border-top: 1px solid var(--line);
+    container-type: inline-size;
   }
   .topnav a,
   .topnav button {
@@ -4661,12 +4833,13 @@ code[data-ref-cmd]:hover {
     justify-content: center;
     gap: 3px;
     min-height: 56px;
-    padding: 4px 2px;
-    font-size: 12px;
+    padding: 4px 0;
+    /* six names side by side whatever the text size: five letters of a name fill a tab */
+    font-size: min(3cqi, 12px);
     font-weight: 700;
     line-height: 1.2;
     text-align: center;
-    white-space: normal;
+    white-space: nowrap;
   }
   .topnav a:hover,
   .topnav button:hover,
@@ -4741,12 +4914,6 @@ code[data-ref-cmd]:hover {
     margin-right: 6px;
   }
 }
-@media (max-width: 359px) {
-  .brand-text {
-    display: none;
-  }
-}
-
 /* ── Motion ──────────────────────────────────────────────────────────────────────────────────────────────────────
    Only when the visitor has not asked for less of it. Everything is in its place without it (and in browsers that
    cannot tie an animation to the scroll): the effects only bring in what is already there. Tied to the scroll
@@ -4969,6 +5136,10 @@ a.study-tile:hover {
   margin: 28px 0 8px;
   max-width: 40rem;
 }
+.search-page button {
+  width: auto;
+  padding-inline: 14px;
+}
 .roadmap-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
@@ -5040,7 +5211,11 @@ a.study-tile:hover {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
+  gap: 0 18px;
+}
+.roadmap ul a {
+  display: block;
+  padding-block: 4px;
 }
 .roadmap ul li.done a {
   color: var(--soft);
@@ -5048,22 +5223,33 @@ a.study-tile:hover {
 .streak-week {
   list-style: none;
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  max-width: 30rem;
   margin: 8px 0 28px;
   padding: 0;
 }
 .streak-week li {
-  flex: 1;
-  max-width: 64px;
-  padding: 8px 0;
-  text-align: center;
-  font: 12.5px var(--mono);
-  color: var(--dim);
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 0 6px;
+  border-bottom: 3px solid var(--line);
+  color: var(--soft);
   background: var(--alt);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+.streak-week b {
+  display: block;
+  font: 700 15px/1.4 var(--mono);
 }
 .streak-week li.on {
+  border-color: var(--alarm);
   background: color-mix(in srgb, var(--brand) 30%, var(--alt));
   color: var(--ink);
+}
+.streak-week li.now {
+  outline: 1px solid var(--edge);
 }
 .srs-boxes {
   list-style: none;
