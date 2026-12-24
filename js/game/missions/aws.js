@@ -315,7 +315,7 @@
     story: [
       "ミッションの制約なしで自由にコマンドを試せる練習場です。",
       "Kubernetes（training-cluster）、Docker、Harbor（dev01 / Training2026）、AWS（EC2・S3・EKS）が使えます。",
-      "Linux 練習用に `ssh lab-ubuntu`（Ubuntu 24.04・未フォーマットの追加ディスク付き）と `ssh lab-rhel`（RHEL 9）を用意しています。sudo・apt/dnf・systemctl・ufw/firewalld・parted/LVM/mkfs/fstab・ACL などを自由に試せます。対応範囲は docs/LINUX-COVERAGE.md にまとめています。",
+      "Linux 練習用に `ssh lab-ubuntu`（Ubuntu 24.04・未フォーマットの追加ディスク付き）と `ssh lab-rhel`（RHEL 9）を用意しています。sudo・apt/dnf・systemctl・ufw/firewalld・parted/LVM/mkfs/fstab・ACL などを自由に試せます。使えるコマンドは `help` とコマンド辞典で確かめられます。",
     ],
     cwd: HOME,
     setup(w, B) {

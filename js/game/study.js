@@ -394,7 +394,7 @@
       if (m.sandbox) continue;
       const body = [m.summary, ...(m.story || []), ...m.objectives.flatMap((o) => [o.title, o.detail])].join(" ");
       const s = score(ws, m.title, body);
-      if (s) out.missions.push({ score: s, id: m.id, title: m.title, text: snippet(m.summary + " " + body, ws) });
+      if (s) out.missions.push({ score: s, id: m.id, title: m.title, text: snippet(body, ws) });
     }
     for (const topic of IG.drillTopics())
       for (const unit of IG.drillUnits(topic)) {

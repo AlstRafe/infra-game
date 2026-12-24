@@ -429,7 +429,7 @@ IG.i18n.add({
   "すべての環境がそろった自由練習場。壊しても大丈夫。": "모든 환경이 갖춰진 자유 연습장. 망가뜨려도 괜찮습니다.",
   "ミッションの制約なしで自由にコマンドを試せる練習場です。": "미션 제약 없이 자유롭게 명령어를 시험할 수 있는 연습장입니다.",
   "Kubernetes（training-cluster）、Docker、Harbor（dev01 / Training2026）、AWS（EC2・S3・EKS）が使えます。": "Kubernetes(training-cluster), Docker, Harbor(dev01 / Training2026), AWS(EC2·S3·EKS)를 사용할 수 있습니다.",
-  "Linux 練習用に `ssh lab-ubuntu`（Ubuntu 24.04・未フォーマットの追加ディスク付き）と `ssh lab-rhel`（RHEL 9）を用意しています。sudo・apt/dnf・systemctl・ufw/firewalld・parted/LVM/mkfs/fstab・ACL などを自由に試せます。対応範囲は docs/LINUX-COVERAGE.md にまとめています。": "Linux 연습용으로 `ssh lab-ubuntu`(Ubuntu 24.04·포맷되지 않은 추가 디스크 포함)와 `ssh lab-rhel`(RHEL 9)을 준비했습니다. sudo·apt/dnf·systemctl·ufw/firewalld·parted/LVM/mkfs/fstab·ACL 등을 자유롭게 시험할 수 있습니다. 지원 범위는 docs/LINUX-COVERAGE.md에 정리해 두었습니다.",
+  "Linux 練習用に `ssh lab-ubuntu`（Ubuntu 24.04・未フォーマットの追加ディスク付き）と `ssh lab-rhel`（RHEL 9）を用意しています。sudo・apt/dnf・systemctl・ufw/firewalld・parted/LVM/mkfs/fstab・ACL などを自由に試せます。使えるコマンドは `help` とコマンド辞典で確かめられます。": "Linux 연습용으로 `ssh lab-ubuntu`(Ubuntu 24.04·포맷되지 않은 추가 디스크 포함)와 `ssh lab-rhel`(RHEL 9)을 준비했습니다. sudo·apt/dnf·systemctl·ufw/firewalld·parted/LVM/mkfs/fstab·ACL 등을 자유롭게 시험할 수 있습니다. 쓸 수 있는 명령어는 `help`와 명령어 사전에서 확인할 수 있습니다.",
   "共有ディレクトリに書き込めない": "공유 디렉터리에 쓸 수 없다",
   "新メンバーのアカウントを作り、グループと権限でリリース置き場を共有する": "새 멤버의 계정을 만들고, 그룹과 권한으로 릴리스 보관 위치를 공유한다",
   "リリース担当チームに新メンバーの bob さんが加わりました。成果物の置き場 /srv/releases は今まで alice さん一人で使っていたため、ほかの人は書き込めません。": "릴리스 담당 팀에 새 멤버 bob 님이 합류했습니다. 산출물 보관 위치 /srv/releases는 지금까지 alice 님 혼자 써 왔기 때문에 다른 사람은 쓸 수 없습니다.",

@@ -8,26 +8,31 @@
 
   /* ------------------------------------------------------------ the shift */
   IG.Duty = function (ctx) {
-    const { progress, fmtTime, unlockAll } = ctx;
+    const { progress, fmtTime } = ctx;
     let shift = null;
     let told = false; // that the time is up
     let last = null; // { shift, sum, best }: the result shown after a shift
+    let every = false; // draw from every mission, not only from those the player has come to
 
-    const opened = (t) => IG.shiftPool(progress, [t.id], unlockAll).length;
+    const allTracks = IG.tracks.map((t) => t.id);
+    const count = (tracks, all) => T("{n} 件", { n: IG.shiftPool(progress, tracks, all).length });
     function setup() {
       const best = progress.data.shifts || {};
+      const scope = (all, name, words) =>
+        `<label class="opt"><input type="radio" name="scope" value="${all ? "all" : ""}"${all === every ? " checked" : ""}><span><b>${name}</b><small>${words} · ${count(allTracks, all)}</small></span></label>`;
       return `<form class="shift-form" id="shiftForm">
         <fieldset><legend>${T("時間")}</legend>${IG.SHIFT_MINUTES.map(
           (n, i) =>
             `<label class="opt"><input type="radio" name="minutes" value="${n}"${i ? "" : " checked"}><span><b>${T("{n} 分", { n })}</b><small>${best[n] ? T("最高 {n} 件 · 平均 {t}", { n: best[n].fixed, t: fmtTime(best[n].mean) }) : T("記録なし")}</small></span></label>`,
         ).join("")}</fieldset>
+        <fieldset><legend>${T("鳴る範囲")}</legend>${scope(false, T("進んだところまで"), T("クリアしたものと、その次"))}${scope(true, T("全ミッション"), T("まだ解いていない先のものも"))}</fieldset>
         <fieldset><legend>${T("鳴る分野")}</legend>${IG.tracks
           .map(
             (t) =>
-              `<label class="opt"><input type="checkbox" name="track" value="${t.id}" checked><span><b>${esc(t.name)}</b><small>${T("{n} 件", { n: opened(t) })}</small></span></label>`,
+              `<label class="opt"><input type="checkbox" name="track" value="${t.id}" checked><span><b>${esc(t.name)}</b><small data-track="${t.id}">${count([t.id], every)}</small></span></label>`,
           )
           .join("")}</fieldset>
-        <p class="desc">${T("鳴るのは、いま開いているミッションです。クリア済みのものも、もう一度鳴ります。")}</p>
+        <p class="desc">${T("クリア済みのものも、もう一度鳴ります。")}</p>
         <p><button class="btn primary" type="submit">${T("当番に入る")}</button></p>
       </form>`;
     }
@@ -64,11 +69,17 @@
       if (location.hash === "#/shift") render();
       else location.hash = "#/shift";
     }
+    $("shiftBody").addEventListener("change", (e) => {
+      if (e.target.name !== "scope") return;
+      every = !!e.target.value;
+      for (const el of $("shiftBody").querySelectorAll("[data-track]"))
+        el.textContent = count([el.dataset.track], every);
+    });
     $("shiftBody").addEventListener("submit", (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
       const tracks = f.getAll("track").map(String);
-      const pool = IG.shiftPool(progress, tracks, unlockAll);
+      const pool = IG.shiftPool(progress, tracks, every);
       if (!pool.length) return ctx.toast(T("鳴らせるミッションがありません。分野を選んでください。"));
       shift = new IG.Shift({ minutes: Number(f.get("minutes")), pool });
       told = false;

@@ -20,7 +20,6 @@
   const customStore = (IG.customStore = new IG.custom.Store(storage));
   const sync = new IG.cloud.Sync(storage, progress, customStore);
   let makeUI = null;
-  const unlockAll = /[?&]unlock=all\b/.test(location.search);
   let missionView = null,
     session = null,
     tick = null,
@@ -77,8 +76,7 @@
     for (const v of VIEWS) $(v).hidden = v !== id;
   }
   function nextMission() {
-    for (const t of IG.tracks)
-      for (const m of IG.missionsOf(t.id)) if (!progress.cleared(m.id) && progress.unlocked(m, unlockAll)) return m;
+    for (const t of IG.tracks) for (const m of IG.missionsOf(t.id)) if (!progress.cleared(m.id)) return m;
     return null;
   }
   function setNav(which) {
@@ -116,7 +114,6 @@
   const shared = {
     progress,
     reports,
-    unlockAll,
     toast,
     fmtTime,
     starText,
@@ -418,7 +415,7 @@
             const cls = answered ? (orig === 0 ? "right" : answered.given === i ? "wrong" : "") : "";
             return `<li><button class="choice ${cls}" data-choice="${i}" ${answered ? "disabled" : ""}><span class="pick">${String.fromCharCode(65 + i)}</span><span>${esc(q.c[orig])}</span></button></li>`;
           })
-          .join("")}</ol>`
+          .join("")}</ol>${answered ? "" : `<p class="qkeys">${T("A〜D のキーで答え、Enter で次へ進めます。")}</p>`}`
       : `<form class="typed" id="typedForm"><label for="typedInput">${T("コマンドを入力")}</label>
          <input id="typedInput" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="${T("例")}: kubectl get pods" ${answered ? "disabled" : ""} value="${answered ? esc(String(answered.given)) : ""}">
          <button class="btn primary small" type="submit" ${answered ? "disabled" : ""}>${T("回答する")}</button></form>`;
@@ -435,14 +432,18 @@
       const i = $("typedInput");
       if (window.innerWidth > 820) i.focus();
     }
+    // the verdict in view, the next question from its first line: on a phone they are more than a screen apart
+    const box = $("drillMain");
+    if (answered) $("feedback").scrollIntoView({ block: "nearest" });
+    else if (run.pos && box.getBoundingClientRect().top < 60) box.scrollIntoView({ block: "start" });
   }
   function showFeedback(a) {
     const last = run.answers.length >= run.items.length;
     $("feedback").innerHTML = `
-      <p class="verdict ${a.correct ? "ok" : "ng"}">${a.correct ? `✔ ${T("正解")}` : `✘ ${T("不正解")}`}${a.correct ? "" : `　${T("正解")}: <code>${esc(a.expected)}</code>`}</p>
+      <p class="verdict ${a.correct ? "ok" : "ng"}" id="verdict">${a.correct ? `✔ ${T("正解")}` : `✘ ${T("不正解")}`}${a.correct ? "" : `　${T("正解")}: <code>${esc(a.expected)}</code>`}</p>
       <p class="why">${inlineCode(a.item.q.x, true)}</p>
       ${a.ref ? `<p class="src">${T("出典")}: <a href="${esc(a.ref.url)}" target="_blank" rel="noopener noreferrer">${esc(a.ref.title)}</a></p>` : ""}
-      <button class="btn primary small" id="nextQ">${last ? T("結果を見る") : `${T("次の問題")} →`}</button>`;
+      <button class="btn primary small" id="nextQ" aria-describedby="verdict">${last ? T("結果を見る") : `${T("次の問題")} →`}</button>`;
     $("nextQ").focus({ preventScroll: true });
   }
   function answerCurrent(v) {
@@ -613,7 +614,12 @@
     for (let i = 6; i >= 0; i--) {
       const key = IG.dayKey(IG.clock.now() - i * 864e5);
       const on = d.last && IG.dayNum(d.last) - IG.dayNum(key) >= 0 && IG.dayNum(d.last) - IG.dayNum(key) < streak;
-      days.push(`<li class="${on ? "on" : ""}"><span>${key.slice(5).replace("-", "/")}</span></li>`);
+      const at = new Date(`${key}T00:00:00Z`);
+      const lang = IG.i18n.lang;
+      const say = (o) => new Intl.DateTimeFormat(lang, { timeZone: "UTC", ...o }).format(at);
+      days.push(
+        `<li class="${on ? "on" : ""} ${i ? "" : "now"}"${i ? "" : ' aria-current="date"'}><span aria-hidden="true">${say({ weekday: lang === "zh-TW" ? "narrow" : "short" })}<b>${Number(key.slice(8))}</b></span><span class="sr-only">${say({ month: "long", day: "numeric", weekday: "long" })}: ${on ? T("解いた日") : T("解いていない日")}</span></li>`,
+      );
     }
     $("learnBody").innerHTML = `
       <dl class="hero-stats learn-stats">
@@ -714,17 +720,28 @@
         ? `<h2 class="section-label big">${title}（${list.length}）</h2><ul class="search-hits">${list.map(row).join("")}</ul>`
         : "";
     const tname = (t) => esc((trackOf(t) || {}).short || (trackOf(t) || {}).name || "");
+    const codes = (s) =>
+      esc(s)
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/`/g, ""); // (an excerpt can end inside one)
+    const commands = sec(T("コマンド辞典"), r.commands, (h) =>
+      h.kind === "task"
+        ? `<li><a href="#/ref/t/${encodeURIComponent(h.item.id)}"><b>${esc(h.item.q)}</b><small><code>${esc(h.item.do[0][0])}</code></small></a></li>`
+        : `<li><a href="#/ref/c/${encodeURIComponent(h.item.name)}"><b><code>${esc(h.item.name)}</code></b><small>${esc(IG.cmdref.lead(h.item.ja))}</small></a></li>`,
+    );
+    const named = IG.cmdref.get(q.trim().toLowerCase()); // "df": what it is, before the questions it comes up in
     $("learnBody").innerHTML = `
       <form class="search-page find" id="searchAllForm" role="search">
         <input type="search" id="searchAllQ" value="${esc(q)}" placeholder="${T("例: SELinux、ロールバック、S3")}" aria-label="${T("すべてから探す")}" autocomplete="off" spellcheck="false" enterkeyhint="search">
         <button class="btn primary small" type="submit">${T("検索")}</button>
       </form>
       ${q.trim() && !n ? `<p class="muted">${T("「{q}」に当てはまるものが見つかりませんでした。", { q: esc(q) })}</p>` : ""}
+      ${named ? commands : ""}
       ${sec(T("ミッション"), r.missions, (h) => `<li><a href="#/play/${h.id}"><b>${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
       ${sec(T("問題集"), r.units, (h) => `<li><a href="#/drill/${h.topic}/${refToUrl(h.ref.split(":")[1])}"><b>${tname(h.topic)} · ${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
-      ${sec(T("学習問題"), r.questions, (h) => `<li><a href="#/q/${encodeURIComponent(h.id)}"><b>${esc(h.title)}</b><small>${tname(h.topic)} · ${esc(h.text)}</small></a></li>`)}
+      ${sec(T("学習問題"), r.questions, (h) => `<li><a href="#/q/${encodeURIComponent(h.id)}"><b>${codes(h.title)}</b><small>${tname(h.topic)} · ${codes(h.text)}</small></a></li>`)}
       ${sec(T("資格"), r.certs, (h) => `<li><a href="#/learn/${h.topic}#cert-${h.id}"><b>${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
-      ${sec(T("コマンド辞典"), r.commands, (h) => (h.kind === "task" ? `<li><a href="#/ref/t/${encodeURIComponent(h.item.id)}"><b>${esc(h.item.q)}</b><small><code>${esc(h.item.do[0][0])}</code></small></a></li>` : `<li><a href="#/ref/c/${encodeURIComponent(h.item.name)}"><b><code>${esc(h.item.name)}</code></b><small>${esc(IG.cmdref.lead(h.item.ja))}</small></a></li>`))}`;
+      ${named ? "" : commands}`;
     if (!q.trim()) $("searchAllQ").focus();
   }
   // One question on its own (from the search): asked as a one-question practice run
@@ -768,11 +785,6 @@
   function openMission(id, restart) {
     const m = IG.mission(id);
     if (!m) {
-      location.hash = "#/";
-      return;
-    }
-    if (!m.sandbox && !m.custom && !progress.unlocked(m, unlockAll) && !advised(id)) {
-      toast(T("このミッションはまだロックされています"));
       location.hash = "#/";
       return;
     }
@@ -910,24 +922,56 @@
     const svg = IG.Observe.netmap(session.world, el.clientWidth - 2);
     if (svg !== mapSvg) el.innerHTML = mapSvg = svg;
   }
+  /** A goal's hints: those already opened, and the button for the next one (after the last hint, the answer). */
+  function hintsOf(i) {
+    const o = session.m.objectives[i];
+    const seen = session.hintsShown[i],
+      left = o.hints.length - seen,
+      all = o.hints.length + 1;
+    const opened = o.hints
+      .slice(0, seen)
+      .map(
+        (h, k) =>
+          `<div class="hint"><span class="hint-stage">${T("ヒント {n}/{all}", { n: k + 1, all })}</span>${inlineCode(h)}</div>`,
+      );
+    const answer = session.answersShown[i] ? session.answerFor(i) : null;
+    if (answer && answer.length)
+      opened.push(
+        `<div class="hint answer"><span class="hint-stage">${T("答え")}</span>${answer.map((c) => `<code data-cmd="${esc(c)}" title="${T("クリックでターミナルに入力")}">${esc(c)}</code>`).join("")}</div>`,
+      );
+    let next = "";
+    if (left > 0 && !session.done[i])
+      next = `<button class="hint-btn" data-hint="${i}" title="${T("ヒントを見ると評価の★が減ります")}">${seen ? T("次のヒント（{n}/{all}）", { n: seen + 1, all }) : T("ヒントを見る（残り {n}）", { n: all })}</button>`;
+    else if (!left && !session.done[i] && !session.answersShown[i] && !session.m.sandbox)
+      next = `<button class="hint-btn" data-answer="${i}" title="${T("答えを見るとヒント 2 回分として数えます")}">${T("答えを見る（{n}/{all}）", { n: all, all })}</button>`;
+    return { opened, next };
+  }
   function renderObjectives() {
     const m = session.m;
     $("mProgress").textContent = `${session.done.filter(Boolean).length}/${m.objectives.length}`;
     $("mObjectives").innerHTML = m.objectives
       .map((o, i) => {
-        const shown = o.hints.slice(0, session.hintsShown[i]);
-        const left = o.hints.length - session.hintsShown[i];
-        const stage = (k) => T("ヒント {n}/{all}", { n: k + 1, all: o.hints.length + 1 });
-        const answer = session.answersShown[i] ? session.answerFor(i) : null;
-        const canAnswer = !left && !session.done[i] && !session.answersShown[i] && !m.sandbox;
+        const { opened, next } = hintsOf(i);
         return `<li class="obj ${session.done[i] ? "done" : ""}" id="obj${i}">
         <div class="obj-head"><span class="obj-check">${session.done[i] ? "✓" : i + 1}</span><div><strong>${esc(o.title)}</strong><small>${esc(o.detail)}</small></div></div>
-        <div class="obj-hints">${shown.map((h, k) => `<div class="hint"><span class="hint-stage">${stage(k)}</span>${inlineCode(h)}</div>`).join("")}
-        ${answer && answer.length ? `<div class="hint answer"><span class="hint-stage">${T("答え")}</span>${answer.map((c) => `<code data-cmd="${esc(c)}" title="${T("クリックでターミナルに入力")}">${esc(c)}</code>`).join("")}</div>` : ""}
-        ${left > 0 && !session.done[i] ? `<button class="hint-btn" data-hint="${i}" title="${T("ヒントを見ると評価の★が減ります")}">${session.hintsShown[i] ? T("次のヒント（{n}/{all}）", { n: session.hintsShown[i] + 1, all: o.hints.length + 1 }) : T("ヒントを見る（残り {n}）", { n: left + 1 })}</button>` : ""}
-        ${canAnswer ? `<button class="hint-btn" data-answer="${i}" title="${T("答えを見るとヒント 2 回分として数えます")}">${T("答えを見る（{n}/{all}）", { n: o.hints.length + 1, all: o.hints.length + 1 })}</button>` : ""}</div></li>`;
+        <div class="obj-hints">${opened.join("")}${next}</div></li>`;
       })
       .join("");
+    renderGoal();
+  }
+  /* The goal at hand, over the terminal's lines: on a phone and in the large terminal the list of goals is out of sight
+     (css: .term-goal). The newest hint is read here too. */
+  function renderGoal() {
+    const m = session.m,
+      i = session.done.indexOf(false);
+    $("termGoal").hidden = m.sandbox || i < 0;
+    if ($("termGoal").hidden) return void ($("termGoal").textContent = ""); // not the goal of the mission before
+    const { opened, next } = hintsOf(i);
+    const out = $("termOut"),
+      atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 8;
+    $("termGoal").innerHTML =
+      `<p><b>${T("目標 {n}/{all}", { n: i + 1, all: m.objectives.length })}</b> ${esc(m.objectives[i].title)}</p>${opened.slice(-1).join("")}${next}`;
+    if (atEnd) out.scrollTop = out.scrollHeight; // a hint takes lines from the terminal: the last ones stay in sight
   }
   // Drills whose level lists this mission, shown under the objectives.
   function renderNeedKnow(m) {
@@ -1046,10 +1090,27 @@
     }
     return html + (open ? "</span>" : "");
   }
+  /** Whether an output is a table: after a gap, words start (or numbers end) at the same column in most of its lines.
+   *  A table scrolls sideways on a narrow screen; anything else (log lines, a manual) wraps at the edge. */
+  function isTable(text) {
+    const lines = text
+      .replace(/\x1b\[[\d;]*[mK]/g, "")
+      .split("\n")
+      .filter((l) => l.trim())
+      .slice(0, 200);
+    const at = new Map();
+    for (const l of lines)
+      for (const m of l.matchAll(/(?<=\S)( {2,}|\t+)(\S+)/g)) {
+        const from = m.index + m[1].length;
+        for (const key of [from, `to ${from + m[2].length}`]) at.set(key, (at.get(key) || 0) + 1);
+      }
+    return Math.max(0, ...at.values()) >= Math.max(2, lines.length * 0.4);
+  }
   function printLine(cls, text, raw) {
     const out = $("termOut");
     const div = document.createElement("div");
     div.className = cls;
+    if (cls === "out" && !isTable(text)) div.className += " prose";
     if (raw) div.innerHTML = raw;
     else if (cls === "out" || cls === "err") div.innerHTML = /\x1b\[/.test(text) ? ansi(text) : highlight(text);
     else div.textContent = text;
@@ -1320,8 +1381,6 @@
     return {
       modal,
       toast,
-      progress,
-      unlockAll,
       canInsert: () => !!session && !$("viewMission").hidden,
       insert: (cmd) => {
         if (modal) $("refModal").hidden = true;
@@ -1759,17 +1818,6 @@
         : (progress.data.missions[task.id] || {}).last || 0;
     return last >= since;
   }
-  /** Did the skills check recommend this mission? Then it opens without clearing the ones before it. */
-  function advised(id) {
-    try {
-      const { result, plan } = JSON.parse(storage.getItem("survey"))["/infra"];
-      return [...result.next, ...result.gaps, ...((plan && plan.items) || [])].some((x) =>
-        x.href.endsWith(`#/play/${id}`),
-      );
-    } catch (_) {
-      return false; // never answered, or not readable
-    }
-  }
   function showSurvey() {
     stashMission();
     stopMission();
@@ -1896,13 +1944,6 @@
   document.addEventListener("click", (/** @type {MouseEvent & {target: HTMLElement}} */ e) => {
     /** @type {(sel: string) => HTMLButtonElement | null} the nearest element (a button, a link...) clicked inside */
     const up = (sel) => e.target.closest(sel);
-    const play = up("[data-play]");
-    if (play && !play.disabled) {
-      const id = play.dataset.play;
-      if (location.hash === `#/play/${id}`) openMission(id, true);
-      else location.hash = `#/play/${id}`;
-      return;
-    }
     const hint = up("[data-hint]");
     if (hint && session) {
       const i = Number(hint.dataset.hint);
@@ -2004,6 +2045,23 @@
     });
     $("termInput").focus({ preventScroll: true });
   };
+  /* A phone's keyboard covers half of the screen: while a command is typed the terminal is as tall as what is left, so
+     the goal, the last lines and the prompt are seen together (one column only: css, 820px). */
+  const seen = window.visualViewport;
+  if (seen && matchMedia("(pointer: coarse)").matches) {
+    const fitTerminal = () => {
+      const box = $("terminal"),
+        typing = document.activeElement === $("termInput") && innerWidth <= 820 && !box.classList.contains("max");
+      if (typing && seen.scale > 1.01) return; // zoomed in by hand: the numbers mean something else
+      const zoom = document.documentElement.currentCSSZoom || 1; // the text size of the site list's settings
+      box.style.height = typing ? `${Math.floor(seen.height / zoom)}px` : "";
+      if (!typing) return;
+      box.scrollIntoView({ block: "start" });
+      $("termOut").scrollTop = $("termOut").scrollHeight;
+    };
+    seen.addEventListener("resize", fitTerminal);
+    $("termInput").addEventListener("blur", fitTerminal);
+  }
   document.addEventListener("keydown", (/** @type {KeyboardEvent & {target: HTMLElement}} */ e) => {
     if (!$("editorModal").hidden) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
@@ -2042,6 +2100,24 @@
     $("langMenu").querySelector("summary").focus();
   });
   IG.theme.button($("themeBtn"));
+  /* The top bar stays on one line in every language and text size, with the buttons the site list adds to it: what a
+     visitor needs least goes first (css: .fit1 to .fit8) until the places fit. */
+  const topbar = /** @type {HTMLElement} */ (document.querySelector(".topbar"));
+  const topnav = /** @type {HTMLElement} */ (document.querySelector(".topnav"));
+  function fitBar() {
+    const root = document.documentElement.classList;
+    const phone = getComputedStyle(topnav).position === "fixed"; // the places are tabs at the bottom
+    const over = () =>
+      topbar.scrollWidth > topbar.clientWidth + 1 || (!phone && topnav.scrollWidth > topnav.clientWidth + 1);
+    for (let n = 1; n <= 8; n++) root.remove(`fit${n}`);
+    for (const n of phone ? [6, 8] : [1, 2, 3, 4, 5, 6, 7, 8]) {
+      if (!over()) break;
+      root.add(`fit${n}`);
+    }
+  }
+  const barSize = new ResizeObserver(() => requestAnimationFrame(fitBar));
+  barSize.observe(topbar);
+  barSize.observe(topnav);
   // Served under a sub-path of a site list (e.g. /infra/ on this PC's front page)? Then offer the way back to it.
   if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname))
     $("portalLink").hidden = $("portalTab").hidden = false;
@@ -2060,6 +2136,7 @@
   // On-screen keys for touch screens: they act as the key would in the input (Tab completes, ↑ recalls…),
   // and keep the keyboard open (mousedown would move the focus off the input).
   $("termKeys").addEventListener("mousedown", (e) => e.preventDefault());
+  $("termGoal").addEventListener("mousedown", (e) => e.target.closest("button, code") && e.preventDefault());
   $("termKeys").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;

@@ -17,7 +17,7 @@ python -m http.server 8123
 
 → http://localhost:8123/
 
-開発用に全ミッションを解放するには URL に `?unlock=all` を付けます（例: `http://localhost:8123/?unlock=all`）。言語は `?lang=ko` / `?lang=en-GB` / `?lang=zh-TW` / `?lang=ja` でも選べます。
+言語は `?lang=ko` / `?lang=en-GB` / `?lang=zh-TW` / `?lang=ja` でも選べます。ミッションは最初からどれでも開けます（例: `http://localhost:8123/#/play/basics-13`）。
 
 ## ミッション（36 本 + フリーラボ）
 
@@ -26,9 +26,9 @@ python -m http.server 8123
 | Linux 基礎 | 初日の当番（grep/パイプ）・抜き打ち障害訓練（毎回ちがう原因: 停止・ufw・権限・root・ポート・設定ミス）・Web サーバーが起動しない（ssh/systemctl/journalctl/nginx -t）・共有ディレクトリに書き込めない（useradd/グループ/setgid）・CPU を食いつぶすプロセス（top/kill/cron）・増設ディスクを使えるようにせよ（mkfs/mount/fstab）・再起動のあとアプリが戻らない（systemd unit/enable）・サーバーの中では動くのに（firewalld --permanent）・データベースの容量が足りない（LVM 拡張）・Ansible で 3 台をそろえる（インベントリ/become/冪等性）・監視のアラートから直す（Prometheus/PromQL/promtool）・SELinux を切ったまま動くサイト（監査ログ/restorecon/semanage port）・アプリがデータベースにつながらない（PostgreSQL の listen_addresses/pg_hba.conf/GRANT） |
 | Docker     | はじめてのコンテナ・Compose が立ち上がらない・イメージをビルドせよ・コンテナ同士がつながらない（docker network）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Harbor     | 社内レジストリへ push・脆弱性ポリシーに止められた・private イメージを pull せよ（robot + imagePullSecret）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Kubernetes | キャパシティ復旧・Service に繋がらない・悪いリリースを戻せ・設定が足りない Pod・Pending から抜け出せ・ノードのディスクが満杯・Ready にならない新バージョン（readiness probe）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Kubernetes | キャパシティ復旧・Service に繋がらない・悪いリリースを戻せ・設定が足りない Pod・Pending から抜け出せ・ノードのディスクが満杯・Ready にならない新バージョン（readiness probe）・Helm のリリースを巻き戻せ・Kustomize で本番だけ変える                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | OpenShift  | はじめての OpenShift（login/new-project/new-app/Route）・root で動かないコンテナ（SCC）・HTTPS で開けない（Route の edge 終端と http→https）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| AWS        | EKS クラスタにつなげ・HTTPS が届かない（SG）・S3 公開事故を止めろ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| AWS        | EKS クラスタにつなげ・HTTPS が届かない（SG）・S3 公開事故を止めろ・Terraform で手作業の変更を戻せ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ミッション中の助け:
 
@@ -39,7 +39,7 @@ python -m http.server 8123
 - **IaC ツール**: `ansible` / `ansible-playbook`（INI・YAML インベントリ、主なモジュール、handler、`--check --diff`、Jinja）、`terraform`（HCL、init/plan/apply/destroy、tfstate、手作業のずれ検出。AWS の S3・SG・EC2 と local_file）、`helm`（repo・install・upgrade・history・rollback・template、Go テンプレート）、`kustomize` と `kubectl apply -k`（overlay・patches・images・replicas・configMapGenerator）
 - **LIVE VIEW の 3 画面**: ラック（従来の表示）・構成図（踏み台から各サーバー・コンテナ・Service と Pod・AWS までを状態の色つきで自動で描く。直近の通信は線が流れる）・モニタ（Grafana 風。ラボの Prometheus のディスク・負荷・メモリ・止まったサービス・Pod・HTTP のグラフ、発火中のアラート、PromQL 欄）。⤢ で大きく表示
 - **監視**: すべてのミッションに Prometheus（`http://prometheus:9090`）。HTTP API（`/api/v1/query`・`query_range`・`alerts`・`rules`・`targets`・`series`・`labels`・`/federate`）、PromQL のサブセット（ラベル照合・範囲・rate など 25 関数・集計・on/ignoring/group_left・bool）、アラートルール 5 本、`promtool query`/`check rules`/`check config`。curl は URL の `{}` `[]` を本物と同じく自分の記号として読む（`-g`・`-G --data-urlencode`）
-- **当番**（`#/shift`、js/game/shift.js・js/ui/duty.js）: 15・30・60 分のあいだ、選んだ分野の開いているミッションが 1 件ずつ鳴る。直した件数・目標時間内の件数・直すまでの平均時間を数え、長さごとの自己最高を進捗と一緒に残す
+- **当番**（`#/shift`、js/game/shift.js・js/ui/duty.js）: 15・30・60 分のあいだ、選んだ分野のミッションが 1 件ずつ鳴る（範囲は「進んだところまで」か「全ミッション」）。直した件数・目標時間内の件数・直すまでの平均時間を数え、長さごとの自己最高を進捗と一緒に残す
 - **障害報告書**（クリア画面、js/game/report.js）: 打ったコマンドと目標を達成した時刻から経過を作り、影響・原因・対応・再発防止を書いて、ミッションの要点と照らす。このブラウザに 60 件まで残し、Markdown でコピー・保存・まとめて書き出し
 - **自作ミッション**（`#/make`、js/game/custom.js・js/ui/make.js）: フリーラボの環境にファイル・準備のコマンド・目標（コマンドを実行した / ファイルがある・無い / サービスが動いている・止まっている）を足して作る。このブラウザに保存し、共有リンク（`#/share/<データ>`: ミッションそのものを deflate して URL に入れる。サーバーには送らない）で渡す。目標は正規表現を使わないデータだけ
 - **端末間の同期と解き方の比較**（js/game/cloud.js）: Home Page のサーバーの `/_corelab/sync`（同期コード 12 文字、進捗と自作ミッション）と `/_corelab/runs`（クリアの行数・時間・コマンド名だけを匿名で）を使う。PC アプリと GitHub Pages の写しでは使えない
@@ -47,7 +47,7 @@ python -m http.server 8123
 - **SELinux と監査ログ**（RHEL のホスト）: ファイルのラベル（`mv` は元のラベルのまま、`cp` は置き場所のラベル）・ポートの型・boolean・Enforcing/Permissive。拒否は `/var/log/audit/audit.log` に AVC として残り、`ausearch`・`aureport`・`audit2why`・`audit2allow`・`sealert` で読めます。`getenforce`/`setenforce`/`sestatus`・`ls -Z`/`ps -Z`/`id -Z`・`restorecon`/`chcon`/`matchpathcon`・`semanage fcontext|port|boolean`・`getsebool`/`setsebool -P`・`semodule`。再起動すると /etc/selinux/config のモードに戻ります
 - **エディタ**: `vi`/`vim` は本物と同じ NORMAL モードで開きます（`i` `a` `o` `dd` `yy` `p` `x` `dw` `cw` `u` `Ctrl+R` `.` `/検索` `n` `:%s/a/b/g` `:wq` `ZZ`、回数つき `3dd` など。js/core/vim.js）。`nano` は `^O` 保存・`^X` 終了・`^K`/`^U` 切り取りと貼り付け・`^W` 検索
 
-各トラックは順番に解放されます。★3 = ヒントなし＆目標時間内（一覧に目標時間、クリア後は自己ベストを表示）。
+ミッションはどれからでも始められます（分野ごとに、やさしい順）。ホームは、まだの分野の最初のミッションか、クリアしたものの次をすすめます。★3 = ヒントなし＆目標時間内（一覧に目標時間、クリア後は自己ベストを表示）。
 
 進捗はブラウザ（localStorage）に保存されます。ホーム右下の「進捗を書き出す」で JSON に保存し、別の端末やブラウザで「ファイルから読み込む」と、各ミッション・学習問題のよいほうの結果をまとめて引き継げます。
 
@@ -129,13 +129,17 @@ js/ui/ref.js          辞典の画面部品（#/ref のページと Ctrl+K の�
 js/ui/home.js         ホーム（いま鳴っている障害・ターミナル・全ミッション・キャリア）
 js/ui/duty.js         当番と障害報告書の画面
 js/ui/app.js          画面制御（ミッション・ターミナル・エディタ・画面の切り替え）
+js/ui/wrap.js         日本語・中国語の自然な改行（文節で折り返す）と、-h・web-21 などを途中で切らない印
 portal.json           サイト一覧（Home Page）の CoreLab カードに出す「すぐ遊べるミッション」
+find.json             全サイトの検索（Home Page の Ctrl+K）に渡す一覧（ミッション・問題集・資格・レシピ・コマンド、4 言語）。tools/find.js が作る
 og.png                リンクを貼ったときのプレビュー画像（1200×630。index.html の og:image）/ apple-touch-icon.png ホーム画面のアイコン
 tests/run-solutions.js 全ミッションの模範解答を自動プレイして解けることを検証（portal.json のミッションも確認）
 tests/run-linux.js    Linux シミュレータの回帰テスト（実機の出力・エラー・終了コードと照合）
 tests/run-learn.js    学習問題・資格カタログの検証（出典・配点・採点・模擬試験・進捗）
 tests/run-ref.js      コマンド辞典の検証（全コマンドの収録・リンク・全使用例の実行・検索品質・man/apropos）
 tests/run-i18n.js     翻訳の検証（訳のない文・{名前} の欠け・各言語で全ミッションが解けるか・portal.json・用語集どおりの訳語・ターミナル出力に日本語が残らないか）
+tests/run-wrap.js     改行してよい場所の検証（かつて単語の途中で切れた文）
+tests/run-find.js     find.json が今の内容どおりか、アドレスが実在するか
 tests/run-ui.js       実際のブラウザで全画面を操作（4 言語）: スクリプトエラーゼロ、ko / en-GB / zh-TW の画面に日本語が残らないか、壊れたアドレスや壊れた保存データでも止まらないか
 ```
 
@@ -168,6 +172,7 @@ npm install       # 初回だけ（Prettier と ESLint。ゲーム自体はパ�
 npm run format    # Prettier で整形
 npm run lint      # 整形済みかの確認と ESLint（警告 0 件まで）と TypeScript の型チェック（tsc -p .）
 npm test          # 上のテストをすべて
+npm run find      # find.json を作り直す（ミッション・問題集・資格・辞典・その訳を変えたとき）
 ```
 
 GitHub に push すると Actions（`.github/workflows/ci.yml`）が `npm test` と `npm run lint`（警告 0 件まで）を通します。VM は master を 1 分以内に配信するので、赤くなったらすぐ直してください。

@@ -758,7 +758,7 @@
   }
 
   // Home screen: one zone per track; one rack per mission, lit when cleared.
-  function sceneFromProgress(progress, unlockAll) {
+  function sceneFromProgress(progress) {
     const zones = [
       {
         id: "core",
@@ -785,7 +785,6 @@
         label: t.name,
         sub: IG.t(`{0}/{1} 稼働`, { 0: done, 1: ms.length }),
         color: t.color,
-        ghost: done === 0 && !progress.unlocked(ms[0], unlockAll),
         cols: Math.min(3, ms.length),
         racks: ms.map((m) => {
           const st = progress.stars(m.id);
@@ -793,7 +792,7 @@
             label: `#${m.order} ${m.title.length > 7 ? m.title.slice(0, 6) + "…" : m.title}`,
             title: m.title,
             mission: m.id,
-            state: st ? "ok" : progress.unlocked(m, unlockAll) ? "warn" : "ghost",
+            state: st ? "ok" : progress.reached(m) ? "warn" : "ghost",
             units: st
               ? Array.from({ length: 2 + st * 2 }, (_, i) => ({
                   label: "",
@@ -803,11 +802,7 @@
               : [],
             info: [
               m.summary,
-              st
-                ? IG.t(`{0}{1} クリア済み`, { 0: "★".repeat(st), 1: "☆".repeat(3 - st) })
-                : progress.unlocked(m, unlockAll)
-                  ? IG.t("▶ 挑戦できます")
-                  : IG.t("前のミッションをクリアすると解放"),
+              st ? IG.t(`{0}{1} クリア済み`, { 0: "★".repeat(st), 1: "☆".repeat(3 - st) }) : IG.t("▶ 挑戦できます"),
             ],
           };
         }),

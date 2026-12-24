@@ -40,7 +40,7 @@ export default [
     },
   },
   {
-    files: ["tests/**/*.js"],
+    files: ["tests/**/*.js", "tools/**/*.js"],
     languageOptions: { sourceType: "commonjs", globals: globals.node },
     rules: {
       // Expected terminal output is matched with its columns as they look.

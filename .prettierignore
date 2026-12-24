@@ -8,3 +8,5 @@ js/phrases/
 package-lock.json
 # Survey questions: one option per line, four languages side by side.
 js/survey/survey-data.js
+# The list for the search over every site, written by tools/find.js.
+find.json

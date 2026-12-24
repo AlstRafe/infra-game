@@ -5,7 +5,7 @@
  *     canInsert: () => bool,       // is there a terminal to type an example into?
  *     insert: cmd => …,            // type it there
  *     onState: (state, push) => …, // page only: mirror the state in the URL
- *     toast: msg => …, progress, unlockAll,
+ *     toast: msg => …,
  *   });
  *   view.set({ q, topic, sel: { kind: 'c' | 't', id } });   view.focus(); */
 (function (IG) {
@@ -305,11 +305,9 @@
       };
       const mission = (id) => {
         const m = IG.mission(id);
-        if (!m) return "";
-        const open = !this.o.progress || this.o.progress.unlocked(m, this.o.unlockAll);
-        return open
+        return m
           ? `<li><a href="#/play/${m.id}"><span class="ref-kind" style="--tc:${trackOf(m.track).color}">${esc(trackOf(m.track).label)}</span>${esc(m.title)}</a></li>`
-          : `<li class="locked"><span>${esc(m.title)}<span class="sr-only">${T("（ロック中）")}</span></span></li>`;
+          : "";
       };
       const term =
         e.topic === "basics"

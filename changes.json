@@ -3,6 +3,51 @@
     {
       "day": "2026-12-24",
       "kind": "new",
+      "pr": [38],
+      "ja": "全サイトの検索（Ctrl+K）から、ミッション、学習問題、資格、コマンドへ直接行けます。「ディスク」や「df」のような言葉で、4 つの言語で探せます。",
+      "ko": "모든 사이트 검색(Ctrl+K)에서 미션, 학습 문제, 자격, 명령어로 바로 갈 수 있습니다. ‘디스크’나 ‘df’ 같은 말로 네 언어에서 찾을 수 있습니다.",
+      "en-GB": "The search over every site (Ctrl+K) now leads straight to missions, practice questions, certifications and commands. Type a word such as “disk” or “df”, in any of the four languages.",
+      "zh-TW": "跨網站搜尋（Ctrl+K）可以直接前往任務、練習題、證照與指令。輸入「磁碟」或「df」這類詞，四種語言都找得到。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "better",
+      "pr": [38],
+      "ja": "ミッションの鍵をなくしました。36 本のどれからでも始められます。当番で鳴る障害も、進んだところまでか、全ミッションかを選べます。",
+      "ko": "미션의 잠금을 없앴습니다. 36개 가운데 어느 것부터든 시작할 수 있습니다. 당번에서 울리는 장애도 진행한 데까지와 전체 미션 중에서 고를 수 있습니다.",
+      "en-GB": "Missions are no longer locked: start with any of the 36. On shift you can choose between the missions as far as you have come and all of them.",
+      "zh-TW": "任務不再上鎖，36 個任務可以從任何一個開始。值班時會響的故障，也可以選擇到目前進度為止或全部任務。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "better",
+      "pr": [38],
+      "ja": "スマホのミッション画面を作り直しました。目標のすぐ下にターミナルが来て、いまの目標とヒントがその中に出ます。文字を打つあいだは、ターミナルが画面いっぱいに広がります。",
+      "ko": "휴대폰의 미션 화면을 새로 만들었습니다. 목표 바로 아래에 터미널이 오고, 지금의 목표와 힌트가 그 안에 나옵니다. 글자를 입력하는 동안에는 터미널이 화면 가득 넓어집니다.",
+      "en-GB": "The mission screen on phones is rebuilt: the terminal comes right under the objectives, the current objective and its hints show inside it, and it fills the screen while you type.",
+      "zh-TW": "重新製作手機上的任務畫面：終端機就在目標下方，目前的目標與提示會顯示在終端機裡，輸入文字時終端機會佔滿畫面。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "better",
+      "pr": [38],
+      "ja": "学習問題は、スマホでも問題が先に出ます。答えると解説まで、次の問題では先頭まで画面が動きます。ターミナルの長い文やログは画面の端で折り返し、表だけが横に動きます。",
+      "ko": "학습 문제는 휴대폰에서도 문제가 먼저 나옵니다. 답하면 해설까지, 다음 문제에서는 맨 앞까지 화면이 움직입니다. 터미널의 긴 문장과 로그는 화면 끝에서 줄을 바꾸고, 표만 옆으로 움직입니다.",
+      "en-GB": "Practice questions now open with the question itself on phones; the page moves to the explanation when you answer and back to the top for the next one. Long text and logs in the terminal wrap at the edge, and only tables scroll sideways.",
+      "zh-TW": "練習題在手機上也會先顯示題目；作答後畫面移到解說，下一題則回到開頭。終端機裡的長文字與記錄會在畫面邊緣換行，只有表格可以左右捲動。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "fix",
+      "pr": [38],
+      "ja": "メニューの名前が、英語やノート PC の幅、大きい文字の設定で切れていたのを直しました。言葉や数字、「-h」のようなオプションの途中でも行が変わりません。",
+      "ko": "메뉴 이름이 영어나 노트북 너비, 큰 글자 설정에서 잘리던 문제를 고쳤습니다. 단어나 숫자, ‘-h’ 같은 옵션 중간에서도 줄이 바뀌지 않습니다.",
+      "en-GB": "Menu names were cut off in English, on laptop widths and with large text; that is fixed. Lines no longer break inside a word, a number or an option such as “-h”.",
+      "zh-TW": "修正選單名稱在英文、筆電寬度或大字級設定下被截斷的問題。換行也不會再落在詞語、數字或「-h」這類選項中間。"
+    },
+    {
+      "day": "2026-12-24",
+      "kind": "new",
       "pr": [36],
       "ja": "画面を障害対応の机に作り直しました。開くとすぐ、いま鳴っている障害とターミナルが並び、その場でコマンドを打つとミッションが始まります。ミッション中はターミナルが広くなり、時計は目標時間を過ぎると色が変わります。",
       "ko": "화면을 장애 대응 책상으로 새로 만들었습니다. 열자마자 지금 울리는 장애와 터미널이 나란히 놓이고, 그 자리에서 명령어를 치면 미션이 시작됩니다. 미션 중에는 터미널이 넓어지고, 목표 시간을 넘기면 시계 색이 바뀝니다.",
