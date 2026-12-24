@@ -965,7 +965,7 @@
     const m = session.m,
       i = session.done.indexOf(false);
     $("termGoal").hidden = m.sandbox || i < 0;
-    if ($("termGoal").hidden) return;
+    if ($("termGoal").hidden) return void ($("termGoal").textContent = ""); // not the goal of the mission before
     const { opened, next } = hintsOf(i);
     const out = $("termOut"),
       atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 8;
