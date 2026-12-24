@@ -611,7 +611,7 @@ input:placeholder-shown {
   flex: 0 1 auto;
   min-width: 0;
   gap: 2px;
-  margin-left: 8px;
+  margin: 0 auto 0 8px; /* the rest of the bar stays at the right, whatever is hidden of it */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -653,7 +653,6 @@ input:placeholder-shown {
   background: var(--alarm);
 }
 .profile {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3939,7 +3938,6 @@ input:placeholder-shown {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
   min-height: 34px;
   padding: 0 10px 0 12px;
   border: 1px solid var(--edge);
@@ -3965,9 +3963,6 @@ input:placeholder-shown {
 .search-btn kbd {
   font-size: 12.5px;
   color: var(--dim);
-}
-.search-btn + .profile {
-  margin-left: 0;
 }
 
 /* ------------------------------------------------ theme button: automatic → light → dark (js/core/theme.js); the icon is the current one */
@@ -4818,8 +4813,8 @@ code[data-ref-cmd]:hover {
   .search-btn {
     display: none;
   }
-  .search-btn + .profile {
-    margin-left: auto;
+  .brand {
+    margin-right: auto;
   }
   .topnav {
     position: fixed;
@@ -4923,7 +4918,7 @@ code[data-ref-cmd]:hover {
     padding: 0 12px;
   }
   .topbar > .brand {
-    margin-right: 6px;
+    padding-right: 6px;
   }
 }
 /* ── Motion ──────────────────────────────────────────────────────────────────────────────────────────────────────
