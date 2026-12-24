@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#15171a">
   <meta name="description" content="Kubernetes / Docker / AWS / OpenShift / Harbor の障害対応を、ブラウザの中のシミュレーションで遊びながら学ぶインフラ運用トレーニングゲーム。分野別の学習問題とコマンド辞典つき。">
   <title>CoreLab | インフラ運用トレーニングゲーム</title>
   <meta property="og:type" content="website">
@@ -23,7 +22,6 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="./css/app.css">
   <script src="./js/core/i18n.js"></script>
-  <script src="./js/core/early.js"></script>
   <script src="./js/core/theme.js"></script>
 </head>
 <body>
@@ -31,12 +29,12 @@
   <header class="topbar">
     <a class="portal-link" id="portalLink" href="../" title="サイト一覧へ戻る" hidden><span aria-hidden="true">←</span><span class="portal-text">サイト一覧</span></a>
     <a class="brand" href="#/" aria-label="CoreLab ホーム">
-      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="brand-text"><span>CORE<b>LAB</b></span><small>INFRA OPS TRAINING</small></span>
+      <span class="brand-text">CoreLab</span>
     </a>
     <nav class="topnav" aria-label="メイン">
       <a class="nav-portal" id="portalTab" href="../" hidden>サイト一覧</a>
       <a href="#/" data-nav="home">ミッション</a>
+      <a href="#/shift" data-nav="shift">当番</a>
       <a href="#/learn" data-nav="learn">ラーニング</a>
       <a href="#/ref" data-nav="ref" data-i18n><span class="nav-long">コマンド</span>辞典</a>
       <a href="#/play/sandbox" data-nav="sandbox">フリーラボ</a>
@@ -53,105 +51,59 @@
   </header>
 
   <main id="main">
-    <!-- ============================== HOME: a product page, one thing per screen (css/app.css "home") -->
+    <!-- ============================== HOME: the on-call desk (js/ui/home.js, css/app.css "desk") -->
     <section id="viewHome" class="view home" aria-label="ホーム">
-      <div class="hero">
-        <div class="hero-in">
-          <h1 class="name"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>CoreLab</h1>
-          <p class="lead">止まった Web サーバー、起動しない Pod、容量の足りないディスク。そういう障害を、ブラウザの中のターミナルにコマンドを打って直すゲームです。Linux の基礎から Docker・Kubernetes・AWS まで、ミッションは 36 本。サーバーもログもすべて作り物なので、何を打っても大丈夫です。</p>
-          <div class="go">
-            <button class="btn primary" id="continueBtn">▶ はじめる</button>
-            <a class="go-more" href="#/play/sandbox">フリーラボで遊ぶ<span aria-hidden="true">›</span></a>
-          </div>
-          <div class="first-run" id="firstRun">
-            <strong>はじめての方へ</strong>
-            <p data-i18n>画面下のターミナルにコマンドを打ってミッションを解決します。<b>何を壊しても大丈夫</b>（すべてブラウザ内のシミュレーション）。詰まったら各目標の「ヒント」を押せば、使うコマンドまで教えてくれます。まずは Linux 基礎の「初日の当番」から。知識が足りなければ<a href="#/learn">ラーニング</a>、コマンドが分からなければ<a href="#/ref">コマンド辞典</a>（<kbd>Ctrl</kbd>+<kbd>K</kbd>）へ。</p>
-            <button class="go-more" id="firstRunHowto" type="button">遊び方を見る<span aria-hidden="true">›</span></button>
-            <button class="icon-btn" id="dismissFirstRun" type="button" aria-label="閉じる">×</button>
-          </div>
-        </div>
-      </div>
-
-      <section class="plate" aria-labelledby="dcTitle">
-        <h2 class="headline" id="dcTitle">データセンター</h2>
-        <p class="desc">クリアしたミッションの設備が、ここで 1 台ずつ動き出します。ラックを押すと、そのミッションが開きます。</p>
-        <div class="dc-stage">
-          <canvas id="dcHome" class="dc-canvas" role="img" aria-label="あなたのデータセンター（クリアしたミッションに応じて設備が稼働します）"></canvas>
-          <div class="dc-tip" id="homeTip" hidden></div>
-        </div>
-        <dl class="facts">
-          <div><dt>クリア</dt><dd id="statClear">0/0</dd></div>
-          <div><dt>獲得 ★</dt><dd id="statStars">0</dd></div>
-          <div><dt>バッジ</dt><dd id="statBadges">0</dd></div>
-        </dl>
-      </section>
-
-      <section class="band" aria-labelledby="msTitle">
-        <h2 class="headline" id="msTitle">ミッション</h2>
-        <p class="desc">Linux・Docker・Harbor・Kubernetes・OpenShift・AWS。前のミッションをクリアすると、次が開きます。</p>
-        <div class="tracks" id="trackList" aria-label="トラック一覧"></div>
-      </section>
-
-      <section class="split" aria-labelledby="lnTitle">
-        <h2 class="headline" id="lnTitle">ラーニング</h2>
-        <p class="desc">入門からエキスパートまで 5 段階。どの問題にも公式ドキュメントの出典があり、認定資格の模擬試験も解けます。</p>
-        <p class="go"><a class="btn primary" href="#/learn">ラーニングを開く</a></p>
-        <div class="screen">
-          <div class="bar"><p class="who"><b>ラーニング</b><span class="sub">分野ごとの学習問題</span></p></div>
-          <ol class="rows" id="homeLearn"></ol>
-        </div>
-        <ul class="facts" id="learnFacts"></ul>
-      </section>
-
-      <section class="band" aria-labelledby="rfTitle">
-        <h2 class="headline" id="rfTitle">コマンド辞典</h2>
-        <p class="desc">名前からでも、やりたいことからでも。使用例と関連コマンド、公式ドキュメントまで一度にたどれます。</p>
-        <p class="go"><a class="btn primary" href="#/ref">コマンド辞典を開く</a><span class="note" data-i18n><kbd>Ctrl</kbd>+<kbd>K</kbd> でどの画面からでも</span></p>
-        <div class="screen">
-          <div class="bar">
-            <p class="who"><b>コマンド辞典</b><span class="sub">やりたいことから探す</span></p>
-            <form class="find" id="homeRefForm" role="search">
-              <input type="search" id="homeRefQ" placeholder="例: ポートを使っているプロセス" aria-label="コマンド辞典を検索" autocomplete="off" spellcheck="false">
-              <button type="submit" aria-label="検索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      <div class="desk">
+        <aside class="queue" aria-labelledby="queueTitle">
+          <h1 id="queueTitle">いま鳴っている障害</h1>
+          <p class="queue-lead">ブラウザの中のサーバーで起きている障害を、本物と同じコマンドで直します。何を打っても大丈夫です。</p>
+          <ol class="alerts" id="alertList"></ol>
+          <p class="queue-more"><a href="#/shift">当番に入る</a><a href="#/" data-jump="allMissions">全ミッション</a></p>
+        </aside>
+        <section class="incident" aria-labelledby="incTitle">
+          <header class="inc-head">
+            <div><h2 id="incTitle"></h2><p id="incSummary"></p></div>
+            <p class="inc-par"><span>目標時間</span><b id="incPar"></b></p>
+          </header>
+          <div class="inc-term" id="incTerm">
+            <div class="inc-out" id="incOut"></div>
+            <form class="inc-in" id="incForm" autocomplete="off">
+              <label class="prompt" for="incInput" id="incPrompt">operator@bastion:~$</label>
+              <input type="text" id="incInput" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="コマンド入力" placeholder="コマンドを入力">
+              <button type="submit" id="incRun">実行</button>
             </form>
           </div>
-          <ul class="tiles" id="homeRefTasks"></ul>
-        </div>
-        <ul class="facts" id="refFacts"></ul>
+          <div class="inc-foot">
+            <div><h3>やること</h3><ol id="incGoals"></ol></div>
+            <div><h3>最初の 1 行</h3><p id="incFirst"></p></div>
+            <div><h3>詰まったら</h3><p>目標ごとにヒントが 3 段階。最後は答えも見られます。</p><p><button class="link-btn" id="homeHowto" type="button">遊び方</button></p></div>
+          </div>
+        </section>
+        <aside class="floor" aria-labelledby="dcTitle">
+          <h2 id="dcTitle">データセンター</h2>
+          <div class="dc-stage">
+            <canvas id="dcHome" class="dc-canvas" role="img" aria-label="あなたのデータセンター（クリアしたミッションに応じて設備が稼働します）"></canvas>
+            <div class="dc-tip" id="homeTip" hidden></div>
+          </div>
+          <dl class="log" id="homeLog"></dl>
+        </aside>
+      </div>
+
+      <section class="block" id="allMissions" aria-labelledby="msTitle">
+        <h2 id="msTitle">全ミッション</h2>
+        <div class="tracks" id="trackList"></div>
       </section>
 
-      <section aria-labelledby="lbTitle">
-        <h2 class="headline" id="lbTitle">フリーラボ</h2>
-        <p class="desc">目標のない砂場です。サーバーもクラスタもクラウドも、本物そっくりの環境で好きなだけ試せます。</p>
-        <p class="go"><a class="btn primary" href="#/play/sandbox">フリーラボを開く</a></p>
-        <div class="term-demo" aria-hidden="true">
-          <span class="term-bar">operator@bastion</span>
-<pre><span><span class="p">operator@bastion:~$</span> <span class="c">kubectl scale deployment hello --replicas=0</span></span><span>deployment.apps/hello scaled</span><span><span class="p">operator@bastion:~$</span> <span class="c">kubectl get pods</span></span><span>No resources found in lab namespace.</span><span><span class="p">operator@bastion:~$</span> <span class="c">kubectl scale deployment hello --replicas=2</span></span><span>deployment.apps/hello scaled</span><span><span class="p">operator@bastion:~$</span> <span class="c">kubectl get pods</span></span><span>NAME                     READY   STATUS              RESTARTS   AGE
-hello-bxmpsgbrgk-8htb5   0/1     ContainerCreating   0          0s
-hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
-        </div>
+      <section class="block" aria-labelledby="moreTitle">
+        <h2 id="moreTitle">ほかにできること</h2>
+        <ul class="ways" id="homeWays"></ul>
       </section>
 
-      <section class="band" aria-labelledby="svTitle">
-        <h2 class="headline" id="svTitle">インフラ業務の力だめし</h2>
-        <p class="desc">15 問に答えると、分野ごとの正解数、補うとよいところ、向いている仕事がわかり、次に解くミッションまで出ます。</p>
-        <p class="go"><a class="btn primary" href="#/survey">力だめしをする</a></p>
-      </section>
-
-      <section aria-labelledby="mkTitle">
-        <h2 class="headline" id="mkTitle">ミッションを作る</h2>
-        <p class="desc">ファイルを置き、サービスを止め、目標を決めるだけ。作ったミッションはリンクにして人に渡せます。</p>
-        <p class="go"><a class="btn primary" href="#/make">ミッションを作る</a></p>
-      </section>
-
-      <section class="band" aria-labelledby="crTitle">
-        <p class="name">キャリア</p>
-        <h2 class="headline" id="crTitle"><span id="rankNow">見習いオペレーター</span></h2>
+      <section class="block" aria-labelledby="crTitle">
+        <h2 id="crTitle">キャリア: <span id="rankNow">見習いオペレーター</span></h2>
         <p class="desc" id="rankNext">クリアして XP を集めると、ランクが上がります。</p>
-        <div class="career">
-          <ol class="rank-ladder" id="rankLadder" aria-label="ランク"></ol>
-          <ul class="badges" id="badgeList" aria-label="バッジ"></ul>
-        </div>
+        <ol class="rank-ladder" id="rankLadder" aria-label="ランク"></ol>
+        <ul class="badges" id="badgeList" aria-label="バッジ"></ul>
       </section>
 
       <footer class="home-foot">
@@ -161,12 +113,22 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
           <button class="btn ghost small" id="exportProgress" type="button">進捗を書き出す</button>
           <button class="btn ghost small" id="importProgress" type="button">ファイルから読み込む</button>
           <button class="btn ghost small" id="exportHistory" type="button">コマンド履歴を書き出す</button>
+          <button class="btn ghost small" id="exportReports" type="button" hidden>障害報告書を書き出す</button>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
           <button class="link-btn" id="resetProgress" type="button">進捗をリセット</button>
         </div>
         <p class="foot-links"><a href="#/survey">インフラ業務の力だめし</a><a href="#/changes">リリースノート</a></p>
         <p class="small-print">表示されるホスト名・IP・ログ・脆弱性・顧客データはすべて訓練用の架空データです。実在の環境・手順書を表すものではありません。</p>
       </footer>
+    </section>
+
+    <!-- ============================== ON-CALL SHIFT (js/game/shift.js, js/ui/duty.js) -->
+    <section id="viewShift" class="view" aria-label="当番" hidden>
+      <div class="learn-head">
+        <h1>当番に入る</h1>
+        <p class="lead">決めた時間のあいだ、障害が 1 件ずつ鳴ります。1 つ直すとすぐ次が来ます。終わると、何件直せたか、直すまでに平均何分かかったかが出ます。</p>
+      </div>
+      <div id="shiftBody"></div>
     </section>
 
     <!-- ============================== LEARN (drills & certifications) -->
@@ -233,16 +195,16 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
     <!-- ============================== MISSION -->
     <section id="viewMission" class="view" aria-label="ミッション" hidden>
       <div class="mission-bar">
-        <a class="btn ghost small" href="#/">← ミッション一覧</a>
-        <span class="track-chip" id="mTrack"></span>
-        <h1 id="mTitle"></h1>
+        <a class="back" href="#/" title="ミッション一覧" aria-label="ミッション一覧"><span aria-hidden="true">←</span></a>
+        <div class="mission-name"><span class="track-chip" id="mTrack"></span><h1 id="mTitle"></h1></div>
+        <p class="shift-bar" id="shiftBar" hidden></p>
+        <b class="clock" id="mTimer" title="経過時間">0:00</b>
         <div class="mission-meta">
-          <span title="経過時間">⏱ <b id="mTimer">0:00</b></span>
-          <span title="使ったヒント">💡 <b id="mHints">0</b></span>
+          <span>ヒント <b id="mHints">0</b></span>
           <span class="star-preview" id="mStars" title="現在の評価">★★★</span>
           <button class="btn ghost small to-term" id="mToTerm" type="button">ターミナルへ ↓</button>
-          <button class="btn ghost small" id="mRef" title="コマンドを調べる（Ctrl+K）。環境はそのままです">⌕ コマンド辞典</button>
-          <button class="btn ghost small" id="resetMission" title="最初からやり直す">↻ リセット</button>
+          <button class="btn ghost small" id="mRef" title="コマンドを調べる（Ctrl+K）。環境はそのままです">コマンド辞典</button>
+          <button class="btn ghost small" id="resetMission" title="最初からやり直す">リセット</button>
           <button class="btn ghost small" id="showSolution" title="模範解答を見る（XP なし）">解答</button>
         </div>
       </div>
@@ -330,13 +292,14 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <!-- result -->
   <div class="modal-backdrop" id="resultModal" hidden>
     <section class="modal result" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
-      <div class="result-head"><p class="kicker">MISSION COMPLETE</p><h2 id="resultTitle">復旧完了！</h2><div class="big-stars" id="resultStars"></div></div>
+      <div class="result-head"><h2 id="resultTitle">復旧完了！</h2><div class="big-stars" id="resultStars"></div></div>
       <dl class="result-stats"><div><dt>タイム</dt><dd id="rTime"></dd></div><div><dt>ヒント</dt><dd id="rHints"></dd></div><div><dt>獲得 XP</dt><dd id="rXp"></dd></div></dl>
       <div class="result-extra" id="rExtra"></div>
       <h3>今回のポイント</h3>
       <ul class="debrief" id="rPoints"></ul>
       <h3>覚えておきたいコマンド</h3>
       <table class="cmd-table" id="rCommands"></table>
+      <details class="steps report" id="rReport"><summary>障害報告書を書く</summary><div id="rReportBody"></div></details>
       <details class="steps" id="rSteps"><summary id="rStepsSum"></summary><div class="steps-cols"><div><h4>あなたの手順</h4><ol id="rMine"></ol></div><div><h4>模範解答</h4><ol id="rModel"></ol></div></div><p class="steps-save"><button class="btn ghost small" id="rSave" type="button">あなたの手順をファイルに保存（.sh）</button></p></details>
       <details class="steps cmp" id="rCompare" hidden><summary>ほかの人の解き方</summary><div id="rCompareBody"></div><p class="cmp-note"><label><input type="checkbox" id="rCompareSend"> クリアした記録を匿名で送って比べる</label><small>送るのはミッション名・行数・時間・使ったコマンドの名前だけです（引数や入力した文字は送りません）。</small></p></details>
       <footer><button class="btn ghost" id="rStay">環境に残る</button><button class="btn ghost" id="rRetry">もう一度</button><button class="btn primary" id="rNext">次のミッション →</button></footer>
@@ -421,6 +384,8 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/game/study.js" defer></script>
   <script src="./js/game/custom.js" defer></script>
   <script src="./js/game/cloud.js" defer></script>
+  <script src="./js/game/shift.js" defer></script>
+  <script src="./js/game/report.js" defer></script>
   <script src="./js/game/missions/basics.js" defer></script>
   <script src="./js/game/missions/linux-admin.js" defer></script>
   <script src="./js/game/missions/chaos.js" defer></script>
@@ -439,6 +404,8 @@ hello-bxmpsgbrgk-lm8gs   0/1     ContainerCreating   0          0s</span></pre>
   <script src="./js/ui/wrap.js" defer></script>
   <script src="./js/ui/changes.js" defer></script>
   <script src="./js/ui/make.js" defer></script>
+  <script src="./js/ui/home.js" defer></script>
+  <script src="./js/ui/duty.js" defer></script>
   <script src="./js/ui/app.js" defer></script>
   <!-- The terminal (js/sim, js/cmd: over half of the game's code) is not needed for the first screen: app.js
        loads these after it, in this order, and a mission, drill or the reference waits for them. -->

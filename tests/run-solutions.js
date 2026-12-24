@@ -177,15 +177,6 @@ if (!only) {
     console.log(`${ok ? "PASS" : "FAIL"}  portal.json ${text} -> ${href}`);
   }
 }
-// The home page's lead says how many missions there are: keep it in step with the missions
-if (!only) {
-  const n = IG.missions.filter((m) => !m.sandbox).length;
-  const ok = html.includes(`ミッションは ${n} 本`);
-  if (!ok) failed++;
-  console.log(
-    `${ok ? "PASS" : "FAIL"}  index.html says ${n} missions${ok ? "" : " (update the lead and its translations)"}`,
-  );
-}
 // Clearing every mission gives the データセンター完成 badge (the free lab, never cleared, does not count)
 if (!only) {
   const p = new IG.Progress(null);

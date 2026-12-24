@@ -18,10 +18,10 @@
   IG.examXp = 150;
 
   Object.assign(IG.badges, {
-    study: { name: IG.t("予習派"), icon: "📘", desc: IG.t("ラーニングのドリルに初めて合格") },
-    expert: { name: IG.t("その道のプロ"), icon: "🎓", desc: IG.t("いずれかの分野でエキスパート（Lv5）に合格") },
-    exam: { name: IG.t("試験合格"), icon: "📝", desc: IG.t("資格の模擬試験に合格") },
-    sage: { name: IG.t("全分野制覇"), icon: "📚", desc: IG.t("すべての分野・レベルのドリルに合格") },
+    study: { name: IG.t("予習派"), desc: IG.t("ラーニングのドリルに初めて合格") },
+    expert: { name: IG.t("その道のプロ"), desc: IG.t("いずれかの分野でエキスパート（Lv5）に合格") },
+    exam: { name: IG.t("試験合格"), desc: IG.t("資格の模擬試験に合格") },
+    sage: { name: IG.t("全分野制覇"), desc: IG.t("すべての分野・レベルのドリルに合格") },
   });
 
   /* ------------------------------------------------------------ drill data

@@ -39,6 +39,8 @@ python -m http.server 8123
 - **IaC ツール**: `ansible` / `ansible-playbook`（INI・YAML インベントリ、主なモジュール、handler、`--check --diff`、Jinja）、`terraform`（HCL、init/plan/apply/destroy、tfstate、手作業のずれ検出。AWS の S3・SG・EC2 と local_file）、`helm`（repo・install・upgrade・history・rollback・template、Go テンプレート）、`kustomize` と `kubectl apply -k`（overlay・patches・images・replicas・configMapGenerator）
 - **LIVE VIEW の 3 画面**: ラック（従来の表示）・構成図（踏み台から各サーバー・コンテナ・Service と Pod・AWS までを状態の色つきで自動で描く。直近の通信は線が流れる）・モニタ（Grafana 風。ラボの Prometheus のディスク・負荷・メモリ・止まったサービス・Pod・HTTP のグラフ、発火中のアラート、PromQL 欄）。⤢ で大きく表示
 - **監視**: すべてのミッションに Prometheus（`http://prometheus:9090`）。HTTP API（`/api/v1/query`・`query_range`・`alerts`・`rules`・`targets`・`series`・`labels`・`/federate`）、PromQL のサブセット（ラベル照合・範囲・rate など 25 関数・集計・on/ignoring/group_left・bool）、アラートルール 5 本、`promtool query`/`check rules`/`check config`。curl は URL の `{}` `[]` を本物と同じく自分の記号として読む（`-g`・`-G --data-urlencode`）
+- **当番**（`#/shift`、js/game/shift.js・js/ui/duty.js）: 15・30・60 分のあいだ、選んだ分野の開いているミッションが 1 件ずつ鳴る。直した件数・目標時間内の件数・直すまでの平均時間を数え、長さごとの自己最高を進捗と一緒に残す
+- **障害報告書**（クリア画面、js/game/report.js）: 打ったコマンドと目標を達成した時刻から経過を作り、影響・原因・対応・再発防止を書いて、ミッションの要点と照らす。このブラウザに 60 件まで残し、Markdown でコピー・保存・まとめて書き出し
 - **自作ミッション**（`#/make`、js/game/custom.js・js/ui/make.js）: フリーラボの環境にファイル・準備のコマンド・目標（コマンドを実行した / ファイルがある・無い / サービスが動いている・止まっている）を足して作る。このブラウザに保存し、共有リンク（`#/share/<データ>`: ミッションそのものを deflate して URL に入れる。サーバーには送らない）で渡す。目標は正規表現を使わないデータだけ
 - **端末間の同期と解き方の比較**（js/game/cloud.js）: Home Page のサーバーの `/_corelab/sync`（同期コード 12 文字、進捗と自作ミッション）と `/_corelab/runs`（クリアの行数・時間・コマンド名だけを匿名で）を使う。PC アプリと GitHub Pages の写しでは使えない
 - **PostgreSQL**: `psql`（`-c`・`-f`・`-tA`・`-x`・`-v ON_ERROR_STOP=1`・URI、対話プロンプトと `\l` `\dt` `\d` `\du` `\dp` `\c` `\conninfo` `\x`）、`pg_isready`、`createdb`/`createuser`。SQL は SELECT（WHERE・GROUP BY・ORDER BY・LIMIT・集計）・INSERT・UPDATE・DELETE・CREATE/DROP TABLE・INDEX・DATABASE・ROLE・GRANT/REVOKE・EXPLAIN・SHOW と pg_stat_activity などの一覧。接続はソケットか TCP（ファイアウォール・listen_addresses は再起動、pg_hba.conf は reload で読み直し）、パスワードは PGPASSWORD・~/.pgpass・URI
@@ -96,10 +98,10 @@ AI・機械学習や言語フレームワークなど、このゲームの範囲
 
 ```
 index.html            画面構造（スクリプトの読み込み順もここが正）
-css/app.css           ダーク/ライトの配色・角丸・影・動き（先頭の変数だけで指定。Home Page の共通トークンに合わせる）・レイアウト・レスポンシブ
+css/app.css           「当番の机」の配色（先頭の変数。上のバー・ターミナル・ラックは両テーマとも暗い）・レイアウト・動き・レスポンシブ
+css/fonts/            IBM Plex Mono / Sans（ラテン文字だけ。OFL）
 js/core/util.js       共通処理・YAML パーサ/シリアライザ・仮想ファイルシステム
 js/core/i18n.js       言語の選択と翻訳（IG.t・IG.i18n.deep・言語メニュー。下の「言語」を参照）
-js/core/early.js      最初の表示の前に再訪問者を見分ける（「はじめての方へ」を出してから消してページがずれないように）
 js/core/theme.js      ダーク/ライトの切り替え（自動→オフ→オン。localStorage "theme" は Home Page の全サイト共通）
 js/i18n/<言語>/*.js   翻訳（ko / en-GB / zh-TW。ui・sim・missions・learn・ref の 5 ファイル）
 js/sim/               シミュレーションモデル（DOM 非依存）
@@ -124,7 +126,9 @@ js/ui/datacenter.js   アイソメトリックのデータセンター描画（C
 js/ref/cmdref.js      コマンド辞典の本体（登録・検索・関連づけ・apropos。DOM 非依存）
 js/ref/<分野>.js      辞典のデータ（linux.js / linux-tasks.js / docker.js / harbor.js / k8s.js / openshift.js / aws.js）
 js/ui/ref.js          辞典の画面部品（#/ref のページと Ctrl+K の検索で共用）
-js/ui/app.js          画面制御（ホーム・ミッション・ターミナル・エディタ）
+js/ui/home.js         ホーム（いま鳴っている障害・ターミナル・全ミッション・キャリア）
+js/ui/duty.js         当番と障害報告書の画面
+js/ui/app.js          画面制御（ミッション・ターミナル・エディタ・画面の切り替え）
 portal.json           サイト一覧（Home Page）の CoreLab カードに出す「すぐ遊べるミッション」
 og.png                リンクを貼ったときのプレビュー画像（1200×630。index.html の og:image）/ apple-touch-icon.png ホーム画面のアイコン
 tests/run-solutions.js 全ミッションの模範解答を自動プレイして解けることを検証（portal.json のミッションも確認）
