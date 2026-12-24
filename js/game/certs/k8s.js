@@ -221,7 +221,7 @@ IG.registerCerts({
       code: "PCA",
       org: "CNCF",
       level: "foundational",
-      url: "https://training.linuxfoundation.org/certification/prometheus-certified-associate-pca/",
+      url: "https://training.linuxfoundation.org/certification/prometheus-certified-associate/",
       domains: [
         { name: "可観測性の概念", weight: 18, units: ["k8s:#cloudnative"] },
         { name: "Prometheus の基礎（収集・Exporter）", weight: 32, units: ["k8s:#cloudnative", "k8s:3"] },

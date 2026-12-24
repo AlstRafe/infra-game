@@ -16,7 +16,7 @@ IG.addExtras({
     useradd: ["useradd(8) — Linux manual page", "https://man7.org/linux/man-pages/man8/useradd.8.html"],
     shadow: ["shadow(5) — Linux manual page", "https://man7.org/linux/man-pages/man5/shadow.5.html"],
     pam: ["pam.conf(5) / PAM configuration", "https://man7.org/linux/man-pages/man5/pam.conf.5.html"],
-    sssd: ["sssd.conf(5) — SSSD", "https://man7.org/linux/man-pages/man5/sssd.conf.5.html"],
+    sssd: ["sssd.conf(5) — Debian Manpages", "https://manpages.debian.org/stable/sssd-common/sssd.conf.5.en.html"],
     selinux: ["selinux(8) — Linux manual page", "https://man7.org/linux/man-pages/man8/selinux.8.html"],
     semanage: [
       "semanage-fcontext(8) — Linux manual page",
@@ -27,7 +27,7 @@ IG.addExtras({
     aptman: ["apt(8) — Debian manual page", "https://manpages.debian.org/stable/apt/apt.8.en.html"],
     grub: ["grub-mkconfig / GRUB manual", "https://www.gnu.org/software/grub/manual/grub/grub.html"],
     dracut: ["dracut(8) — Linux manual page", "https://man7.org/linux/man-pages/man8/dracut.8.html"],
-    tuned: ["tuned-adm(8) — Linux manual page", "https://man7.org/linux/man-pages/man8/tuned-adm.8.html"],
+    tuned: ["tuned-adm(8) — Debian Manpages", "https://manpages.debian.org/stable/tuned/tuned-adm.8.en.html"],
     stratis: ["Stratis documentation", "https://stratis-storage.github.io/"],
     nfs: ["exports(5) — Linux manual page", "https://man7.org/linux/man-pages/man5/exports.5.html"],
     autofs: ["autofs(5) — Linux manual page", "https://man7.org/linux/man-pages/man5/autofs.5.html"],
