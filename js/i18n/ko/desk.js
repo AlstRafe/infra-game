@@ -1,0 +1,23 @@
+// The first screen of the front page as it ends up in this language. Written by tools/desk.js (npm run desk).
+IG.i18n.desk({
+  "#rankBadge": "<span>Lv1</span>",
+  "#rankName": "견습 오퍼레이터",
+  "#xpText": "0 / 300 XP",
+  "#langMenu": "<summary title=\"언어\" aria-label=\"언어: 한국어\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z\"></path></svg><span>한국어</span></summary><ul><li><a href=\"?lang=ja\" lang=\"ja\" hreflang=\"ja\">日本語</a></li><li><a href=\"?lang=ko\" lang=\"ko\" hreflang=\"ko\" aria-current=\"true\">한국어</a></li><li><a href=\"?lang=en-GB\" lang=\"en-GB\" hreflang=\"en-GB\">English</a></li><li><a href=\"?lang=zh-TW\" lang=\"zh-TW\" hreflang=\"zh-TW\">中文</a></li></ul>",
+  "#alertList": "<li><button type=\"button\" class=\"alert\" data-alert=\"basics-01\" aria-pressed=\"true\"><span class=\"sev s1\">SEV3</span><span><b>첫날 당번</b><small>Linux<span class=\"t\">목표 시간 4:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"docker-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>처음 만나는 컨테이너</b><small>Docker<span class=\"t\">목표 시간 4:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"harbor-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>사내 레지스트리로 push</b><small>Harbor<span class=\"t\">목표 시간 5:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"k8s-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>용량을 복구하라</b><small>Kubernetes<span class=\"t\">목표 시간 5:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"ocp-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>처음 만나는 OpenShift</b><small>OpenShift<span class=\"t\">목표 시간 6:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"aws-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>EKS 클러스터에 연결하라</b><small>AWS<span class=\"t\">목표 시간 6:00</span></small></span></button></li>",
+  "#incTitle": "첫날 당번",
+  "#incSummary": "터미널 기본 조작으로 로그를 조사하고 장애 발생원을 보고한다",
+  "#incPar": "4:00",
+  "#incOut": "<p>CoreLab에 오신 것을 환영합니다. 당신은 오늘부터 인프라 운영팀의 일원입니다.</p><p>바로 당번 인수인계 메모가 도착했습니다. '결제 쪽에서 오류가 늘어난 것 같다. 로그를 보고 어느 서비스가 원인인지 보고해 달라'</p><p>아래 터미널에 명령어를 입력해서 진행합니다. 먼저 ls로 가지고 있는 파일을 살펴봅시다.</p>",
+  "#incGoals": "<li>매뉴얼 읽기</li><li>ERROR 줄 뽑아내기</li><li>원인 서비스 보고하기</li>",
+  "#incFirst": "<button type=\"button\" class=\"run-first\" data-first=\"ls\" title=\"누르면 이 명령어부터 시작합니다\"><code>ls</code></button>",
+  "#homeLog": "<div><dt>고친 장애</dt><dd>0 / 36</dd></div><div><dt>현재 랭크</dt><dd>견습 오퍼레이터<small>0 / 300 XP</small></dd></div>",
+  "#incHelp": "목표마다 힌트가 3단계. 마지막에는 답도 볼 수 있습니다.",
+  ".queue-lead": "브라우저 안의 서버에서 일어난 장애를 실제와 같은 명령어로 고칩니다. 무엇을 쳐도 괜찮습니다.",
+  "#viewShift .lead": "정한 시간 동안 장애가 한 건씩 울립니다. 하나를 고치면 바로 다음이 옵니다. 끝나면 몇 건을 고쳤는지, 고치기까지 평균 몇 분이 걸렸는지 나옵니다.",
+  "#viewLearn .lead": "미션에 필요한 지식을 입문부터 엑스퍼트까지 5단계로. 모든 문제에 공식 문서 출처가 붙어 있습니다.",
+  "#viewRef .lead": "'이 명령어는 뭐지?'도 '○○하고 싶을 때 뭘 입력하지?'도 여기에서. 사용 예·<wbr>관련 명령어·<wbr>사용하는 레시피·<wbr>학습 문제·<wbr>공식 문서까지 한 번에 따라갈 수 있습니다.",
+  "#viewChanges .lead": "CoreLab에서 바뀐 내용을 최신순으로 싣습니다. 번호는 GitHub의 변경(풀 리퀘스트)&#8288;입니다.",
+  "#viewSurvey .lead": "앞의 12문항은 현장에서 흔한 상황의 판단, 뒤의 3문항은 일하는 방식입니다. 모르는 문항은 건너뛸 수 있습니다.",
+  "#viewMake .lead": "프리 랩 환경에 파일이나 망가진 설정을 심고 목표를 정해 나만의 미션으로 만듭니다. 만든 미션은 이 브라우저에 저장되며 공유 링크로 다른 사람에게 건넬 수 있습니다.",
+});

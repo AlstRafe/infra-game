@@ -493,7 +493,37 @@ html.i18n-wait body {
     visibility: visible;
   }
 }
-/* the language menu, until app.js fills it (else the browser's own "Details" shows) */
+/* the first paint (js/core/first.js): the screen the address asks for, with what index.html holds of it, until the
+   scripts are in. The home gives way to another screen; one that has nothing to show yet waits with a caret. */
+html[data-opening]:not([data-opening="home"]) #viewHome {
+  display: none;
+}
+html[data-opening="ref"] #viewRef,
+html[data-opening="shift"] #viewShift,
+html[data-opening="learn"] #viewLearn,
+html[data-opening="changes"] #viewChanges,
+html[data-opening="survey"] #viewSurvey,
+html[data-opening="make"] #viewMake {
+  display: block !important;
+}
+html[data-opening="drawn"] #main::before {
+  content: "";
+  display: block;
+  width: 9px;
+  height: 1.2em;
+  margin: 0 var(--gutter);
+  background: var(--soft);
+  translate: 0 28px;
+}
+/* the desk in index.html is a new visitor's: with progress in this browser its words wait, its place does not */
+html[data-known] .draft:not(.lang) {
+  visibility: hidden;
+}
+/* the way back to the list of sites, when there is one */
+html:not(.in-list) :is(.portal-link, .nav-portal) {
+  display: none;
+}
+/* the language menu, should its words not have come (else the browser's own "Details" shows) */
 .lang:empty {
   visibility: hidden;
 }
@@ -597,7 +627,7 @@ input:placeholder-shown {
 .portal-link:hover {
   background: var(--mark);
 }
-.portal-link:not([hidden]) + .brand {
+.in-list .portal-link + .brand {
   padding-left: 16px;
   border-left: 1px solid var(--line);
 }
@@ -5015,7 +5045,8 @@ code[data-ref-cmd]:hover {
   .alerts li:nth-child(n + 4) {
     animation-delay: 0.15s;
   }
-  .inc-in .prompt::after {
+  .inc-in .prompt::after,
+  html[data-opening="drawn"] #main::before {
     animation: caret 1.1s steps(2, jump-none) infinite;
   }
   /* a screen settles in when it opens (no fill: once done nothing stays on it, so a fixed child —

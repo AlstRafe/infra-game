@@ -9,6 +9,7 @@
  * pack (js/i18n/<lang>/*.js, loaded before the game's scripts): IG.t('…', {n: 3}) in code,
  * IG.i18n.deep(object) for data (missions, drills, the command reference), and text in index.html
  * by IG.i18n.page(). A text missing from the pack shows in Japanese; tests/run-i18n.js lists them.
+ * The desk of the front page comes ready made in each language (js/i18n/<lang>/desk.js, written by tools/desk.js).
  * DOM-free except for page() and the pack loader. */
 (function (IG) {
   "use strict";
@@ -95,6 +96,8 @@
 
   const dict = Object.create(null);
   const done = new Set(); // translations (a text already in the language is not missing)
+  let desk = {}; // the front page's first screen in this language (js/i18n/<language>/desk.js)
+  let said = null; // the page that is translated already
   const I = {
     LANGS,
     NAMES,
@@ -108,6 +111,11 @@
       // A deferred pack runs once the HTML has been read: the first one (ui, the page's own texts)
       // shows the page translated without waiting for the game's scripts
       if (doc && doc.readyState !== "loading" && doc.documentElement.classList.contains("i18n-wait")) I.page(doc.body);
+    },
+    /** What js/i18n/<language>/desk.js holds: CSS selector → the HTML of that place of index.html, as a new visitor's
+     * first screen ends up (tools/desk.js). It comes before the packs, so the page shows it from the first paint. */
+    desk(places) {
+      desk = places;
     },
     use(lang) {
       I.lang = lang;
@@ -145,20 +153,39 @@
       }
       return value;
     },
+    /** Takes the text whole again where index.html has the marks of js/ui/wrap.js in it (tools/desk.js): the places where a
+     * line may break and those where it may not. */
+    unmark(root) {
+      root.querySelectorAll("span.nb").forEach((word) => word.replaceWith(word.textContent));
+      root.querySelectorAll("wbr").forEach((mark) => mark.remove());
+      root.normalize();
+      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode())
+        if (/[\u2060\u00a0]/.test(n.nodeValue))
+          n.nodeValue = n.nodeValue.replace(/\u2060/g, "").replace(/\u00a0/g, " ");
+    },
     /** The written-in-HTML text of a page: elements marked data-i18n are translated whole
      * (their markup is part of the sentence), other text nodes and title / aria-label / placeholder one by one. */
     page(root) {
       doc.documentElement.lang = I.lang;
-      if (I.lang === "ja") return;
+      if (I.lang === "ja" || said === root) return;
+      said = root; // once: by the first pack, else by js/ui/app.js
       doc.documentElement.classList.remove("i18n-wait");
+      I.unmark(root);
       root.querySelectorAll("[data-i18n]").forEach((el) => {
         el.innerHTML = I.t(el.innerHTML.trim());
       });
       const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const text = n.nodeValue.trim();
-        if (text && JP.test(text) && !n.parentElement.closest("script,style,[data-i18n]"))
+        if (text && JP.test(text) && !n.parentElement.closest("script,style,[data-i18n],.draft"))
           n.nodeValue = n.nodeValue.replace(text, I.t(text));
+      }
+      // The desk in index.html is Japanese: here comes this language's (js/i18n/<language>/desk.js)
+      root.querySelectorAll(".draft").forEach((el) => el.replaceChildren());
+      for (const [place, html] of Object.entries(desk)) {
+        const el = root.querySelector(place);
+        if (el) el.innerHTML = html;
       }
       root.querySelectorAll("[title],[aria-label],[placeholder]").forEach((el) => {
         for (const a of ["title", "aria-label", "placeholder"])
@@ -197,7 +224,7 @@
     const base = /** @type {HTMLScriptElement} */ (doc.currentScript).src.replace(/js\/core\/i18n\.js(\?.*)?$/, "");
     if (I.lang !== "ja") {
       doc.documentElement.classList.add("i18n-wait");
-      for (const p of PACKS)
+      for (const p of ["desk", ...PACKS])
         doc.write(`<script src="${base}js/i18n/${I.lang}/${p}.js" defer fetchpriority="high"></script>`);
     }
     if (I.lang === "ja" || I.lang === "zh-TW")

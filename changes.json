@@ -2,6 +2,15 @@
   "changes": [
     {
       "day": "2026-12-25",
+      "kind": "fix",
+      "pr": [46],
+      "ja": "開いてから 2 秒ほどで画面が大きく跳ぶのを直しました。トップには、最初の表示から障害の一覧と最初のミッションが出ます。",
+      "ko": "열고 2초쯤 지나면 화면이 크게 튀던 문제를 고쳤습니다. 첫 화면에는 처음부터 장애 목록과 첫 미션이 나옵니다.",
+      "en-GB": "The page no longer jumps about two seconds after it opens: the front page shows the incidents and the first mission from the first moment.",
+      "zh-TW": "修正開啟約 2 秒後畫面大幅跳動的問題。首頁一開始就會顯示故障清單和第一個任務。"
+    },
+    {
+      "day": "2026-12-25",
       "kind": "better",
       "pr": [44],
       "ja": "コマンド辞典の項目と、分野ごとの要点を、印刷や PDF の保存で早見表として出せるようにしました。ボタンや検索欄は出ず、公式ドキュメントのアドレスが付きます。",

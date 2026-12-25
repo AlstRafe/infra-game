@@ -480,6 +480,7 @@
 
   /** Fixes the whole page now, then whatever is added to it later. */
   function start() {
+    IG.i18n.unmark(document.body); // the first screen has marks already (tools/desk.js): in halves its text is cut otherwise
     fix(document.body);
     const observer = new MutationObserver((records) => {
       for (const r of records)
@@ -493,5 +494,16 @@
     // before the frame is painted (an observer runs as a microtask), so a line never jumps after it shows
     observer.observe(document.body, { childList: true, characterData: true, subtree: true });
   }
-  IG.wrap = { fix, start, phrases: (text) => phrases(text.length > SHORT ? hold(text) : text) };
+
+  /** Writes HTML into a place of the page, unless it says so already. What index.html and js/i18n/<language>/desk.js hold
+   * from the start (class "draft", tools/desk.js) is mostly right, and written again it would come in a second time. */
+  function put(place, html) {
+    const said = (inner) =>
+      inner.replace(/<span class="nb">([^<]*)<\/span>/g, "$1").replace(/<\/?text-run>|<wbr>|&nbsp;|[\s\u2060]/g, "");
+    const made = document.createElement("template");
+    made.innerHTML = html;
+    if (said(made.innerHTML) !== said(place.innerHTML)) place.innerHTML = html;
+    place.classList.remove("draft");
+  }
+  IG.wrap = { fix, start, put, phrases: (text) => phrases(text.length > SHORT ? hold(text) : text) };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

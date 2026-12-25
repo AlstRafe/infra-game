@@ -1,0 +1,23 @@
+// The first screen of the front page as it ends up in this language. Written by tools/desk.js (npm run desk).
+IG.i18n.desk({
+  "#rankBadge": "<span>Lv1</span>",
+  "#rankName": "見習操作員",
+  "#xpText": "0 / 300 XP",
+  "#langMenu": "<summary title=\"語言\" aria-label=\"語言: 中文\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z\"></path></svg><span>中文</span></summary><ul><li><a href=\"?lang=ja\" lang=\"ja\" hreflang=\"ja\">日本語</a></li><li><a href=\"?lang=ko\" lang=\"ko\" hreflang=\"ko\">한국어</a></li><li><a href=\"?lang=en-GB\" lang=\"en-GB\" hreflang=\"en-GB\">English</a></li><li><a href=\"?lang=zh-TW\" lang=\"zh-TW\" hreflang=\"zh-TW\" aria-current=\"true\">中文</a></li></ul>",
+  "#alertList": "<li><button type=\"button\" class=\"alert\" data-alert=\"basics-01\" aria-pressed=\"true\"><span class=\"sev s1\">SEV3</span><span><b>第一天值班</b><small>Linux<span class=\"t\">目標時間&nbsp;4:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"docker-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>第一個容器</b><small>Docker<span class=\"t\">目標時間&nbsp;4:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"harbor-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>push&nbsp;到<wbr>公司<wbr>內部映像倉庫</b><small>Harbor<span class=\"t\">目標時間&nbsp;5:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"k8s-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>恢復容量</b><small>Kubernetes<span class=\"t\">目標時間&nbsp;5:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"ocp-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>第一次用 OpenShift</b><small>OpenShift<span class=\"t\">目標時間&nbsp;6:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"aws-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>連上 EKS&nbsp;叢集</b><small>AWS<span class=\"t\">目標時間&nbsp;6:00</span></small></span></button></li>",
+  "#incTitle": "第一天值班",
+  "#incSummary": "用終端機的<wbr>基本操作<wbr>調查日誌，<wbr>回報故障的來源",
+  "#incPar": "4:00",
+  "#incOut": "<p>歡迎來到 CoreLab。<wbr>從今天起你<wbr>就是<wbr>基礎架構維運團隊的<wbr>一員。</p><p>值班的<wbr>交接備忘錄馬上<wbr>就來了：<wbr>「結帳<wbr>那邊的<wbr>錯誤好像變多了。<wbr>請看看日誌，<wbr>回報是<wbr>哪個<wbr>服務<wbr>造成的。」</p><p>在下方的<wbr>終端機輸入<wbr>指令來<wbr>進行。<wbr>先用 ls&nbsp;看看手邊有<wbr>哪些<wbr>檔案吧。</p>",
+  "#incGoals": "<li>閱讀作業手冊</li><li>取出 ERROR&nbsp;的行</li><li>回報造成<wbr>問題的<wbr>服務</li>",
+  "#incFirst": "<button type=\"button\" class=\"run-first\" data-first=\"ls\" title=\"按下後從這個指令開始\"><code>ls</code></button>",
+  "#homeLog": "<div><dt>修好的<wbr>故障</dt><dd>0 / 36</dd></div><div><dt>目前等級</dt><dd>見習操作員<small>0 / 300 XP</small></dd></div>",
+  "#incHelp": "每個<wbr>目標有&nbsp;3&nbsp;段<wbr>提示，<wbr>最後<wbr>也能<wbr>看解答。",
+  ".queue-lead": "瀏覽器裡的<wbr>伺服器出了<wbr>故障，<wbr>用和真實環境<wbr>相同的<wbr>指令<wbr>修好它。<wbr>打什麼<wbr>都不會弄壞東西。",
+  "#viewShift .lead": "在選定的<wbr>時間內，<wbr>故障會<wbr>一件<wbr>一件響起。<wbr>修好<wbr>一件，<wbr>下一件<wbr>馬上<wbr>就來。<wbr>結束後會<wbr>顯示<wbr>修好<wbr>幾件，<wbr>以及<wbr>平均花了<wbr>幾分鐘。",
+  "#viewLearn .lead": "任務所需的<wbr>知識，<wbr>從入門到<wbr>專家<wbr>分成&nbsp;5&nbsp;個<wbr>階段。<wbr>每一題<wbr>都附有官方文件<wbr>出處。",
+  "#viewRef .lead": "「這個<wbr>指令是<wbr>什麼？」<wbr>和「想<wbr>做○○時要<wbr>打什麼？」<wbr>都在這裡。<wbr>使用<wbr>範例、<wbr>相關<wbr>指令、<wbr>做法、<wbr>練習題、<wbr>官方文件<wbr>一次<wbr>就能查到。",
+  "#viewChanges .lead": "依新到舊列出 CoreLab&nbsp;的<wbr>更動。<wbr>編號是 GitHub&nbsp;上的<wbr>變更（拉取請求）。",
+  "#viewSurvey .lead": "前&nbsp;12&nbsp;題是<wbr>現場<wbr>常見情境的<wbr>判斷，<wbr>後&nbsp;3&nbsp;題是<wbr>工作<wbr>方式。<wbr>不會的<wbr>題目可以跳過。",
+  "#viewMake .lead": "在自由<wbr>實驗室的<wbr>環境<wbr>放入檔案<wbr>或壞掉的<wbr>設定，<wbr>訂好目標，<wbr>就成為<wbr>自己的<wbr>任務。<wbr>做好的<wbr>任務會存在<wbr>這個<wbr>瀏覽器，<wbr>也能用分享<wbr>連結給別人。",
+});

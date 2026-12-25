@@ -79,10 +79,27 @@ const entity = (s) =>
     /&(amp|lt|gt|quot|#39|nbsp);/g,
     (m, n) => ({ "amp": "&", "lt": "<", "gt": ">", "quot": '"', "#39": "'", "nbsp": " " })[n],
   );
+// what stands in a draft is a mission's and the scripts' own text (tools/desk.js writes it there): checked with those
+const draft = (s) => {
+  for (let m; (m = /<(\w+)\b[^>]*\bclass="(?:[^"]* )?draft"[^>]*>/.exec(s));) {
+    let depth = 1;
+    let end = m.index + m[0].length;
+    for (const t of s.slice(end).matchAll(new RegExp(`<(/?)${m[1]}\\b[^>]*>`, "g"))) {
+      depth += t[1] ? -1 : 1;
+      if (depth) continue;
+      end += t.index + t[0].length;
+      break;
+    }
+    s = s.slice(0, m.index) + s.slice(end);
+  }
+  return s;
+};
 const pageTexts = (() => {
   const out = new Set();
-  let body = html.slice(html.indexOf("<body"));
+  let body = draft(html.slice(html.indexOf("<body")));
   body = body.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, "");
+  // the marks where a line may break or not, as IG.i18n.unmark() takes them out
+  body = body.replace(/<span class="nb">([^<]*)<\/span>/g, "$1").replace(/<wbr>|&#8288;/g, "");
   body = body.replace(/<(\w+)\b[^>]*\sdata-i18n\b[^>]*>([\s\S]*?)<\/\1>/g, (m, tag, inner) => {
     out.add(inner.trim());
     return "";
