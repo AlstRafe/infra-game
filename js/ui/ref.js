@@ -154,6 +154,7 @@
     }
     // ↓ from the search box into the results, ↑↓ between them, Backspace / ← back from an entry
     keys(e) {
+      if (e.isComposing || e.keyCode === 229) return; // the arrows choose the word being written (Japanese input)
       const items = [...this.list.querySelectorAll("[data-open]")];
       if (e.target === this.input && e.key === "ArrowDown" && items.length) {
         e.preventDefault();

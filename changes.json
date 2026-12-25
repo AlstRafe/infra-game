@@ -4,10 +4,10 @@
       "day": "2026-12-25",
       "kind": "fix",
       "pr": [47],
-      "ja": "なくなったミッションや問題のリンクを開くと、何も言わずに一覧へ移っていました。見つからないことを伝えてから移ります。検索で何も見つからないときは、言い換えのヒントを出します。",
-      "ko": "없는 미션이나 문제의 링크를 열면 아무 말 없이 목록으로 이동했습니다. 이제 찾지 못했다고 알려 줍니다. 검색 결과가 없을 때는 바꿔 말하는 힌트를 보여 줍니다.",
-      "en-GB": "A link to a mission or question that isn't there used to open the list without a word. It now says that it can't be found. A search without results offers hints on how to rephrase it.",
-      "zh-TW": "開啟不存在的任務或題目連結時，過去會直接回到清單而沒有任何說明，現在會告知找不到。搜尋沒有結果時，也會提示換個說法。"
+      "ja": "なくなったミッションや問題のリンクを開くと、何も言わずに一覧へ移っていました。見つからないことを伝えてから移ります。検索で何も見つからないときは、言い換えのヒントを出します。Mac で日本語を変換中に矢印キーを押すと、ターミナルの行が履歴に置き換わっていたのも直しました。",
+      "ko": "없는 미션이나 문제의 링크를 열면 아무 말 없이 목록으로 이동했습니다. 이제 찾지 못했다고 알려 줍니다. 검색 결과가 없을 때는 바꿔 말하는 힌트를 보여 줍니다. Mac에서 한글이나 한자를 입력하는 중에 화살표 키를 누르면 터미널의 줄이 기록으로 바뀌던 것도 고쳤습니다.",
+      "en-GB": "A link to a mission or question that isn't there used to open the list without a word. It now says that it can't be found. A search without results offers hints on how to rephrase it. On a Mac, the arrow keys that pick a word while typing Japanese, Korean or Chinese no longer replace the terminal's line with an earlier one.",
+      "zh-TW": "開啟不存在的任務或題目連結時，過去會直接回到清單而沒有任何說明，現在會告知找不到。搜尋沒有結果時，也會提示換個說法。在 Mac 上選字時按方向鍵，終端機的內容不會再被歷史紀錄取代。"
     },
     {
       "day": "2026-12-25",

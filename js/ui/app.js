@@ -2286,7 +2286,12 @@
       searchUpdate();
     }
   });
+  /** A key that belongs to the input method: while a Japanese, Korean or Chinese word is being written, Enter, Tab and the
+   * arrows choose among its candidates and are not for the page. Safari has ended the word by then and tells it by the
+   * number alone. */
+  const composing = (/** @type {KeyboardEvent} */ e) => e.isComposing || e.keyCode === 229;
   $("termInput").addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     const input = e.target;
     if (term.search) {
       const s = term.search;
@@ -2495,6 +2500,7 @@
       vimResult(v.key(ctrl ? "C-r" : e.key));
       return;
     }
+    if (composing(e)) return;
     if (e.key === "Tab") {
       e.preventDefault();
       const st = ta.selectionStart;
@@ -2534,7 +2540,7 @@
     if (!$("editorModal").hidden) ta.focus();
   });
   $("vimInput").addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !composing(e)) {
       e.preventDefault();
       $("vimForm").hidden = true;
       editor.prompt = null;
