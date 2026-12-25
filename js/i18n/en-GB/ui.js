@@ -129,7 +129,7 @@ IG.i18n.add({
   "対応資格 {n}": "{n} certifications",
   "続ける": "Continue",
   "分野の詳細": "Topic details",
-  "出典リンクは各認定機関・ベンダーの公式ドキュメントです（新しいタブで開きます）。内容は 2026-10 時点の公開情報にもとづきます。": "Source links go to each certifying body's or vendor's official documentation (they open in a new tab). The content is based on information published as of October 2026.",
+  "出典リンクは各認定機関・ベンダーの公式ドキュメントです（新しいタブで開きます）。内容は 2026 年 10 月時点の公開情報にもとづきます。": "Source links go to each certifying body's or vendor's official documentation (they open in a new tab). The content is based on information published as of October 2026.",
   "{track} のラーニング": "{track} learning",
   "{track} — 学習問題": "{track} — practice questions",
   "分野一覧": "All topics",
