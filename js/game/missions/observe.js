@@ -54,7 +54,8 @@
       a2.vfs.write("/opt/report/bin/report-worker", "\x7fELF\x02\x01\x01", { mode: 0o755, mkdirs: true });
       a2.vfs.write(CONF, "# report-worker\nDB_HOST=10.0.1.90\nOUTPUT_DIR=/srv/report\nSCHEDULE=02:00\n");
       a2.vfs.mkdirp("/srv/reports", { mode: 0o755 });
-      a2.vfs.write("/srv/reports/2026-12-16.csv", "date,orders\n2026-12-16,412\n");
+      const last = IG.strftime("%F", w.now() - 29 * 3600e3); // the night before
+      a2.vfs.write(`/srv/reports/${last}.csv`, `date,orders\n${last},412\n`);
       a2.enabled["report-worker"] = true;
       // the worker reads OUTPUT_DIR from its file; the folder that is really there is /srv/reports
       a2.checks["report-worker"] = (h) => {

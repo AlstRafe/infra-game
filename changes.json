@@ -2,6 +2,24 @@
   "changes": [
     {
       "day": "2026-12-26",
+      "kind": "better",
+      "pr": [51],
+      "ja": "ターミナルの日付と時刻を本物に合わせました。障害のログは直近の日時になり、`date -d \"next monday\"`、`TZ=Asia/Tokyo date`、`journalctl --since today`、`timedatectl` で変えたタイムゾーン、`chage` で変えた期限も本物と同じように働きます。`lsb_release` も使えます。",
+      "ko": "터미널의 날짜와 시각을 실제 서버와 같게 했습니다. 장애 로그는 최근 일시로 나오고, `date -d \"next monday\"`, `TZ=Asia/Tokyo date`, `journalctl --since today`, `timedatectl`로 바꾼 시간대, `chage`로 바꾼 만료일도 실제처럼 동작합니다. `lsb_release`도 쓸 수 있습니다.",
+      "en-GB": "Dates and times in the terminal behave as on a real server. The logs of an incident are from the last few hours, and `date -d \"next monday\"`, `TZ=Asia/Tokyo date`, `journalctl --since today`, a time zone set with `timedatectl` and an expiry set with `chage` all work. `lsb_release` is there too.",
+      "zh-TW": "終端機的日期與時間比照真正的伺服器。事故的日誌會是最近的時間，`date -d \"next monday\"`、`TZ=Asia/Tokyo date`、`journalctl --since today`、用 `timedatectl` 改過的時區、用 `chage` 改過的期限都能正常運作，也可以使用 `lsb_release`。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "fix",
+      "pr": [51],
+      "ja": "スマホで、トップページのターミナルに最初のコマンドを打つと、答えが見える位置でミッションが開くようにしました（これまでは画面の外に出ていました）。",
+      "ko": "스마트폰에서 첫 페이지의 터미널에 첫 명령어를 입력하면, 결과가 보이는 위치에서 미션이 열리도록 했습니다(지금까지는 화면 밖에 있었습니다).",
+      "en-GB": "On a phone, a first command typed in the terminal on the home page now opens the mission with its answer on the screen (it used to be below the fold).",
+      "zh-TW": "在手機上，於首頁的終端機輸入第一個指令後，任務會開啟在看得到結果的位置（以前結果會在畫面之外）。"
+    },
+    {
+      "day": "2026-12-26",
       "kind": "fix",
       "pr": [50],
       "ja": "iPhone の「フルページ」など、ページ全体を写すスクリーンショットで、全ミッション・キャリア・実績・ラーニングのカードが白く抜けていたのを直しました。",

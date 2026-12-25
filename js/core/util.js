@@ -11,9 +11,22 @@
     },
   };
 
+  const DAY = 86400e3;
+  const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
   const SAFE = "bcdfghjklmnpqrstvwxz2456789";
 
   const util = {
+    /** The day, counted from 1970 (as /etc/shadow counts). */
+    day: (t) => Math.floor(t / DAY),
+    /** When a line of the journal or of syslog was written ("Dec 31 23:59:59 web-01 …"). Such a line has no year: it is
+     *  the last day of that name, so that on 1 January "Dec 31" is yesterday. NaN when the line has no time. */
+    stampTime(line, now) {
+      const m = /^(\w{3}) +(\d+) (\d\d):(\d\d):(\d\d)/.exec(line);
+      if (!m) return NaN;
+      const year = new Date(now).getUTCFullYear();
+      const at = (y) => Date.UTC(y, MONTHS.indexOf(m[1]) / 3, +m[2], +m[3], +m[4], +m[5]);
+      return at(year) > now + DAY ? at(year - 1) : at(year);
+    },
     hash(str) {
       let h = 2166136261;
       for (let i = 0; i < str.length; i++) {

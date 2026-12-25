@@ -3778,6 +3778,12 @@
           const spec = arg();
           return (x) => numCmp(spec, Math.floor((now - x.node.mtime) / 60e3));
         }
+        case "-newermt": {
+          const said = arg();
+          const at = IG.parseDate(said, now, IG.zoneFor(ctx, now));
+          if (isNaN(at)) throw new Error(`I cannot figure out how to interpret ‘${said}’ as a date or time`);
+          return (x) => x.node.mtime > at;
+        }
         case "-newer": {
           const ref = fs.node(ctx.resolve(arg()));
           return (x) => !!ref && x.node.mtime > ref.mtime;

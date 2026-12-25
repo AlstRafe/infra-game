@@ -582,6 +582,18 @@ const ODD_HASHES = [
     await phone.goto(BASE + "#/");
     await settle(phone, 500);
     await look(phone, "phone #/");
+    // the first command, typed on the home page: its answer is on the screen
+    await phone.fill("#incInput", "ls");
+    await phone.press("#incInput", "Enter");
+    await phone.waitForSelector("#viewMission:not([hidden])");
+    await settle(phone, 600);
+    const answer = await phone.evaluate(() => {
+      const box = document.getElementById("termOut").getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, text: document.getElementById("termOut").textContent };
+    });
+    if (answer.top < 0 || answer.bottom > 844 || !answer.text.includes("runbook"))
+      errors.push(`${where}: the answer to the first command is not on the screen (${answer.top} to ${answer.bottom})`);
+    await go(phone, "#/");
     for (const h of ["#/play/basics-01", "#/shift", "#/learn", "#/ref", "#/search", "#/make/new"]) {
       await go(phone, h, `phone ${h}`);
       const small = await phone.evaluate(() =>

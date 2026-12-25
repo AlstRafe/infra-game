@@ -58,7 +58,7 @@
       const h = host(w);
       h.vfs.write(
         "/etc/httpd/conf/httpd.conf",
-        `ServerRoot "/etc/httpd"\n\n# 2026-12 shop: moved from 80 to 8081 (the load balancer sends 8081 here)\nListen 8081\n\nInclude conf.modules.d/*.conf\nUser apache\nGroup apache\nServerAdmin root@localhost\n\nDocumentRoot "${ROOT}"\n<Directory "${ROOT}">\n    Options FollowSymLinks\n    AllowOverride None\n    Require all granted\n</Directory>\n\nDirectoryIndex index.html\nErrorLog "logs/error_log"\nLogLevel warn\nIncludeOptional conf.d/*.conf\n`,
+        `ServerRoot "/etc/httpd"\n\n# ${IG.strftime("%Y-%m", w.now() - 7 * 3600e3)} shop: moved from 80 to 8081 (the load balancer sends 8081 here)\nListen 8081\n\nInclude conf.modules.d/*.conf\nUser apache\nGroup apache\nServerAdmin root@localhost\n\nDocumentRoot "${ROOT}"\n<Directory "${ROOT}">\n    Options FollowSymLinks\n    AllowOverride None\n    Require all granted\n</Directory>\n\nDirectoryIndex index.html\nErrorLog "logs/error_log"\nLogLevel warn\nIncludeOptional conf.d/*.conf\n`,
         { mkdirs: true },
       );
       h.vfs.mkdirp("/var/log/httpd", { mode: 0o700 });

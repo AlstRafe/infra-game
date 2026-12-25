@@ -1126,7 +1126,7 @@ IG.i18n.add({
   "追加したいときは `-aG`（append）を使います。試験でも実務でも事故が多い箇所です。": "To add a group, use `-aG` (append). This trips people up in exams and in real work alike.",
   "パスワードのハッシュが保存されているファイルは？": "Which file holds the password hashes?",
   "`/etc/passwd` は誰でも読めるため、ハッシュは root しか読めない `/etc/shadow` にあります。": "Anyone can read `/etc/passwd`, so the hashes live in `/etc/shadow`, which only root can read.",
-  "ユーザー `bob` のアカウントを 2026-12-31 で失効させるコマンドを入力してください。": "Type the command that makes user `bob`'s account expire on 2026-12-31.",
+  "ユーザー `bob` のアカウントを 2030-12-31 で失効させるコマンドを入力してください。": "Type the command that makes user `bob`'s account expire on 2030-12-31.",
   "`chage -l bob` で現在の設定を確認できます。`-M` は最大パスワード有効日数です。": "`chage -l bob` shows the current settings. `-M` is the maximum password age in days.",
   "LDAP や Active Directory のアカウントで Linux にログインできるようにする仕組みは？": "What lets people log in to Linux with LDAP or Active Directory accounts?",
   "SSSD（PAM / NSS 経由で集中認証を利用）": "SSSD (central authentication through PAM / NSS)",

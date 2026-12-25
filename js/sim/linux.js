@@ -161,6 +161,7 @@
 
   /* ------------------------------------------------------------ packages (command → package) */
   const UBUNTU_BASE = [
+    "lsb-release",
     "bash",
     "coreutils",
     "grep",
@@ -322,6 +323,7 @@
     "telnet": "telnet",
     "systemd":
       "systemctl journalctl hostnamectl timedatectl localectl loginctl systemd-analyze systemd-run systemd-tmpfiles systemd-cgls",
+    "lsb-release": "lsb_release",
     "cron": "crontab",
     "cronie": "crontab",
     "sudo": "sudo sudoedit visudo",
@@ -512,7 +514,8 @@
       this.checks = spec.checks || {};
       this.web = spec.web || null;
       this.sshable = spec.sshable !== false;
-      this.bootAt = (world ? world.now() : Date.now()) - (spec.uptimeDays || 12) * 86400e3 - 3 * 3600e3;
+      this.bornAt = world ? world.now() : Date.now(); // when the mission opened: what happened before is counted from here
+      this.bootAt = this.bornAt - (spec.uptimeDays ?? 12) * 86400e3 - 3 * 3600e3;
       this.pg = null; // PostgreSQL: roles, databases, pg_hba.conf as loaded (sim/pg.js)
       this.pkgs = new Set((this.os === "rhel" ? RHEL_BASE : UBUNTU_BASE).concat(spec.pkgs || []));
       this.users = {};
@@ -751,6 +754,23 @@
         user === "root" || this.inGroup(user, "sudo") || this.inGroup(user, "wheel") || this.inGroup(user, "admin")
       );
     }
+    /** An account's dates as /etc/shadow keeps them, in days since 1970 (chage, passwd -S). */
+    aging(name) {
+      const u = this.users[name];
+      return (u.aging = u.aging || {
+        last: U.day(this.vfs.clock()),
+        min: 0,
+        max: 99999,
+        warn: 7,
+        inactive: "",
+        expire: "",
+      });
+    }
+    /** The account's last day has passed (chage -E). */
+    expired(name) {
+      const day = this.aging(name).expire;
+      return day !== "" && U.day(this.world ? this.world.now() : Date.now()) >= day;
+    }
     syncAccounts() {
       const v = this.vfs;
       const users = Object.entries(this.users).sort((a, b) => a[1].uid - b[1].uid);
@@ -761,7 +781,12 @@
       );
       v.write(
         "/etc/shadow",
-        users.map(([n, u]) => `${n}:${u.locked ? "!" : ""}${u.password}:19650:0:99999:7:::`).join("\n") + "\n",
+        users
+          .map(([n, u]) => {
+            const a = this.aging(n);
+            return `${n}:${u.locked ? "!" : ""}${u.password}:${a.last}:${a.min}:${a.max}:${a.warn}:${a.inactive}:${a.expire}:`;
+          })
+          .join("\n") + "\n",
         { mode: 0o640, group: this.os === "rhel" ? "root" : "shadow" },
       );
       const gs = Object.entries(this.groups).sort((a, b) => a[1].gid - b[1].gid);
@@ -916,7 +941,7 @@
       );
       v.write(
         "/etc/sudoers.d/90-cloud-init-users",
-        `# Created by cloud-init v. 24.1.3 on Mon, 12 Oct 2026 00:11:42 +0000\n\n# User rules for ${this.user}\n${this.user} ALL=(ALL) NOPASSWD:ALL\n`,
+        `# Created by cloud-init v. 24.1.3 on ${IG.strftime("%a, %d %b %Y", v.clock())} 00:11:42 +0000\n\n# User rules for ${this.user}\n${this.user} ALL=(ALL) NOPASSWD:ALL\n`,
         { mode: 0o440 },
       );
       if (ubuntu)
@@ -962,7 +987,7 @@
         `systemd[1]: Started ${this.os === "ubuntu" ? "ssh.service - OpenBSD Secure Shell server" : "sshd.service - OpenSSH server daemon"}.`,
         "systemd[1]: Started cron.service - Regular background program processing daemon.",
         `CRON[${pidSeed + 400}]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)`,
-        `systemd-timesyncd[${pidSeed + 7}]: Initial clock synchronization to Sat 2026-10-24 00:05:13.004822 UTC.`,
+        `systemd-timesyncd[${pidSeed + 7}]: Initial clock synchronization to ${IG.strftime("%a %F %T", this.bornAt - 3600e3)}.004822 UTC.`,
       ];
     }
     appendLog(path, lines) {
