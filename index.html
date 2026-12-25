@@ -20,19 +20,23 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121315'/%3E%3Cpath d='M8 21l8-4 8 4-8 4z' fill='%23ececed'/%3E%3Cpath d='M8 15l8-4 8 4-8 4z' fill='%23ec915e'/%3E%3Cpath d='M8 9l8-4 8 4-8 4z' fill='%23a3a5ab'/%3E%3C/svg%3E">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="./css/fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./css/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./css/fonts/plex-mono-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./css/app.css">
   <script src="./js/core/i18n.js"></script>
   <script src="./js/core/theme.js"></script>
+  <script src="./js/core/first.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">本文へ移動</a>
   <header class="topbar">
-    <a class="portal-link" id="portalLink" href="../" title="サイト一覧へ戻る" hidden><span aria-hidden="true">←</span><span class="portal-text">サイト一覧</span></a>
+    <a class="portal-link" id="portalLink" href="../" title="サイト一覧へ戻る"><span aria-hidden="true">←</span><span class="portal-text">サイト一覧</span></a>
     <a class="brand" href="#/" aria-label="CoreLab ホーム">
       <span class="brand-text">CoreLab</span>
     </a>
     <nav class="topnav" aria-label="メイン">
-      <a class="nav-portal" id="portalTab" href="../" hidden>サイト一覧</a>
+      <a class="nav-portal" id="portalTab" href="../">サイト一覧</a>
       <a href="#/" data-nav="home">ミッション</a>
       <a href="#/shift" data-nav="shift">当番</a>
       <a href="#/learn" data-nav="learn">ラーニング</a>
@@ -42,12 +46,12 @@
     </nav>
     <button type="button" class="search-btn" id="searchBtn" title="コマンドを検索（Ctrl+K または /）" aria-label="コマンドを検索" aria-keyshortcuts="Control+K /"><span aria-hidden="true">⌕</span><span class="search-label">コマンド検索</span><kbd>Ctrl K</kbd></button>
     <div class="profile" id="profileChip" title="キャリア">
-      <span class="rank-badge" id="rankBadge">Lv1</span>
-      <span class="profile-text"><strong id="rankName">見習いオペレーター</strong><span class="xpbar"><i id="xpFill"></i></span><small id="xpText">0 XP</small></span>
+      <span class="rank-badge draft" id="rankBadge"><span>Lv1</span></span>
+      <span class="profile-text"><strong class="draft" id="rankName">見習い<wbr>オペレーター</strong><span class="xpbar"><i id="xpFill"></i></span><small class="draft" id="xpText">0 / 300 XP</small></span>
     </div>
     <button type="button" class="howto-top" id="howtoTop" title="遊び方" aria-label="遊び方"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.6M12 17v.5"/></svg></button>
     <button type="button" class="theme-btn" id="themeBtn" aria-label="ダークモード 自動（端末の設定に合わせる）、押すと切り替え" title="ダークモード 自動（端末の設定に合わせる）、押すと切り替え"><svg class="t-auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><svg class="t-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg><svg class="t-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
-    <details class="lang" id="langMenu"></details>
+    <details class="lang draft" id="langMenu"><summary title="言語" aria-label="言語: 日本語"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"></path></svg><span>日本語</span></summary><ul><li><a href="?lang=ja" lang="ja" hreflang="ja" aria-current="true">日本語</a></li><li><a href="?lang=ko" lang="ko" hreflang="ko">한국어</a></li><li><a href="?lang=en-GB" lang="en-GB" hreflang="en-GB">English</a></li><li><a href="?lang=zh-TW" lang="zh-TW" hreflang="zh-TW">中文</a></li></ul></details>
   </header>
 
   <main id="main">
@@ -56,17 +60,17 @@
       <div class="desk">
         <aside class="queue" aria-labelledby="queueTitle">
           <h1 id="queueTitle">いま鳴っている障害</h1>
-          <p class="queue-lead">ブラウザの中のサーバーで起きている障害を、本物と同じコマンドで直します。何を打っても大丈夫です。</p>
-          <ol class="alerts" id="alertList"></ol>
+          <p class="queue-lead">ブラウザの<wbr>中の<wbr>サーバーで<wbr>起きている<wbr>障害を、本物と<wbr>同じ<wbr>コマンドで<wbr>直します。<wbr>何を<wbr>打っても<wbr>大丈夫です。</p>
+          <ol class="alerts draft" id="alertList"><li><button type="button" class="alert" data-alert="basics-01" aria-pressed="true"><span class="sev s1">SEV3</span><span><b>初日の<wbr>当番</b><small>Linux<span class="t">目標時間&nbsp;4:00</span></small></span></button></li><li><button type="button" class="alert" data-alert="docker-01" aria-pressed="false"><span class="sev s1">SEV3</span><span><b>はじめての<wbr>コンテナ</b><small>Docker<span class="t">目標時間&nbsp;4:00</span></small></span></button></li><li><button type="button" class="alert" data-alert="harbor-01" aria-pressed="false"><span class="sev s1">SEV3</span><span><b>社内<wbr>レジストリへ push</b><small>Harbor<span class="t">目標時間&nbsp;5:00</span></small></span></button></li><li><button type="button" class="alert" data-alert="k8s-01" aria-pressed="false"><span class="sev s1">SEV3</span><span><b>キャパシティを<wbr>復旧せよ</b><small>Kubernetes<span class="t">目標時間&nbsp;5:00</span></small></span></button></li><li><button type="button" class="alert" data-alert="ocp-01" aria-pressed="false"><span class="sev s1">SEV3</span><span><b>はじめての OpenShift</b><small>OpenShift<span class="t">目標時間&nbsp;6:00</span></small></span></button></li><li><button type="button" class="alert" data-alert="aws-01" aria-pressed="false"><span class="sev s1">SEV3</span><span><b>EKS&nbsp;クラスタに<wbr>つなげ</b><small>AWS<span class="t">目標時間&nbsp;6:00</span></small></span></button></li></ol>
           <p class="queue-more"><a href="#/shift">当番に入る</a><a href="#/" data-jump="allMissions">全ミッション</a></p>
         </aside>
         <section class="incident" aria-labelledby="incTitle">
           <header class="inc-head">
-            <div><h2 id="incTitle"></h2><p id="incSummary"></p></div>
-            <p class="inc-par"><span>目標時間</span><b id="incPar"></b></p>
+            <div><h2 class="draft" id="incTitle">初日の<wbr>当番</h2><p class="draft" id="incSummary">ターミナルの<wbr>基本操作で<wbr>ログを<wbr>調べ、<wbr>障害の<wbr>発生源を<wbr>報告する</p></div>
+            <p class="inc-par"><span>目標時間</span><b class="draft" id="incPar">4:00</b></p>
           </header>
           <div class="inc-term" id="incTerm">
-            <div class="inc-out" id="incOut"></div>
+            <div class="inc-out draft" id="incOut"><p>CoreLab&nbsp;へ<wbr>ようこそ。<wbr>あなたは<wbr>今日から<wbr>インフラ運用<wbr>チームの<wbr>一員です。</p><p>さっそく<wbr>当番の<wbr>引き継ぎメモが<wbr>届きました。<wbr>「決済まわりで<wbr>エラーが<wbr>増えている<wbr>気が<wbr>する。<wbr>ログを<wbr>見て、<wbr>どの<wbr>サービスが<wbr>原因か<wbr>報告して<wbr>ほしい」</p><p>下の<wbr>ターミナルに<wbr>コマンドを<wbr>入力して<wbr>進めます。<wbr>まずは ls&nbsp;で<wbr>手元の<wbr>ファイルを<wbr>眺めてみましょう。</p></div>
             <form class="inc-in" id="incForm" autocomplete="off">
               <label class="prompt" for="incInput" id="incPrompt">operator@bastion:~$</label>
               <input type="text" id="incInput" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="コマンド入力" placeholder="コマンドを入力">
@@ -74,9 +78,9 @@
             </form>
           </div>
           <div class="inc-foot">
-            <div><h3>やること</h3><ol id="incGoals"></ol></div>
-            <div><h3>最初の 1 行</h3><p id="incFirst"></p></div>
-            <div><h3>詰まったら</h3><p>目標ごとにヒントが 3 段階。最後は答えも見られます。</p><p><button class="link-btn" id="homeHowto" type="button">遊び方</button></p></div>
+            <div><h3>やること</h3><ol class="draft" id="incGoals"><li>手順書を<wbr>読む</li><li>ERROR&nbsp;の<wbr>行を<wbr>抜き出す</li><li>原因サービスを<wbr>報告する</li></ol></div>
+            <div><h3>最初の 1 行</h3><p class="draft" id="incFirst"><button type="button" class="run-first" data-first="ls" title="押すと、このコマンドから始まります"><code>ls</code></button></p></div>
+            <div><h3>詰まったら</h3><p id="incHelp">目標ごとに<wbr>ヒントが 3&nbsp;段階。<wbr>最後は<wbr>答えも<wbr>見られます。</p><p><button class="link-btn" id="homeHowto" type="button">遊び方</button></p></div>
           </div>
         </section>
         <aside class="floor" aria-labelledby="dcTitle">
@@ -85,7 +89,7 @@
             <canvas id="dcHome" class="dc-canvas" role="img" aria-label="あなたのデータセンター（クリアしたミッションに応じて設備が稼働します）"></canvas>
             <div class="dc-tip" id="homeTip" hidden></div>
           </div>
-          <dl class="log" id="homeLog"></dl>
+          <dl class="log draft" id="homeLog"><div><dt>直した<wbr>障害</dt><dd>0 / 36</dd></div><div><dt>いまの<wbr>ランク</dt><dd>見習い<wbr>オペレーター<small>0 / 300 XP</small></dd></div></dl>
         </aside>
       </div>
 
@@ -126,7 +130,7 @@
     <section id="viewShift" class="view" aria-label="当番" hidden>
       <div class="learn-head">
         <h1>当番に入る</h1>
-        <p class="lead">決めた時間のあいだ、障害が 1 件ずつ鳴ります。1 つ直すとすぐ次が来ます。終わると、何件直せたか、直すまでに平均何分かかったかが出ます。</p>
+        <p class="lead">決めた<wbr>時間の<wbr>あいだ、<wbr>障害が 1&nbsp;件ずつ<wbr>鳴ります。<wbr>1&nbsp;つ直すと<wbr>すぐ<wbr>次が<wbr>来ます。<wbr>終わると、<wbr>何件直せたか、<wbr>直すまでに<wbr>平均何分かかったかが<wbr>出ます。</p>
       </div>
       <div id="shiftBody"></div>
     </section>
@@ -135,7 +139,7 @@
     <section id="viewLearn" class="view" aria-label="ラーニング" hidden>
       <div class="learn-head">
         <h1 id="learnTitle">分野ごとの学習問題</h1>
-        <p class="lead" id="learnLead">ミッションに必要な知識を、入門からエキスパートまで 5 段階で。すべての問題に公式ドキュメントの出典が付いています。</p>
+        <p class="lead" id="learnLead">ミッションに<wbr>必要な<wbr>知識を、<wbr>入門から<wbr>エキスパートまで 5&nbsp;段階で。<wbr>すべての<wbr>問題に<wbr>公式<wbr>ドキュメントの<wbr>出典が<wbr>付いています。</p>
         <div class="learn-crumb" id="learnCrumb" hidden></div>
       </div>
       <div id="learnBody"></div>
@@ -159,7 +163,7 @@
     <section id="viewRef" class="view" aria-label="コマンド辞典" hidden>
       <div class="learn-head">
         <h1>コマンド辞典</h1>
-        <p class="lead">「このコマンドは何？」も「〇〇したいときは何を打つ？」も、ここで。使用例・関連コマンド・使うレシピ・学習問題・公式ドキュメントまで一度にたどれます。</p>
+        <p class="lead">「この<wbr>コマンドは<wbr>何？」&#8288;も<wbr>「〇〇したい<wbr>ときは<wbr>何を<wbr>打つ？」&#8288;も、<wbr>ここで。<wbr>使用例・<wbr>関連コマンド・<wbr>使う<wbr>レシピ・<wbr>学習問題・<wbr>公式<wbr>ドキュメントまで<wbr>一度に<wbr>たどれます。</p>
       </div>
       <div id="refPage"></div>
     </section>
@@ -168,7 +172,7 @@
     <section id="viewChanges" class="view" aria-label="リリースノート" hidden>
       <div class="learn-head">
         <h1>リリースノート</h1>
-        <p class="lead">CoreLab で変わったことを、新しい順に載せています。番号は GitHub の変更（プルリクエスト）です。</p>
+        <p class="lead">CoreLab&nbsp;で<wbr>変わった<wbr>ことを、<wbr>新しい<wbr>順に<wbr>載せています。<wbr>番号は GitHub&nbsp;の<wbr>変更<wbr>（プルリクエスト）&#8288;です。</p>
         <p class="note-more" id="changesPortal" hidden><a href="../changes">ほかのサイトのリリースノート</a></p>
       </div>
       <div id="changesBody"></div>
@@ -178,7 +182,7 @@
     <section id="viewSurvey" class="view" aria-label="インフラ業務の力だめし" hidden>
       <div class="learn-head">
         <h1>インフラ業務の力だめし</h1>
-        <p class="lead">前半の 12 問は現場でよくある場面の判断、後半の 3 問は仕事の進め方です。わからない問題はとばせます。</p>
+        <p class="lead">前半の 12&nbsp;問は<wbr>現場で<wbr>よく<wbr>ある<wbr>場面の<wbr>判断、<wbr>後半の 3&nbsp;問は<wbr>仕事の<wbr>進め方です。<wbr>わからない<wbr>問題は<wbr>とばせます。</p>
       </div>
       <div class="sv" id="surveyBody"></div>
     </section>
@@ -187,7 +191,7 @@
     <section id="viewMake" class="view" aria-label="ミッションを作る" hidden>
       <div class="learn-head">
         <h1>ミッションを作る</h1>
-        <p class="lead">フリーラボの環境にファイルや壊れた設定を仕込み、目標を決めて、自分だけのミッションにします。作ったミッションはこのブラウザに保存され、共有リンクで人に渡せます。</p>
+        <p class="lead">フリーラボの<wbr>環境に<wbr>ファイルや<wbr>壊れた<wbr>設定を<wbr>仕込み、<wbr>目標を<wbr>決めて、<wbr>自分だけの<wbr>ミッションにします。<wbr>作った<wbr>ミッションは<wbr>この<wbr>ブラウザに<wbr>保存され、<wbr>共有リンクで<wbr>人に<wbr>渡せます。</p>
       </div>
       <div id="makeBody"></div>
     </section>

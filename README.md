@@ -103,6 +103,7 @@ css/fonts/            IBM Plex Mono / Sans（ラテン文字だけ。OFL）
 js/core/util.js       共通処理・YAML パーサ/シリアライザ・仮想ファイルシステム
 js/core/i18n.js       言語の選択と翻訳（IG.t・IG.i18n.deep・言語メニュー。下の「言語」を参照）
 js/core/theme.js      ダーク/ライトの切り替え（自動→オフ→オン。localStorage "theme" は Home Page の全サイト共通）
+js/core/first.js      最初の描画が知っておくこと（開く画面・保存データの有無・サイト一覧の中か）。トップの最初の画面は tools/desk.js が index.html に書いてある
 js/i18n/<言語>/*.js   翻訳（ko / en-GB / zh-TW。ui・sim・missions・learn・ref の 5 ファイル）
 js/sim/               シミュレーションモデル（DOM 非依存）
   images.js           イメージカタログとコンテナ起動判定
@@ -140,6 +141,7 @@ tests/run-ref.js      コマンド辞典の検証（全コマンドの収録・�
 tests/run-i18n.js     翻訳の検証（訳のない文・{名前} の欠け・各言語で全ミッションが解けるか・portal.json・用語集どおりの訳語・ターミナル出力に日本語が残らないか）
 tests/run-wrap.js     改行してよい場所の検証（かつて単語の途中で切れた文）
 tests/run-find.js     find.json が今の内容どおりか、アドレスが実在するか
+tests/run-fonts.js    書体のファイル（ブラウザが 1 年持つので、中身を変えたら名前も変える）と、その先読み
 tests/run-ui.js       実際のブラウザで全画面を操作（4 言語）: スクリプトエラーゼロ、ko / en-GB / zh-TW の画面に日本語が残らないか、壊れたアドレスや壊れた保存データでも止まらないか
 ```
 
@@ -173,6 +175,7 @@ npm run format    # Prettier で整形
 npm run lint      # 整形済みかの確認と ESLint（警告 0 件まで）と TypeScript の型チェック（tsc -p .）
 npm test          # 上のテストをすべて
 npm run find      # find.json を作り直す（ミッション・問題集・資格・辞典・その訳を変えたとき）
+npm run desk      # トップの最初の画面を index.html と js/i18n/*/desk.js に書き直す（各分野の 1 本目のミッションの文や、そこの画面の文を変えたとき）
 ```
 
 GitHub に push すると Actions（`.github/workflows/ci.yml`）が `npm test` と `npm run lint`（警告 0 件まで）を通します。VM は master を 1 分以内に配信するので、赤くなったらすぐ直してください。
@@ -270,6 +273,7 @@ IG.registerMission({
 - コードの文は `IG.t('〜を表示する')`、差し込みは `IG.t('{n} 件', { n })`（画面のコードでは `T(...)`）
 - ミッション・学習問題・辞典のデータは登録時に `IG.i18n.deep()` が訳すので、そのまま日本語で書けばよい。`id`・`solution`・`cmd`・`a`・`ok` などターミナルに打つ値は訳しません（一覧は `js/core/i18n.js` の `KEEP`）
 - `index.html` の文は起動時に訳します。中にタグを含む文は要素に `data-i18n` を付けて丸ごと 1 文にします
+- トップの最初の画面（`index.html` の class `draft`）と見出しの下の文は、スクリプトが描くとおりの形で先に書いてあります（日本語は `index.html`、ほかは `js/i18n/<言語>/desk.js`）。手では直さず `npm run desk` で書き直します
 - 選んだ言語は Cookie `lang` に入り、Home Page の他のサイトと共有されます（単体で開いたときは localStorage にも保存）
 
 日本語の文を足したり変えたりしたら、ko / en-GB / zh-TW の 3 ファイルすべてに同じ日本語をキーにした訳を足し、`node tests/run-i18n.js` を実行してください（訳のない文を一覧します）。表記は en-GB が英国式（centre・licence・optimise）、zh-TW が台湾の用語（伺服器・連接埠・映像倉庫）、`{名前}` とコマンド・パス・コードは訳さずそのまま。辞典の検索語（`k`）は各言語の言い換えを空白区切りで書きます。

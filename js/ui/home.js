@@ -10,6 +10,9 @@
   // how loud an incident rings: from the mission's difficulty
   const SEV = ["", "SEV3", "SEV2", "SEV1"];
 
+  // unless it says so already: a new visitor's desk stands in the page from the start (tools/desk.js)
+  const put = (id, html) => IG.wrap.put($(id), html);
+
   IG.Home = function (ctx) {
     const { progress, fmtTime, starText, inlineCode, trackOf } = ctx;
     let view = null; // the data center's canvas
@@ -41,25 +44,30 @@
         const nx = ctx.nextMission();
         picked = (list.find((m) => nx && m.id === nx.id) || list[0]).id;
       }
-      $("alertList").innerHTML = list
-        .map(
-          (m) => `<li><button type="button" class="alert" data-alert="${m.id}" aria-pressed="${m.id === picked}">
+      put(
+        "alertList",
+        list
+          .map(
+            (m) => `<li><button type="button" class="alert" data-alert="${m.id}" aria-pressed="${m.id === picked}">
             <span class="sev s${m.difficulty}">${SEV[m.difficulty]}</span>
             <span><b>${esc(m.title)}</b><small>${esc(place(m))}<span class="t">${T("目標時間 {time}", { time: fmtTime(m.par) })}</span></small></span>
           </button></li>`,
-        )
-        .join("");
+          )
+          .join(""),
+      );
       renderIncident(IG.mission(picked));
     }
     function renderIncident(m) {
-      $("incTitle").textContent = m.title;
-      $("incSummary").textContent = m.summary;
-      $("incPar").textContent = fmtTime(m.par);
-      $("incOut").innerHTML = m.story.map((p) => `<p>${inlineCode(p, true)}</p>`).join("");
-      $("incGoals").innerHTML = m.objectives.map((o) => `<li>${esc(o.title)}</li>`).join("");
+      put("incTitle", esc(m.title));
+      put("incSummary", esc(m.summary));
+      put("incPar", fmtTime(m.par));
+      put("incOut", m.story.map((p) => `<p>${inlineCode(p, true)}</p>`).join(""));
+      put("incGoals", m.objectives.map((o) => `<li>${esc(o.title)}</li>`).join(""));
       const line = firstLine(m);
-      $("incFirst").innerHTML =
-        `<button type="button" class="run-first" data-first="${esc(line)}" title="${T("押すと、このコマンドから始まります")}"><code>${esc(line)}</code></button>`;
+      put(
+        "incFirst",
+        `<button type="button" class="run-first" data-first="${esc(line)}" title="${T("押すと、このコマンドから始まります")}"><code>${esc(line)}</code></button>`,
+      );
       $("incInput").value = "";
     }
 
@@ -84,7 +92,7 @@
         T("いまのランク"),
         `${esc(r.cur.name)}${r.next ? `<small>${progress.data.xp} / ${r.next.xp} XP</small>` : ""}`,
       ]);
-      $("homeLog").innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("");
+      put("homeLog", rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join(""));
     }
 
     function renderTracks() {

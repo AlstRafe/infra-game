@@ -44,6 +44,8 @@
   // One column: phones, held sideways too (the same condition in css/app.css). A field takes the focus there only when it
   // is touched: the focus opens a keyboard over half of the screen.
   const ONE_COLUMN = window.matchMedia("(max-width: 820px), (max-height: 500px)");
+  // One of the sites of a list (js/core/first.js): the way back to it, its release notes and its skills check
+  const IN_LIST = document.documentElement.classList.contains("in-list");
 
   /* ------------------------------------------------------------ helpers */
   function toast(msg, good) {
@@ -78,6 +80,7 @@
   ];
   function showView(id) {
     for (const v of VIEWS) $(v).hidden = v !== id;
+    delete document.documentElement.dataset.opening; // from here on the screen is ours (js/core/first.js)
   }
   function nextMission() {
     for (const t of IG.tracks) for (const m of IG.missionsOf(t.id)) if (!progress.cleared(m.id)) return m;
@@ -94,11 +97,12 @@
   /* ------------------------------------------------------------ profile */
   function renderProfile() {
     const r = progress.rank();
-    $("rankBadge").innerHTML = `<span>Lv${r.idx + 1}</span>`;
+    const { put } = IG.wrap;
+    put($("rankBadge"), `<span>Lv${r.idx + 1}</span>`);
     $("rankBadge").style.setProperty("--pct", r.pct + "%");
-    $("rankName").textContent = r.cur.name;
+    put($("rankName"), esc(r.cur.name));
     $("xpFill").style.width = r.pct + "%";
-    $("xpText").textContent = r.next ? `${progress.data.xp} / ${r.next.xp} XP` : `${progress.data.xp} XP · MAX`;
+    put($("xpText"), r.next ? `${progress.data.xp} / ${r.next.xp} XP` : `${progress.data.xp} XP · MAX`);
     $("profileChip").title = r.next
       ? T("次のランク「{rank}」まで {xp} XP", { rank: r.next.name, xp: r.next.xp - progress.data.xp })
       : T("最高ランク到達");
@@ -1714,7 +1718,7 @@
     const C = IG.changes;
     const lang = IG.i18n.lang;
     document.title = `${C.TITLE[lang]} | CoreLab`;
-    $("changesPortal").hidden = !$("portalLink") || $("portalLink").hidden;
+    $("changesPortal").hidden = !IN_LIST;
     const body = $("changesBody");
     changesRead =
       changesRead ||
@@ -1844,7 +1848,7 @@
         if ($("viewSurvey").hidden) return;
         window.Survey.mount(box, window.SURVEY, {
           base: location.pathname.replace(/[^/]*$/, ""), // the summary on the site list links back here
-          home: $("portalLink").hidden ? "" : "../survey",
+          home: IN_LIST ? "../survey" : "",
           facts: surveyFacts,
           measured: surveyMeasured,
           done: surveyDone,
@@ -2096,7 +2100,7 @@
   // The language: the text written in index.html, and the menu (a choice reloads the page with ?lang=, keeping the screen)
   IG.i18n.page(document.body);
   IG.wrap.start(); // natural line breaks in Japanese and Chinese, from here on (js/ui/wrap.js)
-  $("langMenu").innerHTML = IG.i18n.menu();
+  IG.wrap.put($("langMenu"), IG.i18n.menu());
   $("langMenu").addEventListener("click", (e) => {
     const a = e.target.closest("a[hreflang]");
     if (a) a.href = `?lang=${a.hreflang}${location.hash}`;
@@ -2135,9 +2139,6 @@
   barSize.observe(topbar);
   barSize.observe(topnav);
   new MutationObserver(fitBar).observe(topbar, { childList: true });
-  // Served under a sub-path of a site list (e.g. /infra/ on this PC's front page)? Then offer the way back to it.
-  if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname))
-    $("portalLink").hidden = $("portalTab").hidden = false;
   $("homeHowto").onclick = () => {
     $("howtoModal").hidden = false;
   };

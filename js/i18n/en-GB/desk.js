@@ -1,0 +1,23 @@
+// The first screen of the front page as it ends up in this language. Written by tools/desk.js (npm run desk).
+IG.i18n.desk({
+  "#rankBadge": "<span>Lv1</span>",
+  "#rankName": "Trainee Operator",
+  "#xpText": "0 / 300 XP",
+  "#langMenu": "<summary title=\"language\" aria-label=\"language: English\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z\"></path></svg><span>English</span></summary><ul><li><a href=\"?lang=ja\" lang=\"ja\" hreflang=\"ja\">日本語</a></li><li><a href=\"?lang=ko\" lang=\"ko\" hreflang=\"ko\">한국어</a></li><li><a href=\"?lang=en-GB\" lang=\"en-GB\" hreflang=\"en-GB\" aria-current=\"true\">English</a></li><li><a href=\"?lang=zh-TW\" lang=\"zh-TW\" hreflang=\"zh-TW\">中文</a></li></ul>",
+  "#alertList": "<li><button type=\"button\" class=\"alert\" data-alert=\"basics-01\" aria-pressed=\"true\"><span class=\"sev s1\">SEV3</span><span><b>First day on call</b><small>Linux<span class=\"t\">Target 4:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"docker-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>Your first container</b><small>Docker<span class=\"t\">Target 4:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"harbor-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>Push to the in-house registry</b><small>Harbor<span class=\"t\">Target 5:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"k8s-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>Restore the capacity</b><small>Kubernetes<span class=\"t\">Target 5:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"ocp-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>Your first OpenShift</b><small>OpenShift<span class=\"t\">Target 6:00</span></small></span></button></li><li><button type=\"button\" class=\"alert\" data-alert=\"aws-01\" aria-pressed=\"false\"><span class=\"sev s1\">SEV3</span><span><b>Connect to the EKS cluster</b><small>AWS<span class=\"t\">Target 6:00</span></small></span></button></li>",
+  "#incTitle": "First day on call",
+  "#incSummary": "Use basic terminal commands to search the logs and report where the outage comes from",
+  "#incPar": "4:00",
+  "#incOut": "<p>Welcome to CoreLab. From today you are part of the infrastructure operations team.</p><p>The on-call handover note has already arrived: “Errors seem to be going up around payments. Have a look at the logs and tell us which service is behind it.”</p><p>You play by typing commands into the terminal below. Start by looking at your files with ls.</p>",
+  "#incGoals": "<li>Read the runbook</li><li>Pull out the ERROR lines</li><li>Report the faulty service</li>",
+  "#incFirst": "<button type=\"button\" class=\"run-first\" data-first=\"ls\" title=\"Starts with this command\"><code>ls</code></button>",
+  "#homeLog": "<div><dt>Incidents fixed</dt><dd>0 / 36</dd></div><div><dt>Rank</dt><dd>Trainee Operator<small>0 / 300 XP</small></dd></div>",
+  "#incHelp": "Three steps of hints per objective, and the answer after that.",
+  ".queue-lead": "Servers inside your browser have broken. Fix them with the same commands you would use for real. Nothing you type can do harm.",
+  "#viewShift .lead": "Incidents ring one at a time for as long as you choose. Fix one and the next comes straight in. At the end you see how many you fixed and your average time to fix.",
+  "#viewLearn .lead": "The knowledge the missions need, in five levels from introduction to expert. Every question cites the official documentation.",
+  "#viewRef .lead": "“What does this command do?” and “What do I type to …?” are both answered here, with examples, related commands, recipes, practice questions and the official documentation all in one place.",
+  "#viewChanges .lead": "What changed in CoreLab, newest first. The numbers are the changes (pull requests) on GitHub.",
+  "#viewSurvey .lead": "The first 12 questions are judgement calls that come up on the job; the last three are about how you work. Skip any you don't know.",
+  "#viewMake .lead": "Plant files or broken settings in the free lab, set objectives, and it becomes your own mission. Missions are saved in this browser and can be handed to others with a share link.",
+});

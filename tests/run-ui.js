@@ -213,6 +213,17 @@ const ODD_HASHES = [
       await page.press("#termInput", key);
     }
 
+    // 0. the first screen is written in the page (tools/desk.js) as the scripts draw it. Other engines get one more script
+    // that writes there (home-page tests/ui/engine.js), so only here
+    if (!process.env.ENGINE) {
+      const old = await require("../tools/desk.js").stale(browser, BASE, [lang]);
+      report(
+        "first screen",
+        old.map((file) => `${file} is not what the scripts draw: npm run desk`),
+        "as written in the page",
+      );
+    }
+
     const page = await newPage();
     where = "load";
     await page.goto(BASE + "#/");
