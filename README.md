@@ -133,6 +133,7 @@ js/ui/app.js          画面制御（ミッション・ターミナル・エデ�
 js/ui/wrap.js         日本語・中国語の自然な改行（文節で折り返す）と、-h・web-21 などを途中で切らない印
 portal.json           サイト一覧（Home Page）の CoreLab カードに出す「すぐ遊べるミッション」
 find.json             全サイトの検索（Home Page の Ctrl+K）に渡す一覧（ミッション・問題集・資格・レシピ・コマンド、4 言語）。tools/find.js が作る
+app/                  ホーム画面に追加したとき（Android、PC の Chrome・Edge）の名前・アイコン・長押しのメニュー（<言語>.json。js/core/i18n.js が選ぶ）
 og.png                リンクを貼ったときのプレビュー画像（1200×630。index.html の og:image）/ apple-touch-icon.png ホーム画面のアイコン
 tests/run-solutions.js 全ミッションの模範解答を自動プレイして解けることを検証（portal.json のミッションも確認）
 tests/run-linux.js    Linux シミュレータの回帰テスト（実機の出力・エラー・終了コードと照合）

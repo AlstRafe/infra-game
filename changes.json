@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "day": "2026-12-26",
+      "kind": "new",
+      "pr": [48],
+      "ja": "CoreLab を、Android のホーム画面や PC の Chrome・Edge にアプリとして追加できます（ブラウザーのメニューの「ホーム画面に追加」「インストール」）。アイコンの長押しで、ミッション・当番・ラーニング・コマンド辞典を直接開けます。",
+      "ko": "CoreLab을 Android 홈 화면이나 PC의 Chrome·Edge에 앱으로 추가할 수 있습니다(브라우저 메뉴의 ‘홈 화면에 추가’, ‘설치’). 아이콘을 길게 누르면 미션·당번·학습·명령어 사전을 바로 열 수 있습니다.",
+      "en-GB": "You can add CoreLab as an app to an Android home screen or to Chrome or Edge on a PC (“Add to Home screen” or “Install” in the browser's menu). Press and hold its icon to open the missions, the shift, Learning or the command reference.",
+      "zh-TW": "可以把 CoreLab 當成應用程式加入 Android 主畫面，或加入電腦的 Chrome、Edge（瀏覽器選單的「加到主畫面」「安裝」）。長按圖示，就能直接開啟任務、值班、學習和指令辭典。"
+    },
+    {
       "day": "2026-12-25",
       "kind": "fix",
       "pr": [47],

@@ -224,6 +224,8 @@
     const base = /** @type {HTMLScriptElement} */ (doc.currentScript).src.replace(/js\/core\/i18n\.js(\?.*)?$/, "");
     if (I.lang !== "ja") {
       doc.documentElement.classList.add("i18n-wait");
+      const app = /** @type {HTMLLinkElement | null} */ (doc.head.querySelector("link[rel=manifest]"));
+      if (app) app.href = `${base}app/${I.lang}.json`;
       for (const p of ["desk", ...PACKS])
         doc.write(`<script src="${base}js/i18n/${I.lang}/${p}.js" defer fetchpriority="high"></script>`);
     }

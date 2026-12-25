@@ -1,0 +1,49 @@
+{
+  "name": "CoreLab",
+  "short_name": "CoreLab",
+  "description": "インフラ運用トレーニングゲーム",
+  "lang": "ja",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#121315",
+  "theme_color": "#15171a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "ミッション",
+      "url": "../#/"
+    },
+    {
+      "name": "当番",
+      "url": "../#/shift"
+    },
+    {
+      "name": "ラーニング",
+      "url": "../#/learn"
+    },
+    {
+      "name": "コマンド辞典",
+      "url": "../#/ref"
+    }
+  ]
+}

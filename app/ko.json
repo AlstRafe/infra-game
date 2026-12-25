@@ -1,0 +1,49 @@
+{
+  "name": "CoreLab",
+  "short_name": "CoreLab",
+  "description": "인프라 운영 트레이닝 게임",
+  "lang": "ko",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#121315",
+  "theme_color": "#15171a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "미션",
+      "url": "../#/"
+    },
+    {
+      "name": "당번",
+      "url": "../#/shift"
+    },
+    {
+      "name": "학습",
+      "url": "../#/learn"
+    },
+    {
+      "name": "명령어 사전",
+      "url": "../#/ref"
+    }
+  ]
+}
