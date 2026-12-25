@@ -183,8 +183,8 @@ const ODD_HASHES = [
       if (verbose) console.log(`      (${part}: ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
       t0 = Date.now();
     };
-    async function newPage(init, viewport = { width: 1366, height: 860 }) {
-      const ctx = await browser.newContext({ viewport, acceptDownloads: true });
+    async function newPage(init, viewport = { width: 1366, height: 860 }, hasTouch = false) {
+      const ctx = await browser.newContext({ viewport, hasTouch, acceptDownloads: true });
       await ctx.addCookies([{ name: "lang", value: lang, url: BASE }]);
       if (init) await ctx.addInitScript(init);
       const page = await ctx.newPage();
@@ -548,12 +548,24 @@ const ODD_HASHES = [
     }
 
     // 6. a phone
-    const phone = await newPage(null, { width: 390, height: 844 });
+    const phone = await newPage(null, { width: 390, height: 844 }, true);
     where = "phone";
     await phone.goto(BASE + "#/");
     await settle(phone, 500);
     await look(phone, "phone #/");
-    for (const h of ["#/play/basics-01", "#/shift", "#/learn", "#/ref"]) await go(phone, h, `phone ${h}`);
+    for (const h of ["#/play/basics-01", "#/shift", "#/learn", "#/ref", "#/search", "#/make/new"]) {
+      await go(phone, h, `phone ${h}`);
+      const small = await phone.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            "textarea, select, input:not([type=checkbox], [type=radio], [type=range], [type=file])",
+          ),
+        ]
+          .filter((field) => parseFloat(window.getComputedStyle(field).fontSize) < 16)
+          .map((field) => field.id || field.getAttribute("name") || field.className),
+      );
+      if (small.length) errors.push(`${where}: iOS zooms into a field under 16 px: ${small.join(", ")}`);
+    }
     // the last mission of a track straight from a link, with the goal at hand in the terminal
     await go(phone, "#/play/basics-13", "phone #/play/basics-13");
     if (!(await phone.isVisible("#termGoal"))) errors.push(`${where}: no goal in the terminal`);
@@ -577,6 +589,12 @@ const ODD_HASHES = [
       });
       if (over > 0) errors.push(`${where}: ${over} px wider than the screen`);
     }
+    // held sideways there is no room beside anything: the terminal has the height of the screen under the briefing
+    await phone.evaluate(() => (document.documentElement.style.zoom = ""));
+    await phone.setViewportSize({ width: 844, height: 390 });
+    await go(phone, "#/play/basics-02", "phone, sideways #/play/basics-02");
+    const lines = await phone.evaluate(() => document.getElementById("termOut").clientHeight);
+    if (lines < 100) errors.push(`${where}: ${lines} px for the lines of the terminal`);
     await phone.context().close();
 
     // 7. the top bar gives way step by step, so that no name in it is ever cut

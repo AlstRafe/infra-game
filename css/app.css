@@ -2493,12 +2493,6 @@ input:placeholder-shown {
   .term-help {
     display: none;
   }
-  /* 16px and up: iOS zooms the page into any smaller field it focuses */
-  #termInput,
-  #vimInput,
-  #editorText {
-    font-size: 16px;
-  }
 }
 .side {
   display: flex;
@@ -3008,8 +3002,9 @@ input:placeholder-shown {
   }
 }
 /* One column: what happened, the goals, the terminal with the goal at hand, then what can wait (the events, the racks,
-   the drills). The screen's parts are drawn in this order, not written in it: reading-flow follows the drawing. */
-@media (max-width: 820px) {
+   the drills). The screen's parts are drawn in this order, not written in it: reading-flow follows the drawing.
+   A phone held sideways too: side by side in its 390px of height, the terminal had no line left (ONE_COLUMN in js/ui/app.js) */
+@media (max-width: 820px), (max-height: 500px) {
   #viewMission {
     height: auto;
   }
@@ -3117,6 +3112,15 @@ input:placeholder-shown {
   }
   .term-out {
     padding: 10px 12px;
+  }
+}
+@media (max-height: 500px) {
+  .terminal {
+    height: calc(100svh - var(--nav) - 12px);
+  }
+  /* the keyboard leaves some 180px: they are for the prompt and the last lines */
+  body:has(#termInput:focus) .term-goal:not([hidden]) {
+    display: none;
   }
 }
 @media (max-width: 520px) {
@@ -5118,6 +5122,7 @@ a.study-tile:hover {
   flex: 1;
   min-width: 0;
   font: inherit;
+  font-size: 16px;
   padding: 7px 10px;
   border: 1px solid var(--edge);
   border-radius: var(--r);
@@ -5582,4 +5587,16 @@ a.study-tile:hover {
 .make-form fieldset > button {
   grid-column: 1 / -1;
   justify-self: start;
+}
+/* 16px and up: iOS zooms the page into any smaller field it focuses, and leaves it zoomed. Last in the file, after the
+ * fields' own sizes; the line numbers go with the editor's text. */
+@media (pointer: coarse) {
+  #termInput,
+  #vimInput,
+  #editorText,
+  .gutter,
+  .mon-q input,
+  .make-form textarea {
+    font-size: 16px;
+  }
 }
