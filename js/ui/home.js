@@ -209,8 +209,9 @@
       const box = el.parentElement.getBoundingClientRect();
       el.innerHTML = `<strong>${esc(h.rack.title || h.rack.label)}</strong>${h.rack.info ? `<ul>${h.rack.info.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}`;
       el.hidden = false;
-      el.style.left = Math.max(0, Math.min(h.x - box.left + 14, box.width - el.offsetWidth)) + "px";
-      el.style.top = Math.max(0, Math.min(h.y - box.top + 14, box.height - 60)) + "px";
+      // the pointer counts the window's own pixels, a length those of the chosen text size (--zoom, home-page common.css)
+      el.style.left = `clamp(0px, calc(${h.x - box.left + 14}px / var(--zoom, 1)), calc(100% - ${el.offsetWidth}px))`;
+      el.style.top = `clamp(0px, calc(${h.y - box.top + 14}px / var(--zoom, 1)), calc(100% - 60px))`;
     }
 
     function show() {

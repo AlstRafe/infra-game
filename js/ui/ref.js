@@ -91,8 +91,7 @@
       this.sync(true);
       this.detail.scrollTop = 0;
       if (!this.o.modal) {
-        const top = this.detail.getBoundingClientRect().top;
-        if (top < 70) window.scrollTo(0, window.scrollY + top - 70);
+        if (this.detail.getBoundingClientRect().top < 70) this.detail.scrollIntoView({ block: "start" });
       }
       this.detail.focus({ preventScroll: true });
     }

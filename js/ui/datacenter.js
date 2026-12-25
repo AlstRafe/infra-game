@@ -104,7 +104,9 @@
     }
     // the layout size (clientWidth), not the box on screen: the page's scroll-linked motion scales the canvas
     resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // a larger text (--zoom, home-page common.css) enlarges the picture too: it gets as many pixels as it covers
+      const zoom = parseFloat(getComputedStyle(this.c).getPropertyValue("--zoom")) || 1;
+      const dpr = Math.min((window.devicePixelRatio || 1) * zoom, 2);
       this.w = Math.max(1, this.c.clientWidth);
       this.h = Math.max(1, this.c.clientHeight);
       this.c.width = Math.round(this.w * dpr);

@@ -439,7 +439,11 @@
     // the verdict in view, the next question from its first line: on a phone they are more than a screen apart
     const box = $("drillMain");
     if (answered) $("feedback").scrollIntoView({ block: "nearest" });
-    else if (run.pos && box.getBoundingClientRect().top < 60) box.scrollIntoView({ block: "start" });
+    else if (
+      run.pos &&
+      box.getBoundingClientRect().top < document.querySelector(".topbar").getBoundingClientRect().bottom
+    )
+      box.scrollIntoView({ block: "start" });
   }
   function showFeedback(a) {
     const last = run.answers.length >= run.items.length;
@@ -1030,8 +1034,9 @@
         : ""
     }`;
     tip.hidden = false;
-    tip.style.left = Math.min(h.x + 14, window.innerWidth - 320) + "px";
-    tip.style.top = Math.min(h.y + 14, window.innerHeight - 160) + "px";
+    // the pointer counts the window's own pixels, a length those of the chosen text size (--zoom, home-page common.css)
+    tip.style.left = `clamp(8px, calc(${h.x + 14}px / var(--zoom, 1)), calc(100% - 312px))`;
+    tip.style.top = `clamp(8px, calc(${h.y + 14}px / var(--zoom, 1)), calc(100% - 160px))`;
   }
 
   /* ------------------------------------------------------------ terminal */
@@ -1473,7 +1478,7 @@
       { length: 3 },
       (_, i) => `<span class="${i < r.stars ? "" : "empty"}" style="animation-delay:${0.15 + i * 0.18}s">★</span>`,
     ).join("");
-    $("rTime").textContent = `${fmtTime(r.time)} / ${T("目標時間 {time}", { time: fmtTime(m.par) })}`;
+    $("rTime").innerHTML = `${fmtTime(r.time)} <small>${esc(T("目標時間 {time}", { time: fmtTime(m.par) }))}</small>`;
     $("rHints").textContent = T("{n} 回", { n: r.hints });
     $("rXp").textContent = session.gaveUp ? "0" : `+${rec.gain}`;
     const extra = [];
@@ -1541,7 +1546,9 @@
     clearTimeout(toastTimer);
     $("toast").classList.remove("show");
     $("resultModal").hidden = false;
-    $("rNext").focus();
+    // read from its top: the focus on the button at the end took a phone past the stars and the time
+    $("rNext").focus({ preventScroll: true });
+    $("resultModal").firstElementChild.scrollTop = 0;
   }
   function showSolution() {
     if (!session || session.m.sandbox) return;
@@ -2055,12 +2062,12 @@
   if (seen && matchMedia("(pointer: coarse)").matches) {
     const fitTerminal = () => {
       const box = $("terminal"),
-        typing = document.activeElement === $("termInput") && ONE_COLUMN.matches && !box.classList.contains("max");
+        typing = document.activeElement === $("termInput") && ONE_COLUMN.matches;
       if (typing && seen.scale > 1.01) return; // zoomed in by hand: the numbers mean something else
-      const zoom = document.documentElement.currentCSSZoom || 1; // the text size of the site list's settings
-      box.style.height = typing ? `${Math.floor(seen.height / zoom)}px` : "";
+      // --zoom: the text size of the site list's settings
+      box.style.height = typing ? `calc(${Math.floor(seen.height)}px / var(--zoom, 1))` : "";
       if (!typing) return;
-      box.scrollIntoView({ block: "start" });
+      if (!box.classList.contains("max")) box.scrollIntoView({ block: "start" });
       $("termOut").scrollTop = $("termOut").scrollHeight;
     };
     seen.addEventListener("resize", fitTerminal);
