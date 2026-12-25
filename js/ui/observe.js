@@ -635,8 +635,7 @@
       const host = svg.parentElement;
       host.style.position = "relative";
       host.appendChild(tip);
-      const left = ((cx / vb.width) * r.width) | 0;
-      tip.style.left = `${Math.min(left + 10, r.width - tip.offsetWidth - 4)}px`;
+      tip.style.left = `min(calc(${((cx / vb.width) * 100).toFixed(2)}% + 10px), calc(100% - ${tip.offsetWidth + 4}px))`;
       tip.style.top = "26px";
     }
   }

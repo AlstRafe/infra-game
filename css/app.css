@@ -29,6 +29,10 @@
   --r-pill: 2px; /* tags and chips are controls too */
   --radius: var(--r-m);
   --nav: 50px; /* the top bar */
+  --tabs: 0px; /* the bar of tabs under a phone's screen */
+  /* the window's height, with a phone's own bars on the screen. A larger text (the site list's settings) stretches vh in
+     Chrome and Firefox, not in Safari: --view-zoom says by how much */
+  --window: calc(100svh / var(--view-zoom, 1));
   --t: 240ms cubic-bezier(0.25, 0.1, 0.25, 1); /* colour, underline and the "›" step: nothing lifts */
   /* starts briskly and settles gently (the opening's entrance, a dialog), and the scroll-linked parts */
   --settle: cubic-bezier(0.16, 1, 0.3, 1);
@@ -249,6 +253,8 @@ body {
 html {
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
+  /* a jump and the keyboard's focus stop clear of the bars that stay */
+  scroll-padding-block: calc(var(--nav) + 8px) calc(var(--tabs) + 8px);
 }
 body {
   background: var(--bg);
@@ -733,8 +739,7 @@ input:placeholder-shown {
 .desk {
   display: grid;
   grid-template-columns: 22.5rem minmax(0, 1fr) 21rem;
-  min-height: min(43rem, calc(100vh - var(--nav)));
-  min-height: min(43rem, calc(100svh - var(--nav)));
+  min-height: min(43rem, calc(var(--window) - var(--nav)));
 }
 .queue {
   padding: 18px 0 20px 20px;
@@ -1440,7 +1445,7 @@ input:placeholder-shown {
     border-top: 1px solid var(--line);
   }
   .alerts li {
-    flex: 0 0 min(78vw, 19rem);
+    flex: 0 0 min(78%, 19rem);
     scroll-snap-align: start;
     border-right: 1px solid var(--line);
   }
@@ -1676,7 +1681,7 @@ input:placeholder-shown {
 #viewMission {
   max-width: none;
   padding: 0;
-  height: calc(100vh - var(--nav));
+  height: calc(var(--window) - var(--nav));
   display: flex;
   flex-direction: column;
 }
@@ -2296,7 +2301,9 @@ input:placeholder-shown {
 }
 .terminal.max {
   position: fixed;
-  inset: calc(var(--nav) + 8px) 12px 12px;
+  inset: calc(var(--nav) + 8px) 12px calc(var(--tabs) + 12px);
+  height: auto; /* not a phone's share of the window */
+  margin: 0;
   z-index: 30;
   border: 1px solid var(--edge);
 }
@@ -2594,23 +2601,30 @@ input:placeholder-shown {
   inset: 0;
   z-index: 50;
   display: grid;
+  /* one cell as large as the window: 100% in a box below is what the window has room for */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 20px;
   background: var(--scrim);
 }
 .modal {
   width: min(720px, 100%);
-  max-height: calc(100vh - 40px);
+  max-height: 100%;
   overflow: auto;
   border: 1px solid var(--line);
   background: var(--bg);
 }
+/* a window longer than the screen keeps its name and the way out in sight */
 .modal > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 16px 20px;
   border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
 .modal > header h2 {
   margin: 0;
@@ -2628,11 +2642,19 @@ input:placeholder-shown {
   width: min(980px, 100%);
   display: flex;
   flex-direction: column;
-  height: min(720px, calc(100vh - 40px));
+  height: min(720px, 100%);
   overflow: hidden;
 }
 .editor h2 {
+  min-width: 0;
   font: 600 14px var(--mono) !important;
+  overflow-wrap: anywhere;
+}
+/* no room beside the file's name (a phone, a larger text): the word "EDIT" gives way, not the way out */
+@media (max-width: 520px) {
+  .editor .kicker {
+    display: none;
+  }
 }
 .editor .mode {
   margin-left: 12px;
@@ -2683,23 +2705,32 @@ input:placeholder-shown {
 }
 .vim-cmd input {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: 0;
   background: none;
   color: var(--ink);
   font: inherit;
 }
+/* where the keys and the buttons have no room side by side, the buttons go under them */
 .editor footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   padding: 10px 14px;
   border-top: 1px solid var(--line);
   font-size: 14px;
   color: var(--soft);
 }
-.spacer {
-  flex: 1;
+#editorStatus {
+  flex: 1 1 17rem;
+}
+@media (pointer: coarse) {
+  .editor footer kbd {
+    display: none;
+  }
 }
 .result {
   width: min(760px, 100%);
@@ -2730,17 +2761,18 @@ input:placeholder-shown {
     opacity: 0;
   }
 }
+/* the time, the hints, the XP: three columns of one width, on a phone as well */
 .result-stats {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 11rem));
   justify-content: center;
-  gap: 0;
   margin: 10px 22px 4px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 .result-stats div {
   text-align: center;
-  padding: 8px 26px;
+  padding: 8px 6px;
 }
 .result-stats div + div {
   border-left: 1px solid var(--line);
@@ -2754,6 +2786,12 @@ input:placeholder-shown {
   margin: 0;
   font: 800 22px/1.3 var(--sans);
   font-variant-numeric: tabular-nums;
+}
+.result-stats small {
+  display: block;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 600;
 }
 .result-extra {
   text-align: center;
@@ -2845,12 +2883,18 @@ input:placeholder-shown {
   color: var(--ok);
   font-weight: 700;
 }
+/* what to do next stays at hand while the result is read from its top */
 .result footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  padding: 18px 22px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
 }
 /* A phone: each command over its meaning (side by side, the meaning ran off the dialog), the buttons wrap */
 @media (max-width: 560px) {
@@ -2866,6 +2910,19 @@ input:placeholder-shown {
   }
   .cmd-table td:first-child {
     white-space: normal;
+  }
+  .result-head h2 {
+    font-size: 24px;
+  }
+  .big-stars {
+    font-size: 36px;
+  }
+  .result footer {
+    padding: 12px 14px;
+  }
+  .result footer .btn {
+    flex: 1 1 auto;
+    padding-inline: 8px;
   }
   .result footer .btn.primary {
     flex: 1 1 100%;
@@ -2909,9 +2966,10 @@ input:placeholder-shown {
 }
 .toast {
   position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translate(-50%, 30px);
+  inset: auto 16px calc(var(--tabs) + 24px);
+  width: fit-content;
+  margin-inline: auto;
+  transform: translateY(30px);
   opacity: 0;
   z-index: 60;
   padding: 10px 18px;
@@ -2922,11 +2980,10 @@ input:placeholder-shown {
     transform 0.2s linear;
   pointer-events: none;
   font-weight: 600;
-  max-width: calc(100vw - 32px);
 }
 .toast.show {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: none;
 }
 .toast.good {
   border-left: 4px solid var(--ok);
@@ -2992,7 +3049,7 @@ input:placeholder-shown {
   }
   .side .tab-body {
     flex: none;
-    height: min(36vh, 320px);
+    height: min(calc(var(--window) * 0.36), 320px);
   }
   .side.folded .tab-body {
     display: none;
@@ -3027,10 +3084,8 @@ input:placeholder-shown {
   .terminal {
     order: 1;
     flex: none;
-    height: 62vh;
-    height: 62svh;
+    height: calc(var(--window) * 0.62);
     margin: 20px 10px 14px;
-    scroll-margin-top: calc(var(--nav) + 6px);
   }
   .term-goal:not([hidden]) {
     display: block;
@@ -3046,7 +3101,7 @@ input:placeholder-shown {
     margin: 14px 10px 0;
   }
   .dc-panel.grow {
-    height: 70vh;
+    height: calc(var(--window) * 0.7);
   }
   .need-know {
     order: 4;
@@ -3090,8 +3145,11 @@ input:placeholder-shown {
   body:has(#termInput:focus) .topbar {
     position: static;
   }
-  body:has(#termInput:focus) .terminal {
-    scroll-margin-top: 0;
+  body:has(#termInput:focus) .terminal.max {
+    inset: 0;
+  }
+  html:has(#termInput:focus) {
+    scroll-padding-block: 0;
   }
   body:has(#termInput:focus) .term-head {
     display: none;
@@ -3116,7 +3174,7 @@ input:placeholder-shown {
 }
 @media (max-height: 500px) {
   .terminal {
-    height: calc(100svh - var(--nav) - 12px);
+    height: calc(var(--window) - var(--nav) - 12px);
   }
   /* the keyboard leaves some 180px: they are for the prompt and the last lines */
   body:has(#termInput:focus) .term-goal:not([hidden]) {
@@ -3129,9 +3187,6 @@ input:placeholder-shown {
   }
   .level-dots {
     gap: 4px;
-  }
-  .result-stats {
-    gap: 18px;
   }
 }
 
@@ -3653,7 +3708,7 @@ input:placeholder-shown {
 }
 .drill-main,
 .feedback {
-  scroll-margin-block: calc(var(--nav) + 12px) 76px; /* clear of the bar and, on a phone, the tabs */
+  scroll-margin-block: 4px 8px;
 }
 .qcard {
   border: 1px solid var(--edge);
@@ -4552,7 +4607,7 @@ input:placeholder-shown {
   .ref-page .ref-list {
     position: sticky;
     top: calc(var(--nav) + 12px);
-    max-height: calc(100vh - var(--nav) - 28px);
+    max-height: calc(var(--window) - var(--nav) - 28px);
     overflow: auto;
     padding-right: 4px;
   }
@@ -4577,7 +4632,7 @@ input:placeholder-shown {
 /* the quick search: one pane at a time */
 .refm {
   width: min(820px, 100%);
-  height: min(760px, calc(100vh - 40px));
+  height: min(760px, 100%);
   overflow: hidden;
   display: flex;
 }
@@ -4620,7 +4675,7 @@ input:placeholder-shown {
 }
 #refModal {
   place-items: start center;
-  padding-top: 6vh;
+  padding-top: calc(var(--window) * 0.06);
 }
 .cheat-search {
   width: 100%;
@@ -4677,8 +4732,9 @@ code[data-ref-cmd]:hover {
     align-self: flex-end;
   }
   .refm {
-    height: calc(100vh - 24px);
+    height: 100%;
   }
+  .modal-backdrop,
   #refModal {
     padding: 12px;
   }
@@ -4810,6 +4866,13 @@ code[data-ref-cmd]:hover {
   display: none;
 }
 @media (max-width: 760px) {
+  :root {
+    --tabs-room: calc(57px + env(safe-area-inset-bottom));
+    --tabs: var(--tabs-room);
+  }
+  :root:has(:is(input, textarea):focus) {
+    --tabs: 0px; /* it steps aside while a visitor types (below) */
+  }
   html:not(.fit6) .brand-text {
     display: flex;
   }
@@ -4905,10 +4968,7 @@ code[data-ref-cmd]:hover {
     --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><rect x='3.5' y='3.5' width='7' height='7'/><rect x='13.5' y='3.5' width='7' height='7'/><rect x='3.5' y='13.5' width='7' height='7'/><rect x='13.5' y='13.5' width='7' height='7'/></svg>");
   }
   main {
-    padding-bottom: calc(57px + env(safe-area-inset-bottom));
-  }
-  .toast {
-    bottom: calc(80px + env(safe-area-inset-bottom));
+    padding-bottom: var(--tabs-room);
   }
   /* while typing (the on-screen keyboard is up) the tab bar steps aside */
   body:has(:is(input, textarea):focus) .topnav {
@@ -4923,6 +4983,14 @@ code[data-ref-cmd]:hover {
   }
   .topbar > .brand {
     padding-right: 6px;
+  }
+}
+/* the smallest phones with the largest text */
+@media (max-width: 340px) {
+  .topbar,
+  .fit6 .topbar {
+    gap: 4px;
+    padding: 0 8px;
   }
 }
 /* ── Motion ──────────────────────────────────────────────────────────────────────────────────────────────────────

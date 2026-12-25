@@ -3,6 +3,33 @@
     {
       "day": "2026-12-25",
       "kind": "fix",
+      "pr": [43],
+      "ja": "ミッションを終えたときの結果の窓を、スマホでも上の ★ とタイムから見せるようにしました（下まで進んだ状態で開き、タイムと XP が左右で切れていました）。「次のミッション」はいつも窓の下にあります。",
+      "ko": "미션을 끝냈을 때의 결과 창을 스마트폰에서도 맨 위의 ★과 시간부터 보여 줍니다(아래까지 내려간 상태로 열리고, 시간과 XP가 좌우에서 잘렸습니다). ‘다음 미션’은 언제나 창 아래에 있습니다.",
+      "en-GB": "The result window after a mission now opens at the stars and the time on a phone too (it opened scrolled to its end, with the time and the XP cut off at the sides). “Next mission” always stays at the foot of the window.",
+      "zh-TW": "完成任務後的結果視窗，在手機上也會從最上面的 ★ 和時間開始顯示（原本一打開就捲到最下面，時間和 XP 的左右兩側還會被切掉）。「下一個任務」隨時都在視窗下方。"
+    },
+    {
+      "day": "2026-12-25",
+      "kind": "fix",
+      "pr": [43],
+      "ja": "文字の大きさを「大きめ」「とても大きい」にしても、ターミナルの入力欄と、遊び方・コマンド辞典・エディタの窓が画面の外に出ません。",
+      "ko": "글자 크기를 ‘크게’, ‘아주 크게’로 해도 터미널 입력란과 플레이 방법·명령어 사전·편집기 창이 화면 밖으로 나가지 않습니다.",
+      "en-GB": "With the text size at “Larger” or “Largest”, the terminal’s input and the windows of How to play, Command reference and the editor no longer run off the screen.",
+      "zh-TW": "把文字大小設成「較大」或「特大」時，終端機的輸入欄，以及「玩法」、指令辭典、編輯器的視窗都不會再超出畫面。"
+    },
+    {
+      "day": "2026-12-25",
+      "kind": "fix",
+      "pr": [43],
+      "ja": "Tab キーで進んだとき、選んだ所が上のバーや、スマホの下のタブの裏に隠れないようにしました。",
+      "ko": "Tab 키로 이동할 때 선택한 곳이 위쪽 바나 스마트폰 아래쪽 탭 뒤에 가려지지 않습니다.",
+      "en-GB": "Moving through a page with the Tab key no longer leaves the selected place hidden behind the top bar or a phone’s tabs.",
+      "zh-TW": "用 Tab 鍵移動時，選到的位置不會再被上方的列或手機下方的分頁遮住。"
+    },
+    {
+      "day": "2026-12-25",
+      "kind": "fix",
       "pr": [42],
       "ja": "iPhone で「当番」のページが画面の 2 倍以上の幅になり、横に動かさないと選べなかったのを直しました。",
       "ko": "iPhone에서 ‘당번’ 페이지가 화면의 두 배가 넘는 폭으로 나와, 옆으로 밀어야 고를 수 있던 문제를 고쳤습니다.",

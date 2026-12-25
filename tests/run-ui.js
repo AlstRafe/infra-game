@@ -597,7 +597,71 @@ const ODD_HASHES = [
     if (lines < 100) errors.push(`${where}: ${lines} px for the lines of the terminal`);
     await phone.context().close();
 
-    // 7. the top bar gives way step by step, so that no name in it is ever cut
+    // 7. the windows with the largest text (home-page homepage/common/early.js: a zoom, which stretches vh in some
+    // browsers): each ends inside the screen, and the keyboard's focus never stands under a bar
+    for (const [width, height, touch] of [
+      [390, 740, true],
+      [1280, 720, false],
+    ]) {
+      const large = await newPage(null, { width, height }, touch);
+      const at = `largest text, ${width} px`;
+      where = at;
+      await large.goto(BASE + "#/play/basics-01");
+      await large.waitForSelector("#viewMission:not([hidden])");
+      await large.evaluate(() => {
+        const root = document.documentElement;
+        root.style.zoom = "1.3";
+        root.style.setProperty("--zoom", "1.3");
+        const ruler = document.body.appendChild(document.createElement("i"));
+        ruler.style.cssText = "position: fixed; height: 100vh";
+        root.style.setProperty("--view-zoom", String(ruler.getBoundingClientRect().height / window.innerHeight));
+        ruler.remove();
+      });
+      const inside = async (what, selector) => {
+        const box = await large.evaluate((css) => {
+          const { left, top, right, bottom } = document.querySelector(css).getBoundingClientRect();
+          return { left, top, right: window.innerWidth - right, bottom: window.innerHeight - bottom };
+        }, selector);
+        for (const [side, room] of Object.entries(box))
+          if (room < -1) errors.push(`${at}: ${what} ends ${Math.round(-room)} px outside (${side})`);
+      };
+      if (!touch) await inside("the terminal's input", "#termInput");
+      for (const id of ["howtoModal", "solutionModal", "syncModal", "refModal"]) {
+        await large.evaluate((id) => (document.getElementById(id).hidden = false), id);
+        await inside(id, `#${id} > .modal`);
+        await large.evaluate((id) => (document.getElementById(id).hidden = true), id);
+      }
+      await type(large, "vi /tmp/a.txt");
+      await large.waitForSelector("#editorModal:not([hidden])");
+      await inside("the editor", "#editorModal > .modal");
+      await inside("its button", "#editorSave");
+      await large.click("#editorCancel");
+      for (const line of await large.evaluate(() => IG.mission("basics-01").solution)) await type(large, line);
+      await large.waitForSelector("#resultModal:not([hidden])", { timeout: 5000 });
+      await inside("the result", "#resultModal > .modal");
+      await inside("the result's first line", "#resultTitle"); // it opens at its top
+      await inside("the next mission", "#rNext");
+      const cut = await large.evaluate(() =>
+        [...document.querySelectorAll(".result-stats dd")].some((el) => el.scrollWidth > el.clientWidth + 1),
+      );
+      if (cut) errors.push(`${at}: a number of the result is cut`);
+      await large.click("#rStay");
+      await go(large, "#/ref", `${at} #/ref`);
+      for (let n = 0; n < 40; n++) {
+        await large.keyboard.press("Tab");
+        const under = await large.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body || el.closest(".topbar, .topnav")) return "";
+          const { left, top, width, height } = el.getBoundingClientRect();
+          const seen = document.elementFromPoint(left + width / 2, top + height / 2);
+          return seen?.closest(".topbar, .topnav") ? el.textContent.trim().slice(0, 30) || el.id : "";
+        });
+        if (under) errors.push(`${where}: the focus is under a bar: ${under}`);
+      }
+      await large.context().close();
+    }
+
+    // 8. the top bar gives way step by step, so that no name in it is ever cut
     const bar = await newPage(null, { width: 1440, height: 700 });
     where = "top bar";
     await bar.goto(BASE + "#/");
