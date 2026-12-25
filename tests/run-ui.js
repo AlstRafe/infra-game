@@ -12,7 +12,7 @@
  * Usage: node tests/run-ui.js [lang…] [--quick] [-v]   (--quick: a few missions and drills only) */
 "use strict";
 // the functions given to page.evaluate() run in the page
-/* global document, window, location, NodeFilter, IG */
+/* global document, window, location, NodeFilter, KeyboardEvent, IG */
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
@@ -268,6 +268,12 @@ const ODD_HASHES = [
       ...ODD_HASHES,
     ])
       await go(page, h);
+    // a link to what is not here leads to the list it belongs to, and says so
+    for (const h of ["#/play/nope", "#/drill/nope/1", "#/q/nope", "#/exam/nope", "#/roadmap/nope"]) {
+      await page.evaluate(() => document.getElementById("toast").classList.remove("show"));
+      await go(page, h);
+      if (!(await page.$("#toast.show"))) errors.push(`${h}: leads elsewhere without a word`);
+    }
     // the skills check: every question answered, then a mission it recommends opens (nothing is locked)
     await go(page, "#/survey");
     await page.click("#surveyBody .sv-main");
@@ -400,6 +406,18 @@ const ODD_HASHES = [
       await type(page, "ls /e", "Tab");
       await type(page, "ku", "Tab");
       await page.fill("#termInput", "");
+      // the arrows that choose a word in a Japanese input method leave the line alone (by number only: Safari)
+      for (const own of [{ isComposing: true }, { keyCode: 229 }]) {
+        const typed = await page.evaluate((how) => {
+          const input = /** @type {HTMLInputElement} */ (document.getElementById("termInput"));
+          input.value = "echo にほん";
+          const key = new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true, ...how });
+          const left = input.dispatchEvent(key) ? input.value : "taken";
+          input.value = "";
+          return left;
+        }, own);
+        if (typed !== "echo にほん") errors.push(`the terminal takes an arrow of the input method: ${typed}`);
+      }
       await page.press("#termInput", "ArrowUp");
       await page.press("#termInput", "Control+r");
       await page.keyboard.type("l");

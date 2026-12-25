@@ -56,6 +56,12 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove("show"), 2800);
   }
+  /** A link to a mission, question or unit that is not here (made in another browser, or cut off): the list it belongs
+   * to, saying so. */
+  function lost(list) {
+    location.hash = list;
+    toast(T("この項目は見つかりませんでした。"));
+  }
   const trackOf = (id) => IG.tracks.find((t) => t.id === id);
   const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   const starText = (n, total = 3) => "<span>★</span>".repeat(n) + '<span class="empty">★</span>'.repeat(total - n);
@@ -343,10 +349,7 @@
   /* ---------------------------------------- a drill / exam run */
   function startDrill(topic, ref) {
     const u = IG.drillUnit(`${topic}:${ref}`);
-    if (!u.unit) {
-      location.hash = "#/learn";
-      return;
-    }
+    if (!u.unit) return lost("#/learn");
     try {
       run = IG.drillRun(topic, ref);
     } catch (e) {
@@ -362,10 +365,7 @@
   }
   function startExam(certId, timed) {
     const c = IG.cert(certId);
-    if (!c) {
-      location.hash = "#/learn";
-      return;
-    }
+    if (!c) return lost("#/learn");
     const cov = IG.certCoverage(c);
     try {
       run = (timed ? IG.timedExamRun : IG.examRun)(certId, Math.min(IG.EXAM_SIZE, cov.qs));
@@ -688,10 +688,7 @@
   }
   function showRoadmap(certId) {
     const r = IG.roadmap(certId, progress);
-    if (!r) {
-      location.hash = "#/learn";
-      return;
-    }
+    if (!r) return lost("#/learn");
     const tr = trackOf(r.cert.topic) || {};
     studyView(
       T("{cert} ロードマップ", { cert: r.cert.code }),
@@ -747,7 +744,12 @@
         <input type="search" id="searchAllQ" value="${esc(q)}" placeholder="${T("例: SELinux、ロールバック、S3")}" aria-label="${T("すべてから探す")}" autocomplete="off" spellcheck="false" enterkeyhint="search">
         <button class="btn primary small" type="submit">${T("検索")}</button>
       </form>
-      ${q.trim() && !n ? `<p class="muted">${T("「{q}」に当てはまるものが見つかりませんでした。", { q: esc(q) })}</p>` : ""}
+      ${
+        q.trim() && !n
+          ? `<p>${T("「{q}」に当てはまるものが見つかりませんでした。", { q: esc(q) })}</p>
+      <p class="muted">${T("言い換えると見つかることがあります（例:「消したい」→「削除」、「重い」→「CPU」「負荷」）。コマンド名の一部でも探せます。")}</p>`
+          : ""
+      }
       ${named ? commands : ""}
       ${sec(T("ミッション"), r.missions, (h) => `<li><a href="#/play/${h.id}"><b>${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
       ${sec(T("問題集"), r.units, (h) => `<li><a href="#/drill/${h.topic}/${refToUrl(h.ref.split(":")[1])}"><b>${tname(h.topic)} · ${esc(h.title)}</b><small>${esc(h.text)}</small></a></li>`)}
@@ -759,10 +761,7 @@
   // One question on its own (from the search): asked as a one-question practice run
   function startOneQuestion(id) {
     const v = IG.question(id);
-    if (!v) {
-      location.hash = "#/learn";
-      return;
-    }
+    if (!v) return lost("#/learn");
     run = new IG.Run(
       [{ q: v.q, topic: v.topic, order: v.q.c ? v.q.c.map((_, i) => i).sort(() => Math.random() - 0.5) : null }],
       {
@@ -796,10 +795,7 @@
   }
   function openMission(id, restart) {
     const m = IG.mission(id);
-    if (!m) {
-      location.hash = "#/";
-      return;
-    }
+    if (!m) return lost("#/");
     // Back from a drill: pick the mission up where it was left, and do not count the time away.
     const resume = !restart && stash && stash.id === id ? stash : null;
     stopMission();
@@ -2290,7 +2286,12 @@
       searchUpdate();
     }
   });
+  /** A key that belongs to the input method: while a Japanese, Korean or Chinese word is being written, Enter, Tab and the
+   * arrows choose among its candidates and are not for the page. Safari has ended the word by then and tells it by the
+   * number alone. */
+  const composing = (/** @type {KeyboardEvent} */ e) => e.isComposing || e.keyCode === 229;
   $("termInput").addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     const input = e.target;
     if (term.search) {
       const s = term.search;
@@ -2499,6 +2500,7 @@
       vimResult(v.key(ctrl ? "C-r" : e.key));
       return;
     }
+    if (composing(e)) return;
     if (e.key === "Tab") {
       e.preventDefault();
       const st = ta.selectionStart;
@@ -2538,7 +2540,7 @@
     if (!$("editorModal").hidden) ta.focus();
   });
   $("vimInput").addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !composing(e)) {
       e.preventDefault();
       $("vimForm").hidden = true;
       editor.prompt = null;
