@@ -5027,7 +5027,10 @@ code[data-ref-cmd]:hover {
    Only when the visitor has not asked for less of it. Everything is in its place without it (and in browsers that
    cannot tie an animation to the scroll): the effects only bring in what is already there. Tied to the scroll
    (animation-timeline), so scrolling back up plays them backwards; nothing moves by itself except the opening's
-   entrance, once. Each section has its own way in, so the page does not repeat one effect all the way down. */
+   entrance, once. Each section has its own way in, so the page does not repeat one effect all the way down.
+   What is tied to the scroll begins out of its place or smaller, never pale and never cut away: a picture of the
+   whole page (an iPhone's "Full Page" screenshot) shows what was not scrolled to yet as it begins, and the missions
+   were missing from it (tests/run-motion.js). */
 @media (prefers-reduced-motion: no-preference) {
   /* The desk: the banner drops in, the queue's lines follow one after another, once */
   .inc-head {
@@ -5063,24 +5066,24 @@ code[data-ref-cmd]:hover {
   }
 
   @supports (animation-timeline: view()) {
-    /* The missions come in row by row from the side; the other ways in rise; the career's bar is drawn from the left */
+    /* The missions come in row by row from the side, as does the career; the other ways in rise */
     .mission-list li {
-      animation: slide-in var(--follow) both;
+      animation: glide var(--follow) both;
       animation-timeline: view();
       animation-range: entry 0% cover 14%;
     }
     .ways li {
-      animation: rise var(--follow) both;
+      animation: lift var(--follow) both;
       animation-timeline: view();
       animation-range: entry 0% cover 16%;
     }
     .rank-ladder li {
-      animation: uncover-right var(--follow) both;
+      animation: glide var(--follow) both;
       animation-timeline: view();
       animation-range: entry 0% cover 18%;
     }
     .badge {
-      animation: assemble var(--follow) both;
+      animation: grow-in var(--follow) both;
       animation-timeline: view();
       animation-range: entry 0% cover 16%;
     }
@@ -5093,7 +5096,7 @@ code[data-ref-cmd]:hover {
     /* The learning's cards and units rise as they come up, a little later in each column */
     .learn-card,
     .unit {
-      animation: rise var(--follow) both;
+      animation: lift var(--follow) both;
       animation-timeline: view();
       animation-range: entry 0% cover 22%;
     }
@@ -5118,24 +5121,20 @@ code[data-ref-cmd]:hover {
     opacity: 0;
   }
 }
-@keyframes uncover-right {
+/* tied to the scroll: readable from the start */
+@keyframes glide {
   from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0);
+    transform: translateX(-12px);
   }
 }
-@keyframes rise {
+@keyframes lift {
   from {
-    opacity: 0;
-    transform: translateY(36px);
+    transform: translateY(20px);
   }
 }
-@keyframes assemble {
+@keyframes grow-in {
   from {
-    opacity: 0;
-    transform: translateY(24px) scale(0.94);
+    transform: translateY(12px) scale(0.94);
   }
 }
 @keyframes settle {

@@ -2,6 +2,15 @@
   "changes": [
     {
       "day": "2026-12-26",
+      "kind": "fix",
+      "pr": [50],
+      "ja": "iPhone の「フルページ」など、ページ全体を写すスクリーンショットで、全ミッション・キャリア・実績・ラーニングのカードが白く抜けていたのを直しました。",
+      "ko": "iPhone의 ‘전체 페이지’처럼 페이지 전체를 담는 스크린샷에서 전체 미션·커리어·업적·학습 카드가 비어 있던 문제를 고쳤습니다.",
+      "en-GB": "A screenshot of a whole page, such as an iPhone’s “Full Page”, no longer leaves out the missions, the career, the achievements and the learning cards.",
+      "zh-TW": "用 iPhone 的「整頁」等方式擷取整個頁面時，所有任務、職涯、成就與學習卡片會變成空白的問題已修正。"
+    },
+    {
+      "day": "2026-12-26",
       "kind": "new",
       "pr": [48],
       "ja": "CoreLab を、Android のホーム画面や PC の Chrome・Edge にアプリとして追加できます（ブラウザーのメニューの「ホーム画面に追加」「インストール」）。アイコンの長押しで、ミッション・当番・ラーニング・コマンド辞典を直接開けます。",
