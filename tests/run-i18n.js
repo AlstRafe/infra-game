@@ -8,7 +8,8 @@
  * (3) every mission's reference solution still completes (nothing depends on the wording),
  * (4) portal.json (the Home Page card) has the text in the language, starting with the mission's title,
  * (5) one word for one term: a text with a glossary term (GLOSSARY below) uses that term's word,
- * (6) the terminal shows no Japanese: help, usage, errors, the reference's examples, mission files.
+ * (6) the terminal shows no Japanese: help, usage, errors, the reference's examples, mission files,
+ * (7) app/<lang>.json (CoreLab as an app on a home screen) says in the language what app/ja.json says.
  * The rendered screens are checked in a browser by tests/run-ui.js.
  * Usage: node tests/run-i18n.js [lang] [-v]  */
 "use strict";
@@ -129,6 +130,7 @@ const codeTexts = (() => {
   return [...out];
 })();
 const card = JSON.parse(fs.readFileSync(path.join(root, "portal.json"), "utf8"));
+const app = (lang) => JSON.parse(fs.readFileSync(path.join(root, "app", `${lang}.json`), "utf8"));
 
 // One word for each term in every pack, so the same thing is not called two names (ポリシー was 原則 in
 // one place and 政策 in another). [Japanese (regex), ko, en-GB, zh-TW]; null = no fixed word in that
@@ -324,6 +326,26 @@ for (const lang of langs) {
       cardProblems.push(`${short(say(text))} does not start with the title ${m ? short(m.title) : "(no mission)"}`);
   }
   check("portal.json", cardProblems, `${card.items.length} missions on the Home Page card`);
+
+  // app/<lang>.json: the home screen's app says the same in each language, in the words of the pack
+  const said = app(lang);
+  const wanted = app("ja");
+  wanted.lang = lang;
+  for (const one of [wanted, ...wanted.shortcuts])
+    for (const key of ["name", "description"]) if (JP.test(one[key] || "")) one[key] = IG.t(one[key]);
+  const appProblems =
+    JSON.stringify(said) === JSON.stringify(wanted) ? [] : [`app/${lang}.json is not ${JSON.stringify(wanted)}`];
+  check("app", appProblems, `${said.shortcuts.length} places in the menu of the home screen's icon`);
+}
+{
+  // Its pictures are there, as large as it says (the size stands in a PNG's first bytes)
+  const problems = [];
+  for (const { src, sizes } of app("ja").icons) {
+    const head = fs.readFileSync(path.join(root, "app", src)).subarray(16, 24);
+    const size = `${head.readUInt32BE(0)}x${head.readUInt32BE(4)}`;
+    if (size !== sizes) problems.push(`app/${src} is ${size}, not ${sizes}`);
+  }
+  check("app icons", problems, "as large as they say");
 }
 console.log(failed ? `\n${failed} check(s) failed` : "\nAll languages complete.");
 process.exit(failed ? 1 : 0);

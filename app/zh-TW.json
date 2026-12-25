@@ -1,0 +1,49 @@
+{
+  "name": "CoreLab",
+  "short_name": "CoreLab",
+  "description": "基礎架構維運訓練遊戲",
+  "lang": "zh-TW",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#121315",
+  "theme_color": "#15171a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "任務",
+      "url": "../#/"
+    },
+    {
+      "name": "值班",
+      "url": "../#/shift"
+    },
+    {
+      "name": "學習",
+      "url": "../#/learn"
+    },
+    {
+      "name": "指令辭典",
+      "url": "../#/ref"
+    }
+  ]
+}
