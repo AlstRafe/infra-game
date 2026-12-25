@@ -268,6 +268,12 @@ const ODD_HASHES = [
       ...ODD_HASHES,
     ])
       await go(page, h);
+    // a link to what is not here leads to the list it belongs to, and says so
+    for (const h of ["#/play/nope", "#/drill/nope/1", "#/q/nope", "#/exam/nope", "#/roadmap/nope"]) {
+      await page.evaluate(() => document.getElementById("toast").classList.remove("show"));
+      await go(page, h);
+      if (!(await page.$("#toast.show"))) errors.push(`${h}: leads elsewhere without a word`);
+    }
     // the skills check: every question answered, then a mission it recommends opens (nothing is locked)
     await go(page, "#/survey");
     await page.click("#surveyBody .sv-main");
