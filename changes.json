@@ -3,6 +3,15 @@
     {
       "day": "2026-12-25",
       "kind": "fix",
+      "pr": [41],
+      "ja": "スマホを横向きにすると、ミッションの画面でターミナルがつぶれて使えなくなっていたのを直しました。画面いっぱいの幅と高さで使えます。iPhone で入力欄を押したときに、画面が勝手に拡大されたままになることもなくなりました。",
+      "ko": "스마트폰을 가로로 돌리면 미션 화면의 터미널이 찌그러져 쓸 수 없던 문제를 고쳤습니다. 이제 화면을 가득 채워 쓸 수 있습니다. iPhone에서 입력란을 누를 때 화면이 확대된 채로 남는 일도 없어졌습니다.",
+      "en-GB": "With a phone held sideways, the terminal of a mission was squashed flat and could not be used. It now has the full width and height of the screen. Tapping a text field on an iPhone no longer leaves the page zoomed in either.",
+      "zh-TW": "修正把手機橫放時，任務畫面的終端機被壓扁而無法使用的問題，現在會用滿整個畫面。在 iPhone 點選輸入欄時，頁面也不會再維持放大狀態。"
+    },
+    {
+      "day": "2026-12-25",
+      "kind": "fix",
       "pr": [40],
       "ja": "学習問題、資格、コマンド辞典のページから公式のマニュアルへ行くリンク（約 840 本）を確かめ、開けなくなっていた 5 本を直しました。",
       "ko": "학습 문제, 자격, 명령어 사전 페이지에서 공식 매뉴얼로 가는 링크 약 840개를 확인하고, 열리지 않던 5개를 고쳤습니다.",

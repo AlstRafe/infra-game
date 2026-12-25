@@ -41,6 +41,10 @@
     cutAt: -1,
   };
 
+  // One column: phones, held sideways too (the same condition in css/app.css). A field takes the focus there only when it
+  // is touched: the focus opens a keyboard over half of the screen.
+  const ONE_COLUMN = window.matchMedia("(max-width: 820px), (max-height: 500px)");
+
   /* ------------------------------------------------------------ helpers */
   function toast(msg, good) {
     const t = $("toast");
@@ -430,7 +434,7 @@
     if (answered) showFeedback(answered);
     else if (!q.c) {
       const i = $("typedInput");
-      if (window.innerWidth > 820) i.focus();
+      if (!ONE_COLUMN.matches) i.focus();
     }
     // the verdict in view, the next question from its first line: on a phone they are more than a screen apart
     const box = $("drillMain");
@@ -857,10 +861,10 @@
     tick = setInterval(onTick, 500);
     onTick();
     $("termInput").value = "";
-    if (document.activeElement && window.innerWidth <= 820) /** @type {HTMLElement} */ (document.activeElement).blur();
+    if (document.activeElement && ONE_COLUMN.matches) /** @type {HTMLElement} */ (document.activeElement).blur();
     window.scrollTo(0, 0);
     requestAnimationFrame(() => window.scrollTo(0, 0));
-    if (window.innerWidth > 820) setTimeout(() => $("termInput").focus({ preventScroll: true }), 50);
+    if (!ONE_COLUMN.matches) setTimeout(() => $("termInput").focus({ preventScroll: true }), 50);
     const line = firstLine && firstLine.id === id ? firstLine.line : "";
     firstLine = null;
     if (line) submit(line);
@@ -1419,7 +1423,7 @@
     refTitle(refPage.s);
     if (entering) {
       window.scrollTo(0, 0);
-      if (!sel && window.innerWidth > 820) refPage.focus();
+      if (!sel && !ONE_COLUMN.matches) refPage.focus();
     }
   }
   // Ctrl+K, /, ⌕: the page's own box on the dictionary page, the quick search everywhere else
@@ -2046,12 +2050,12 @@
     $("termInput").focus({ preventScroll: true });
   };
   /* A phone's keyboard covers half of the screen: while a command is typed the terminal is as tall as what is left, so
-     the goal, the last lines and the prompt are seen together (one column only: css, 820px). */
+     the goal, the last lines and the prompt are seen together (in one column only). */
   const seen = window.visualViewport;
   if (seen && matchMedia("(pointer: coarse)").matches) {
     const fitTerminal = () => {
       const box = $("terminal"),
-        typing = document.activeElement === $("termInput") && innerWidth <= 820 && !box.classList.contains("max");
+        typing = document.activeElement === $("termInput") && ONE_COLUMN.matches && !box.classList.contains("max");
       if (typing && seen.scale > 1.01) return; // zoomed in by hand: the numbers mean something else
       const zoom = document.documentElement.currentCSSZoom || 1; // the text size of the site list's settings
       box.style.height = typing ? `${Math.floor(seen.height / zoom)}px` : "";
