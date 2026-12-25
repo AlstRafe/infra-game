@@ -155,7 +155,7 @@
       const names = R.NAMES(),
         ask = ASK();
       $("rReport").open = false;
-      box.innerHTML = `<p class="muted">${T("現場では、直したあとに報告書を書きます。経過はもう入っています。書いたものはこのブラウザにだけ残ります。")}</p>
+      box.innerHTML = `<p class="muted">${T("現場では、直したあとに報告書を書きます。経過はもう入っています。書いたものはこのブラウザに残ります。")}</p>
         <h4>${T("経過")}</h4><ol class="rep-rows">${now.rows.map((r) => `<li><time>${R.clock(r.at)}</time><span>${esc(r.text)}${r.cmd ? ` <code>${esc(r.cmd)}</code>` : ""}</span></li>`).join("")}</ol>
         ${R.FIELDS.map((f) => `<label class="rep-field"><b>${names[f]}</b><small>${ask[f]}</small><textarea data-field="${f}" rows="2" maxlength="4000">${esc(now[f])}</textarea></label>`).join("")}
         <p class="rep-actions">${points.length ? `<button type="button" class="btn small primary" data-rep="check">${T("要点と照らす")}</button> ` : ""}<button type="button" class="btn small ghost" data-rep="copy">${T("Markdown をコピー")}</button> <button type="button" class="btn small ghost" data-rep="save">${T("ファイルに保存")}</button></p>

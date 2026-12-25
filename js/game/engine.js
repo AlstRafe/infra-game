@@ -453,6 +453,7 @@
       if (Array.isArray(raw.badges)) out.badges = raw.badges.filter((b) => typeof b === "string");
       if (typeof raw.seenIntro === "boolean") out.seenIntro = raw.seenIntro;
       if (Number.isFinite(raw.created)) out.created = raw.created;
+      if (Number.isFinite(raw.reset)) out.reset = raw.reset;
       // the study loop (js/game/study.js): spaced-repetition boxes and the daily streak
       if ("srs" in raw) {
         out.srs = {};
@@ -491,8 +492,10 @@
         /* ignore */
       }
     }
+    /* The time of the reset stays with the record: the account (the portal's homepage/accountsync.py) then drops what
+     * another device still has from before it, instead of bringing it back. */
     reset() {
-      this.data = { xp: 0, missions: {}, badges: [], seenIntro: true, created: Date.now() };
+      this.data = { xp: 0, missions: {}, badges: [], seenIntro: true, created: Date.now(), reset: Date.now() };
       this.save();
     }
     stars(id) {
