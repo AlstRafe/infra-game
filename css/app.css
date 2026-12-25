@@ -236,15 +236,15 @@
 * {
   box-sizing: border-box;
 }
+/* a fieldset is never narrower than its content by itself, which in Safari means all its columns side by side */
+fieldset {
+  min-width: 0;
+}
 /* min-height, not height: a body only as tall as the window would carry the sticky header away after one screen */
 html,
 body {
   margin: 0;
   min-height: 100%;
-}
-html {
-  background: var(--bg);
-  -webkit-text-size-adjust: 100%;
 }
 html {
   background: var(--bg);

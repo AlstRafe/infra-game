@@ -239,9 +239,21 @@
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   };
-  async function through(bytes, stream) {
-    const s = new Blob([bytes]).stream().pipeThrough(stream);
-    return new Uint8Array(await new Response(s).arrayBuffer());
+  /* Read piece by piece: a short link that unpacks into a huge text stops at the limit, and a broken one is no
+     error in Firefox's console */
+  async function through(bytes, stream, limit = Infinity) {
+    const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+    const parts = [];
+    let size = 0;
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      parts.push(r.value);
+      size += r.value.length;
+      if (size > limit) {
+        await reader.cancel();
+        throw new RangeError("too long");
+      }
+    }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
   }
   /* "z" + deflate-raw where the browser has CompressionStream, else "j" + the JSON as it is */
   async function encode(spec) {
@@ -259,7 +271,7 @@
       let bytes = fromB64url(text.slice(1));
       if (kind === "z") {
         if (typeof DecompressionStream !== "function") return null;
-        bytes = await through(bytes, new DecompressionStream("deflate-raw"));
+        bytes = await through(bytes, new DecompressionStream("deflate-raw"), 400000);
       }
       if (bytes.length > 400000) return null;
       const s = clean(JSON.parse(new TextDecoder().decode(bytes)));

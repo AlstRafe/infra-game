@@ -8,6 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const zlib = require("zlib");
 
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
@@ -131,6 +132,26 @@ const SPEC = {
       `junk link ${junk.slice(0, 8)} is refused`,
       (await C.decode(junk)) === null || (await C.decode(junk)).objectives.length === 0,
     );
+
+  /* a short link that unpacks into 40 MB: read no further than the limit */
+  let unpacked = 0;
+  ctx.DecompressionStream = class {
+    constructor(kind) {
+      const real = new DecompressionStream(kind);
+      const count = new TransformStream({
+        transform(chunk, to) {
+          unpacked += chunk.length;
+          to.enqueue(chunk);
+        },
+      });
+      this.writable = real.writable;
+      this.readable = real.readable.pipeThrough(count);
+    }
+  };
+  const bomb = "z" + zlib.deflateRawSync(Buffer.alloc(4e7, " ")).toString("base64url");
+  ok("a huge link is refused", bomb.length < 200000 && (await C.decode(bomb)) === null, `${bomb.length}`);
+  ok("a huge link is not unpacked", unpacked > 400000 && unpacked < 4e6, `${unpacked} bytes`);
+  ctx.DecompressionStream = DecompressionStream;
 
   /* ---- kept in the browser, merged from another device */
   const a = new C.Store(memory()),
