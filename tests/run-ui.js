@@ -649,7 +649,9 @@ const ODD_HASHES = [
       await go(large, "#/ref", `${at} #/ref`);
       for (let n = 0; n < 40; n++) {
         await large.keyboard.press("Tab");
-        const under = await large.evaluate(() => {
+        const under = await large.evaluate(async () => {
+          // early.js shows the whole of it in the next frame, after the browser's own move
+          await new Promise((done) => window.requestAnimationFrame(() => window.requestAnimationFrame(done)));
           const el = document.activeElement;
           if (!el || el === document.body || el.closest(".topbar, .topnav")) return "";
           const { left, top, width, height } = el.getBoundingClientRect();
