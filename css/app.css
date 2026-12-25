@@ -5668,3 +5668,52 @@ a.study-tile:hover {
     font-size: 16px;
   }
 }
+/* A contrast theme (Windows) puts the page's own colour behind the icons' mask, and they vanish: the device's colours */
+@media (forced-colors: active) {
+  .track-icon,
+  .topnav button::before {
+    background: CanvasText;
+  }
+  .topnav a::before {
+    background: LinkText;
+  }
+  .topnav [aria-current]::before {
+    background: HighlightText;
+  }
+}
+/* On paper: a command, a recipe or a field as a sheet to keep beside the keyboard, without what only works on a screen.
+ * A source says its address. */
+@media print {
+  .topbar,
+  .skip,
+  .toast,
+  .learn-crumb a,
+  #viewRef:has(.has-sel) .learn-head,
+  .ref-search,
+  .ref-topics,
+  .has-sel .ref-list,
+  .ref-back,
+  .ref-badges,
+  .ref-acts,
+  .ref-detail section:has(> .ref-links),
+  .ref-foot > span,
+  .unit-stat,
+  .unit-certs,
+  .unit footer {
+    display: none !important;
+  }
+  .ref-ex > li,
+  .ref-detail section,
+  .unit {
+    break-inside: avoid;
+  }
+  .ref-detail h3 {
+    break-after: avoid;
+  }
+  .src-list a::after,
+  .ref-foot a::after {
+    content: " " attr(href);
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+}

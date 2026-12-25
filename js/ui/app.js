@@ -224,7 +224,7 @@
         </article>`;
         })
         .join("")}</div>
-      <p class="small-print">${T("出典リンクは各認定機関・ベンダーの公式ドキュメントです（新しいタブで開きます）。内容は 2026-10 時点の公開情報にもとづきます。")}</p>`;
+      <p class="small-print">${T("出典リンクは各認定機関・ベンダーの公式ドキュメントです（新しいタブで開きます）。内容は 2026 年 10 月時点の公開情報にもとづきます。")}</p>`;
   }
   function renderLearnTopic(topic) {
     const d = IG.drills[topic],

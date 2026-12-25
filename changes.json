@@ -2,6 +2,24 @@
   "changes": [
     {
       "day": "2026-12-25",
+      "kind": "better",
+      "pr": [44],
+      "ja": "コマンド辞典の項目と、分野ごとの要点を、印刷や PDF の保存で早見表として出せるようにしました。ボタンや検索欄は出ず、公式ドキュメントのアドレスが付きます。",
+      "ko": "명령어 사전의 항목과 분야별 요점을 인쇄하거나 PDF로 저장하면 한눈에 볼 수 있는 표로 나옵니다. 버튼과 검색창은 빠지고 공식 문서의 주소가 함께 나옵니다.",
+      "en-GB": "Print an entry of the command reference, or the key points of a topic, or save it as a PDF: you get a sheet to keep by the keyboard, without buttons or the search box, and with the address of the official documentation.",
+      "zh-TW": "列印指令辭典的項目或各領域的重點，或存成 PDF 時，會輸出成速查表：不含按鈕與搜尋欄，並附上官方文件的網址。"
+    },
+    {
+      "day": "2026-12-25",
+      "kind": "fix",
+      "pr": [44],
+      "ja": "Windows の「コントラスト テーマ」（ハイコントラスト）を使っているとき、下のタブと分野の絵が消えていたのを直しました。",
+      "ko": "Windows의 ‘대비 테마’(고대비)를 사용할 때 아래 탭과 분야의 그림이 사라지던 문제를 고쳤습니다.",
+      "en-GB": "With a Windows contrast theme (high contrast), the icons of the bottom tabs and of the topics had vanished. They are back.",
+      "zh-TW": "修正使用 Windows 的「對比佈景主題」（高對比）時，下方分頁與各領域的圖示消失的問題。"
+    },
+    {
+      "day": "2026-12-25",
       "kind": "fix",
       "pr": [43],
       "ja": "ミッションを終えたときの結果の窓を、スマホでも上の ★ とタイムから見せるようにしました（下まで進んだ状態で開き、タイムと XP が左右で切れていました）。「次のミッション」はいつも窓の下にあります。",
