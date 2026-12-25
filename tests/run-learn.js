@@ -283,6 +283,11 @@ console.log("PASS  backup      export, merge on import (best results, XP again, 
   merged.import(other.export());
   if (merged.daily().best !== s.daily().best || !merged.srs()[all[3].id])
     fail("study: import did not merge the study loop");
+  // a reset leaves its time, so an account does not bring the old record back from another device
+  merged.reset();
+  const cleared = new IG.Progress(merged.storage);
+  if (!(cleared.data.reset > 0) || cleared.daily().best || Object.keys(cleared.srs()).length)
+    fail(`study: reset ${JSON.stringify(cleared.data)}`);
   // roadmaps: every featured one exists, starts at 0% and its steps link to real things
   for (const id of IG.roadmaps) {
     const r = IG.roadmap(id, new IG.Progress(mem()));
