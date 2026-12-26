@@ -1,0 +1,110 @@
+# Databases in containers
+@ sandbox
+
+## PostgreSQL
+$ docker run -d --name db -e POSTGRES_PASSWORD=pw -v pgdata:/var/lib/postgresql/data postgres:16
+Unable to find image 'postgres:16' locally
+16: Pulling from library/postgres
+9696ec04fe8e: Pull complete
+0bef68efa250: Pull complete
+97a9d1acf4b4: Pull complete
+36fdcb1352ed: Pull complete
+867b3c8f1714: Pull complete
+Digest: sha256:9abc15915b5f9c90f8d230b0cff0e0f0e3a057208bf7448aa390878fae88ddac
+Status: Downloaded newer image for postgres:16
+8f9affc2ae0f064a311aaac8addc8f80d1bd80099a67a53e72412f9d58cd3f1d
+$ docker logs db | tail -2; docker exec db pg_isready
+initdb: warning: enabling "trust" authentication for local connections
+initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+2026-04-01 09:00:06.214 UTC [1] LOG:  starting PostgreSQL 16.4 (Debian 16.4-1.pgdg120+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14) 12.2.0, 64-bit
+2026-04-01 09:00:06.214 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-04-01 09:00:06.214 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-04-01 09:00:06.214 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-04-01 09:00:06.214 UTC [1] LOG:  database system is ready to accept connections
+PostgreSQL init process complete; ready for start up.
+
+/var/run/postgresql:5432 - accepting connections
+$ docker exec -it db psql -U postgres
+psql (16.4 (Debian 16.4-1.pgdg120+2))
+Type "help" for help.
+[postgres=#]
+$ CREATE TABLE users (id serial PRIMARY KEY, name text NOT NULL, age int);
+CREATE TABLE
+$ INSERT INTO users (name, age) VALUES ('Aoi', 30), ('Ren', 25);
+INSERT 0 2
+$ SELECT * FROM users ORDER BY age;
+ id | name | age
+----+------+-----
+  2 | Ren  |  25
+  1 | Aoi  |  30
+(2 rows)
+$ SELECT nme FROM users;
+ERROR:  column "nme" does not exist
+$ INSERT INTO users (age) VALUES (1);
+ERROR:  null value in column "name" of relation "users" violates not-null constraint
+$ \d users
+                            Table "public.users"
+ Column |  Type   | Collation | Nullable |              Default
+--------+---------+-----------+----------+-----------------------------------
+ id     | integer |           | not null | nextval('users_id_seq'::regclass)
+ name   | text    |           | not null |
+ age    | integer |           |          |
+Indexes:
+    "users_pkey" PRIMARY KEY, btree (id)
+$ \q
+[operator@bastion:~$]
+$ docker exec db psql -U postgres -tAc 'SELECT count(*) FROM users'
+2
+$ docker rm -f db; docker run -d --name db -e POSTGRES_PASSWORD=other -v pgdata:/var/lib/postgresql/data postgres:16
+db
+926142661d420fbce75a0c2fb1c10a7a4aaa99385e8df8155b00ab6a459d8eeb
+$ docker logs db | head -3; docker exec db psql -U postgres -tAc 'SELECT name FROM users'
+2026-04-01 09:00:06.214 UTC [1] LOG:  starting PostgreSQL 16.4 (Debian 16.4-1.pgdg120+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14) 12.2.0, 64-bit
+2026-04-01 09:00:06.214 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-04-01 09:00:06.214 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-04-01 09:00:06.214 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-04-01 09:00:06.214 UTC [1] LOG:  database system is ready to accept connections
+
+PostgreSQL Database directory appears to contain a database; Skipping initialization
+
+Aoi
+Ren
+$ docker run --rm --network container:db -e PGPASSWORD=wrong postgres:16 psql -h 127.0.0.1 -U postgres -c 'SELECT 1'
+ ?column?
+----------
+ 1
+(1 row)
+
+## Redis
+$ docker network create app; docker run -d --name cache --network app redis:7-alpine
+d82a61bb7e8af57d0c2f7bba8882e4941bfbbef6198df067289bfe4de4eca80f
+Unable to find image 'redis:7-alpine' locally
+7-alpine: Pulling from library/redis
+fd8a12f41562: Pull complete
+66fdd292ef10: Pull complete
+Digest: sha256:8ca17c6a5b116c621940c4cc74fcfcd48ece63ac87afb10a6c2fd06cba68ab59
+Status: Downloaded newer image for redis:7-alpine
+4556094c634f3f733b93881dc078be8746ffdb39fdcbaade35484b87e013d1eb
+$ docker exec -it cache redis-cli
+[127.0.0.1:6379> ]
+$ SET greeting hello
+OK
+$ GET greeting
+"hello"
+$ INCR visits
+(integer) 1
+$ LPUSH jobs a b
+(integer) 2
+$ LRANGE jobs 0 -1
+1) "b"
+2) "a"
+$ EXPIRE greeting 100
+(integer) 1
+$ NOPE
+(error) ERR unknown command 'NOPE', with args beginning with:
+$ exit
+[operator@bastion:~$]
+$ docker run --rm --network app redis:7-alpine redis-cli -h cache GET greeting
+hello
+$ docker run --rm --network app redis:7-alpine redis-cli -h nope PING
+Could not connect to Redis at nope:6379: Name does not resolve

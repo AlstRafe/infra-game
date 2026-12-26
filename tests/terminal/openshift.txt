@@ -1,0 +1,83 @@
+# OpenShift: a project, a user without root
+@ ocp-02
+
+## what the platform allows
+$ oc login https://api.ocp.lab.local:6443 -u developer -p developer
+Login successful.
+
+You have one project on this server: "web"
+
+Using project "web".
+$ oc new-project demo
+Now using project "demo" on server "https://api.ocp.lab.local:6443".
+
+You can add applications to this project with the 'new-app' command. For example, try:
+
+    oc new-app rails-postgresql-example
+
+to build a new example application in Ruby. Or use kubectl to deploy a simple Kubernetes application:
+
+    kubectl create deployment hello-node --image=registry.k8s.io/e2e-test-images/agnhost:2.43 -- /agnhost serve-hostname
+$ oc new-app nginx --name=web; sleep 5; oc get pods
+--> Found container image a552b8f (12 days old) from Docker Hub for "nginx"
+
+    * An image stream tag will be created as "web:latest" that will track this image
+
+--> Creating resources ...
+    deployment.apps "web" created
+    service "web" created
+--> Success
+    Application is not exposed. You can expose services to the outside world by executing one or more of the commands below:
+     'oc expose service/web'
+    Run 'oc status' to view your app.
+NAME                   READY   STATUS             RESTARTS     AGE
+web-b5bdznhlrg-qz957   0/1     CrashLoopBackOff   1 (1s ago)   5s
+$ oc logs deploy/web | tail -3
+/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+2026/04/01 09:00:00 [warn] 1#1: the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:2
+nginx: [emerg] mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)
+$ oc new-app nginxinc/nginx-unprivileged --name=site; sleep 6; oc get pods
+--> Found container image f8b8964 (12 days old) from Docker Hub for "nginxinc/nginx-unprivileged"
+
+    * An image stream tag will be created as "site:latest" that will track this image
+
+--> Creating resources ...
+    deployment.apps "site" created
+    service "site" created
+--> Success
+    Application is not exposed. You can expose services to the outside world by executing one or more of the commands below:
+     'oc expose service/site'
+    Run 'oc status' to view your app.
+NAME                    READY   STATUS             RESTARTS     AGE
+site-rbgff4z7dl-z54jm   1/1     Running            0            6s
+web-b5bdznhlrg-qz957    0/1     CrashLoopBackOff   1 (7s ago)   11s
+$ oc rsh deploy/site
+[$]
+$ id
+uid=1018180000(1018180000) gid=0(root) groups=0(root),1018180000
+$ whoami
+1018180000
+$ touch /etc/x
+touch: cannot touch '/etc/x': Permission denied
+$ exit
+command terminated with exit code 1
+[operator@bastion:~$]
+$ oc expose service/site; oc get route
+route.route.openshift.io/site exposed
+NAME   HOST/PORT                      PATH   SERVICES   PORT    TERMINATION   WILDCARD
+site   site-demo.apps.ocp.lab.local          site       <all>                 None
+$ curl -s http://site-demo.apps.ocp.lab.local | grep title
+<title>Welcome to nginx!</title>
+$ oc debug deploy/web -- id
+Starting pod/web-debug-7jmt5, command was: /docker-entrypoint.sh nginx -g daemon off;
+Pod IP: 10.244.2.26
+uid=1018180000(1018180000) gid=0(root) groups=0(root),1018180000
+
+Removing debug pod ...
+$ oc debug node/worker-0.ocp.lab.local
+Error from server (Forbidden): nodes "worker-0.ocp.lab.local" is forbidden: User "developer" cannot get resource "nodes" in API group "" at the cluster scope
+$ oc get events | head -4
+LAST SEEN   TYPE      REASON              OBJECT                      MESSAGE
+12s         Normal    Scheduled           pod/web-b5bdznhlrg-qz957    Successfully assigned demo/web-b5bdznhlrg-qz957 to worker-2.ocp.lab.local
+12s         Normal    ScalingReplicaSet   deployment/web              Scaled up replica set web-b5bdznhlrg to 1
+10s         Normal    Pulled              pod/web-b5bdznhlrg-qz957    Container image "nginx" already present on machine

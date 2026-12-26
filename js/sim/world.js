@@ -6,6 +6,7 @@
 
   class World {
     constructor() {
+      IG.util.dice.at = 0; // the same random numbers for the same commands (rewind)
       this.catalog = IG.images.baseCatalog();
       this.features = new Set();
       this.hosts = {};
@@ -102,14 +103,21 @@
       const p = IG.images.parse(ref);
       const key = p.host ? p.full : p.short;
       const meta = this.catalog[key] || this.catalog[IG.images.aliases[key]];
-      return meta
-        ? { meta, key: this.catalog[key] ? key : IG.images.aliases[key], parsed: p }
-        : { meta: null, key, parsed: p };
+      if (meta) return { meta, key: this.catalog[key] ? key : IG.images.aliases[key], parsed: p };
+      return { meta: IG.images.other(this.catalog, p), key, parsed: p };
     }
     // Resolve an image for a pull. auths: { host: {username, password} }
     pullImage(ref, auths = {}) {
       const p = IG.images.parse(ref);
       if (this.harbor && p.host === this.harbor.host) return this.harbor.pull(p, auths[p.host]);
+      const own = IG.registry.at(this, p.host, { kind: "host", host: "bastion" });
+      if (own) return own.pull(p);
+      if (/^(localhost|127\.0\.0\.1)(:|$)/.test(p.host || ""))
+        return {
+          ok: false,
+          reason: "refused",
+          error: `Get "http://${p.host}/v2/": dial tcp 127.0.0.1:${p.host.split(":")[1] || 80}: connect: connection refused`,
+        };
       const { meta } = this.lookupImage(ref);
       if (!meta) {
         const repo = (p.host ? p.host + "/" : "docker.io/library/") + p.name;
@@ -159,12 +167,23 @@
       const host = m[2].toLowerCase();
       const port = m[3] ? Number(m[3]) : scheme === "https" ? 443 : 80;
       const path = m[4] || "/";
-      const req = { scheme, host, port, path, method: opt.method || "GET", body: opt.body || "" };
+      const headers = opt.headers || {};
+      const req = { scheme, host, port, path, method: opt.method || "GET", body: opt.body || "", headers };
+      if (opt.agent) req.agent = opt.agent;
+      if (opt.file) req.file = true; // curl -T: a file, not a form
+      // -H "Host: shop.example.com": the site that is asked for, whatever the address
+      const named = Object.keys(headers).find((k) => k.toLowerCase() === "host");
+      if (named) req.name = String(headers[named]).replace(/:\d+$/, "");
       let res = this.route(req, from);
-      if (!res) res = { error: `curl: (6) Could not resolve host: ${host}` };
+      if (!res)
+        res = {
+          error: /^[\d.]+$/.test(host)
+            ? `curl: (28) Failed to connect to ${host} port ${port} after 10003 ms: Timeout was reached`
+            : `curl: (6) Could not resolve host: ${host}`,
+        };
       const rec = {
         url: `${scheme}://${host}${m[3] ? ":" + port : ""}${path}`,
-        host,
+        host: req.name || host,
         port,
         path,
         scheme,
@@ -191,8 +210,9 @@
       const { host } = req;
       if (from.kind === "pod") {
         const c = this.clusters[from.cluster];
-        if (host === "localhost" || host === "127.0.0.1") return c.podSelfHttp(from.pod, req);
-        const r = c.inClusterHttp(req, from.ns);
+        if (host === "localhost" || host === "127.0.0.1") return c.podSelfHttp(from, req);
+        const me = c.pods.find((p) => p.ns === from.ns && p.name === from.pod);
+        const r = c.inClusterHttp(Object.assign({ src: me && me.ip }, req), from.ns);
         if (r) return r;
       }
       if (from.kind === "container" && this.docker) {
@@ -205,14 +225,18 @@
       }
       const src = from.kind === "host" ? this.hosts[from.host] : null;
       const local = src && /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/.test(host);
-      if (
-        local &&
-        src.name === "bastion" &&
-        this.docker &&
-        this.features.has("docker") &&
-        this.docker.containers.some((c) => c.status === "running" && c.ports.some((p) => p.host === req.port))
-      )
-        return this.docker.hostHttp(req);
+      if (src && src.name === "bastion" && this.docker && this.docker.enabled) {
+        if (local && this.docker.published(req.port)) return this.docker.hostHttp(req);
+        // from the host a container also answers at its own address
+        const c = this.docker.byIp(host);
+        if (c)
+          return (
+            this.docker.reach(c, req.port, req, this.docker.gatewayFor(c)) || {
+              error: `curl: (7) Failed to connect to ${host} port ${req.port} after 0 ms: Couldn't connect to server`,
+              target: { kind: "container", name: c.name },
+            }
+          );
+      }
       if (this.aws) {
         const r = this.aws.http(req, from);
         if (r) return r;
@@ -225,11 +249,12 @@
         const r = this.monitor.http(req);
         if (r) return r;
       }
-      const ip = src ? this.hostsFile(src, host) : null;
+      const box = from.kind === "container" && this.docker ? this.docker.byName(from.container) : null;
+      const ip = src || box ? this.hostsFile(src || box.inside, host) : null;
       const h = local
         ? src
         : Object.values(this.hosts).find((x) => x.name === host || x.ip === host || (ip && x.ip === ip));
-      if (h) return this.hostHttp(h, req, src, local);
+      if (h) return this.hostHttp(h, req, box ? this.hosts.bastion : src, local);
       if (ip)
         return {
           error: `curl: (28) Failed to connect to ${host} port ${req.port} after 10003 ms: Timeout was reached`,
@@ -257,6 +282,7 @@
           error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
           target,
         };
+      if (sock.svc === "docker") return this.docker.hostHttp(req); // a port that a container has published
       if (sock.svc === "ssh" || sock.svc === "sshd")
         return { error: "curl: (1) Received HTTP/0.9 when not allowed", target };
       if (sock.serve) return Object.assign({ target }, sock.serve(req, srcIp)); // a program of the visitor (js/cmd/listen.js)
@@ -277,7 +303,7 @@
             : "/var/log/apache2/access.log";
       const n = h.vfs.node(log);
       if (n)
-        n.content += `${srcIp} - - [${IG.strftime("%d/%b/%Y:%T %z", this.now(), IG.zone(h.tz || "UTC", this.now()))}] "${req.method} ${req.path} HTTP/1.1" ${res.status} ${res.body.length} "-" "curl/8.5.0"
+        n.content += `${srcIp} - - [${IG.strftime("%d/%b/%Y:%T %z", this.now(), IG.zone(h.tz || "UTC", this.now()))}] "${req.method} ${req.path} HTTP/1.1" ${res.status} ${res.body.length} "-" "${req.agent || "curl/8.5.0"}"
 `;
       return Object.assign({ target }, res);
     }
@@ -351,6 +377,74 @@
         };
       return { status: 200, server, body: h.vfs.read(p) };
     }
+    /* Who answers a TCP connection from `from` to name:port: {h, port, sock, ip, src}, where h is a host or a container
+     * and src the address that it sees; or {why: "name" | "refused" | "timeout" | "unreachable" | "reset", ip}. */
+    peer(name, port, from = { kind: "host", host: "bastion" }) {
+      const D = this.docker && this.docker.enabled ? this.docker : null;
+      const self = /^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[?::1\]?)$/.test(name);
+      const at = (h, p, src, ip) => {
+        const own = src === "127.0.0.1";
+        const s = h
+          .sockets()
+          .find((x) => x.port === p && x.proto.startsWith("tcp") && (own || !/^(127\.|\[?::1)/.test(x.addr)));
+        if (!s) return { why: "refused", ip };
+        if (s.tunnel) {
+          // ssh -L 5433:localhost:5432 db01: it goes on from the other end
+          const r = this.peer(s.tunnel.host, s.tunnel.port, { kind: "host", host: s.tunnel.from.name });
+          return r.why ? { why: "reset", ip } : Object.assign({}, r, { ip });
+        }
+        if (s.peer) {
+          // kubectl port-forward: the port of the pod
+          const r = s.peer();
+          return r.why ? { why: "reset", ip } : Object.assign({}, r, { ip });
+        }
+        if (s.svc !== "docker") return { h, port: p, sock: s, ip, src };
+        const to = D && D.published(p);
+        const gw = to && D.gatewayFor(to.c);
+        const inner = to && D.socketOf(to.c, to.port, gw);
+        return inner
+          ? { h: to.c.inside.net || to.c.inside, port: to.port, sock: inner, ip, src: gw, c: to.c }
+          : { why: "reset", ip };
+      };
+      const literal = /^[\d.]+$/.test(name);
+      const me = from.kind === "container" && this.docker ? this.docker.byName(from.container) : null;
+      const box = me && (this.docker.peerOf(me) || me);
+      if (box && box.network !== "host") {
+        if (self) return at(box.inside, port, "127.0.0.1", "127.0.0.1");
+        const ip = literal ? name : this.resolveName(name, from);
+        if (!ip) return { why: "name" };
+        if (/^127\./.test(ip)) return at(box.inside, port, "127.0.0.1", ip);
+        const c = this.docker.byIp(ip);
+        const mine = this.docker.netsOf(box);
+        if (c) {
+          const net = this.docker.netsOf(c).find((n) => this.docker.ipOf(c, n) === ip);
+          return mine.includes(net) ? at(c.inside, port, this.docker.ipOf(box, net), ip) : { why: "timeout", ip };
+        }
+        const gw = this.docker.gatewayFor(box);
+        if (ip === gw) return at(this.docker.host, port, this.docker.ipOf(box, mine[0]), ip);
+        if (mine.every((n) => (this.docker.findNetwork(n) || {}).internal)) return { why: "unreachable", ip };
+        return this.peer(ip, port, { kind: "host", host: this.docker.host.name });
+      }
+      if (from.kind === "pod") {
+        const c = this.clusters[from.cluster];
+        const r = c && c.peer ? c.peer(name, port, from) : null;
+        if (r) return r;
+      }
+      const src = this.hosts[(box ? this.docker.host.name : from.host) || "bastion"] || this.hosts.bastion;
+      if (self) return at(src, port, "127.0.0.1", "127.0.0.1");
+      const ip = literal
+        ? name
+        : this.resolveName(name, from) || this.resolveName(name.replace(/\.lab\.local$/, ""), from);
+      if (!ip) return { why: "name" };
+      if (/^127\./.test(ip)) return at(src, port, "127.0.0.1", ip);
+      const c = D && src === D.host ? D.byIp(ip) : null;
+      if (c) return at(c.inside, port, D.gatewayFor(c), ip);
+      const h = Object.values(this.hosts).find((x) => x.ip === ip);
+      if (!h) return { why: "timeout", ip };
+      const block = h !== src && h.firewallBlock(port, "tcp", src.ip);
+      if (block) return { why: { drop: "timeout", unreachable: "unreachable" }[block] || "refused", ip };
+      return at(h, port, src.ip, ip);
+    }
     // /etc/hosts lookup on a host
     hostsFile(h, name) {
       const txt = h.vfs.read("/etc/hosts") || "";
@@ -368,13 +462,8 @@
       // inside a container: the names of containers on a shared user-defined network (Docker's embedded DNS)
       if (from && from.kind === "container" && this.docker) {
         const me = this.docker.byName(from.container);
-        const t = me && this.docker.resolveInNet(name, this.docker.netsOf(me));
-        if (t)
-          return this.docker.ipOf(
-            t,
-            this.docker.netsOf(t).find((n) => n !== "bridge" && this.docker.netsOf(me).includes(n)),
-          );
-        if (me && (name === me.name || name === me.id.slice(0, 12))) return this.docker.ipOf(me, me.network);
+        const ip = me && ((me.inside && this.hostsFile(me.inside, name)) || this.docker.addressFor(me, name));
+        if (ip) return ip;
       }
       if (from && from.kind === "pod") {
         const svc = this.clusters[from.cluster].dnsLookup(name, from.ns);

@@ -1514,7 +1514,7 @@
           const forever = isForever(node);
           for (let round = 0; ; round++) {
             this.step();
-            if (forever && round === ROUNDS) this.goesOn();
+            if (forever && round === (sh.rounds || ROUNDS)) this.goesOn();
             const c = this.condExec(node.cond, io, true);
             if (node.until ? c === 0 : c !== 0) break;
             try {
@@ -1552,7 +1552,7 @@
           const forever = isForever(node);
           for (let round = 0; ; round++) {
             this.step();
-            if (forever && round === ROUNDS) this.goesOn();
+            if (forever && round === (sh.rounds || ROUNDS)) this.goesOn();
             if (node.cond.trim() && !this.arith(node.cond)) break;
             try {
               code = this.exec(node.body, io);

@@ -1,0 +1,100 @@
+# When a container cannot start its program
+@ sandbox
+
+## scripts in an image
+$ mkdir x && cd x; printf 'FROM alpine:3.20\nCOPY run.sh /run.sh\nCMD ["/run.sh"]\n' > Dockerfile
+[operator@bastion:~/x$]
+$ printf '#!/bin/bash\necho hi\n' > run.sh; chmod +x run.sh; docker build -q -t x .; docker run --rm x; echo $?
+sha256:768cbe193e69f240ad805f530988103a0dec46e1eb4d27e01545b03c737efdf7
+exec /run.sh: no such file or directory
+ℹ /run.sh の 1 行目にある /bin/bash が、このイメージにありません。#!/bin/sh に変えるか、/bin/bash を入れます。
+255
+$ printf '#!/usr/bin/env bash\necho hi\n' > run.sh; docker build -q -t x .; docker run --rm x; echo $?
+sha256:85ef010310e73b39209ecaee1516366a7861f26133486ff00b3c230170661250
+env: can't execute 'bash': No such file or directory
+127
+$ printf '#!/bin/sh\r\necho hi\r\n' > run.sh; docker build -q -t x .; docker run --rm x; echo $?
+sha256:4e9e2512178f10296281715d88b61bbfd9fa628a9936c8bf7e02a3f3ca63b96b
+exec /run.sh: no such file or directory
+ℹ /run.sh の改行が Windows の形式（CRLF）です。sed -i 's/\r$//' で直して、イメージを作り直します。
+255
+$ printf 'echo hi\n' > run.sh; docker build -q -t x .; docker run --rm x; echo $?
+sha256:25840445634f54e81f4a3e6946bc473a178584c098a878bc4fcfd072a051ce99
+exec /run.sh: exec format error
+ℹ /run.sh の 1 行目に #!/bin/sh がありません。
+255
+$ chmod -x run.sh; docker build -q -t x .; docker run --rm x; echo $?
+sha256:f98aaf708c9d31f98f3f2e32338c7862e73a8ac12d4b018d5c89f7202ddd457a
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "/run.sh": permission denied: unknown.
+126
+$ printf '#!/bin/sh\necho hi\n' > run.sh; chmod +x run.sh; docker build -q -t x .; docker run --rm x; echo $?
+sha256:5ff21db5bdb839b7c139f22ba5017993e58209388bf97a5ec8c389a419b801f1
+hi
+0
+
+## the command line
+$ docker run --rm alpine bash; echo $?
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "bash": executable file not found in $PATH: unknown.
+ℹ このイメージに bash は入っていません。代わりに sh を使います: docker run --rm -it alpine sh
+127
+$ docker run --rm alpine /etc; echo $?
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "/etc": is a directory: unknown.
+126
+$ docker run --rm alpine cat /nope; echo $?
+cat: can't open '/nope': No such file or directory
+1
+$ docker run --rm -w /srv/app alpine pwd
+/srv/app
+$ docker run --rm alpine sh -c 'exit 7'; echo $?
+7
+$ docker run -d --name one alpine; docker ps; docker ps -a --format '{{.Names}} {{.Command}}'
+f307f770e0889523a08ec38af9a00ff84b61a20e9e81ac952e2ba3132b94d38d
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+one "/bin/sh"
+$ docker run -d --name one alpine; echo $?
+docker: Error response from daemon: Conflict. The container name "/one" is already in use by container "f307f770e0889523a08ec38af9a00ff84b61a20e9e81ac952e2ba3132b94d38d". You have to remove (or rename) that container to be able to reuse that name.
+See 'docker run --help'.
+125
+$ docker run -d --name db postgres:16; docker logs db | head -4; docker inspect -f '{{.State.ExitCode}}' db
+Unable to find image 'postgres:16' locally
+16: Pulling from library/postgres
+9696ec04fe8e: Pull complete
+0bef68efa250: Pull complete
+97a9d1acf4b4: Pull complete
+36fdcb1352ed: Pull complete
+867b3c8f1714: Pull complete
+Digest: sha256:9abc15915b5f9c90f8d230b0cff0e0f0e3a057208bf7448aa390878fae88ddac
+Status: Downloaded newer image for postgres:16
+b92a3cb4715aac4e761acfcc14ebd832fdc9ed4d69cb43e5ed78071ed09e54f3
+Error: Database is uninitialized and superuser password is not specified.
+       You must specify POSTGRES_PASSWORD to a non-empty value for the
+       superuser. For example, "-e POSTGRES_PASSWORD=password" on "docker run".
+
+       You may also use "POSTGRES_HOST_AUTH_METHOD=trust" to allow all
+       connections without a password. This is *not* recommended.
+
+       See PostgreSQL documentation about "trust":
+       https://www.postgresql.org/docs/current/auth-trust.html
+1
+$ docker run -d --name web1 -p 8080:80 nginx; docker run -d --name web2 -p 8080:80 nginx; echo $?
+Unable to find image 'nginx:latest' locally
+latest: Pulling from library/nginx
+3b93f57bc3e9: Pull complete
+16071403b5c0: Pull complete
+a951efef315f: Pull complete
+8952aefff19c: Pull complete
+9ef702157391: Pull complete
+Digest: sha256:0ab18d477f7b51fdf6938081e0b7b7bad58183a724ca9b51b97d71aca0a5b81d
+Status: Downloaded newer image for nginx:latest
+538a2731ba714bc8ed173ff327044193b589f24590cb083bd75d80a27880d0e4
+5ee0dcc16a0d42f136938f7883f61af45ec49b1b69e7d9735bd1752a9a3f588d
+docker: Error response from daemon: driver failed programming external connectivity on endpoint web2 (38b94932755d469800e839ea19efb983fed38e6a8b37bde9cddb54c59728d107): Bind for 0.0.0.0:8080 failed: port is already allocated.
+125
+$ docker exec web2 ls; docker exec web1 bash -c 'exit 3'; echo $?
+Error response from daemon: container 5ee0dcc16a0d42f136938f7883f61af45ec49b1b69e7d9735bd1752a9a3f588d is not running
+3

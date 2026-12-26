@@ -406,7 +406,6 @@
           '\nUnable to locate credentials. You can configure credentials by running "aws configure".\n\nℹ このミッションでは AWS を使いません。',
         ),
       );
-    if (ctx.pod) return fail('OCI runtime exec failed: exec: "aws": executable file not found in $PATH: unknown', 126);
     // multi-value flags like --instance-ids a b
     const multi = new Set(["instance-ids", "group-ids", "group-names"]);
     const norm = [];

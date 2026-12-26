@@ -1,5 +1,5 @@
 /* Helm (charts, releases, revisions) and Kustomize (bases, overlays, patches, generators) on the
- * simulated clusters. IG.gotpl renders the Go-template subset that charts use; IG.kustomize.build
+ * simulated clusters. IG.gotpl renders the Go-template subset that charts and docker --format use; IG.kustomize.build
  * turns a kustomization directory into manifests (kubectl kustomize / apply -k use it too). */
 (function (IG) {
   "use strict";
@@ -23,7 +23,7 @@
       }
       let text = src.slice(i, s);
       const e = src.indexOf("}}", s);
-      if (e < 0) throw new TplError(`template: ${file}: unclosed action`);
+      if (e < 0) throw new TplError(`template: ${file}:${src.slice(0, s).split("\n").length}: unclosed action`);
       let body = src.slice(s + 2, e);
       if (body.startsWith("-")) {
         text = text.replace(/\s+$/, "");
@@ -35,7 +35,7 @@
         body = body.slice(0, -1);
       }
       if (text) toks.push({ text });
-      toks.push({ act: body.trim(), line: src.slice(0, s).split("\n").length });
+      toks.push({ act: body.trim(), line: src.slice(0, s).split("\n").length, at: s + 2 });
       i = e + 2;
       if (trimNext) while (i < src.length && /\s/.test(src[i])) i++;
     }
@@ -65,14 +65,15 @@
         }
         p++;
         if (kw === "if" || kw === "range" || kw === "with") {
-          const node = { kind: kw, branches: [{ cond: a.slice(kw.length).trim(), body: block(true) }], line: t.line };
+          const cond = a.slice(kw.length).trim();
+          const node = { kind: kw, branches: [{ cond, at: t.at, body: block(true) }], line: t.line };
           for (;;) {
             const st = toks[p];
             if (!st) throw new TplError(`template: ${file}:${t.line}: unexpected EOF`);
             p++;
             if (st.act === "end") break;
             const m = /^else(?:\s+if\s+(.+))?$/.exec(st.act);
-            if (m && m[1]) node.branches.push({ cond: m[1], body: block(true) });
+            if (m && m[1]) node.branches.push({ cond: m[1], at: st.at, body: block(true) });
             else node.els = block(true);
           }
           out.push(node);
@@ -123,18 +124,21 @@
     v === "" ||
     (Array.isArray(v) && !v.length) ||
     (U.isObj(v) && !Object.keys(v).length);
-  const str = (v) =>
+  // o.none: what stands for a value that is not there (docker: "<no value>")
+  const str = (v, o = {}) =>
     v === undefined || v === null
-      ? ""
+      ? v === null && o.none
+        ? "<nil>"
+        : o.none || ""
       : U.isObj(v)
         ? "map[" +
           Object.keys(v)
             .sort()
-            .map((k) => `${k}:${str(v[k])}`)
+            .map((k) => `${k}:${str(v[k], o)}`)
             .join(" ") +
           "]"
         : Array.isArray(v)
-          ? "[" + v.map(str).join(" ") + "]"
+          ? "[" + v.map((x) => str(x, o)).join(" ") + "]"
           : String(v);
   const toYaml = (v) => (v === undefined || v === null ? "null" : Y.stringify(v).replace(/\n$/, ""));
   const indent = (n, s) =>
@@ -164,14 +168,29 @@
     b64enc: (s) => U.b64(str(s)),
     printf: (f, ...a) => {
       let i = 0;
-      return str(f).replace(/%[sdvq%]/g, (m) =>
-        m === "%%" ? "%" : m === "%q" ? JSON.stringify(str(a[i++])) : str(a[i++]),
-      );
+      return str(f).replace(/%(-?)(0?)(\d*)(?:\.(\d+))?([sdvqtfx%])/g, (m, left, zero, width, cut, kind) => {
+        if (kind === "%") return "%";
+        const v = a[i++];
+        let t = kind === "q" ? JSON.stringify(str(v)) : kind === "x" ? Number(v).toString(16) : str(v);
+        if (cut) t = kind === "f" ? Number(v).toFixed(Number(cut)) : t.slice(0, Number(cut));
+        return left ? t.padEnd(Number(width)) : t.padStart(Number(width), zero ? "0" : " ");
+      });
     },
+    print: (...v) => v.map((x) => str(x)).join(" "),
+    println: (...v) => v.map((x) => str(x)).join(" ") + "\n",
+    len: (v) => (v === undefined || v === null ? 0 : U.isObj(v) ? Object.keys(v).length : v.length),
+    index: (v, ...keys) =>
+      keys.reduce((x, k) => {
+        if (x === undefined || x === null) return undefined;
+        if (Array.isArray(x) && !(k in x)) throw new TplError(`error calling index: index out of range: ${k}`);
+        return x[k];
+      }, v),
     eq: (a, ...b) => b.some((x) => str(x) === str(a) && typeof x === typeof a),
     ne: (a, b) => str(a) !== str(b) || typeof a !== typeof b,
     lt: (a, b) => a < b,
     gt: (a, b) => a > b,
+    le: (a, b) => a <= b,
+    ge: (a, b) => a >= b,
     not: (v) => empty(v),
     and: (...v) => v.find(empty) ?? v[v.length - 1],
     or: (...v) => v.find((x) => !empty(x)) ?? v[v.length - 1],
@@ -183,15 +202,18 @@
       return v;
     },
   };
-  function render(src, data, file, defs = {}) {
+  /* o: {funcs (more functions), none (what stands for a missing value), strict(key): why a field that does not exist is
+   * an error} */
+  function render(src, data, file, defs = {}, o = {}) {
     const tree = parseTree(lex(src, file), file, defs);
-    return run(tree, data, { root: data, defs, file });
+    return run(tree, data, { root: data, defs, file, src, o });
   }
   function run(nodes, dot, env) {
     let out = "";
     for (const n of nodes) {
       if (n.text !== undefined) out += n.text;
       else if (n.act !== undefined) {
+        env.at = n.at;
         if (/^\$?\w*\s*:?=/.test(n.act) && /:=/.test(n.act)) {
           const [name, expr] = n.act.split(/:=/);
           env.vars = Object.assign({}, env.vars, { [name.trim()]: pipe(expr.trim(), dot, env) });
@@ -201,11 +223,15 @@
           out += str(pipe(n.act.replace(/^template/, "include"), dot, env));
           continue;
         }
-        out += str(pipe(n.act, dot, env));
+        out += str(pipe(n.act, dot, env), env.o);
       } else if (n.kind === "if") {
-        const b = n.branches.find((x) => !empty(pipe(x.cond, dot, env)));
+        const b = n.branches.find((x) => {
+          env.at = x.at;
+          return !empty(pipe(x.cond, dot, env));
+        });
         out += b ? run(b.body, dot, env) : n.els ? run(n.els, dot, env) : "";
       } else if (n.kind === "with") {
+        env.at = n.branches[0].at;
         const v = pipe(n.branches[0].cond, dot, env);
         out += !empty(v) ? run(n.branches[0].body, v, env) : n.els ? run(n.els, dot, env) : "";
       } else if (n.kind === "range") {
@@ -216,6 +242,7 @@
           kv = m[2] ? [m[1], m[2]] : [null, m[1]];
           cond = m[3];
         }
+        env.at = n.branches[0].at;
         const v = pipe(cond, dot, env);
         const items = Array.isArray(v)
           ? v.map((x, i) => [i, x])
@@ -234,33 +261,53 @@
     }
     return out;
   }
-  function path(obj, p) {
+  /** The fields `p` of a value; `t` is the whole term, for the error. */
+  function path(obj, p, t, env) {
     let cur = obj;
     for (const k of p.split(".").filter(Boolean)) {
-      if (cur === undefined || cur === null) return undefined;
+      const gone = cur === undefined || cur === null;
+      if (env.o && env.o.strict && (gone || !U.isObj(cur) || !(k in cur))) {
+        // Go names the place of the second field, if there is one
+        const from = env.src.indexOf(t, env.at);
+        const second = /^\.\w+(?=\.)|^\$\w*(?=\.)/.exec(t);
+        const before = env.src.slice(0, from + (second ? second[0].length : 0));
+        const line = before.split("\n");
+        throw new TplError(
+          `template: ${env.file}:${line.length}:${line[line.length - 1].length}: executing "${env.file}" at <${t}>: ${env.o.strict(k)}`,
+        );
+      }
+      if (gone) return undefined;
       cur = cur[k];
     }
     return cur;
   }
+  const here = (env) => `template: ${env.file}:${env.src.slice(0, env.at).split("\n").length}`;
   function term(t, dot, env) {
-    if (t.startsWith("(") && t.endsWith(")")) return pipe(t.slice(1, -1), dot, env);
+    if (t.startsWith("(")) {
+      let depth = 0;
+      let end = 0;
+      do depth += t[end] === "(" ? 1 : t[end] === ")" ? -1 : 0;
+      while (depth && ++end < t.length);
+      return path(pipe(t.slice(1, end), dot, env), t.slice(end + 1), t, env);
+    }
     if (/^"/.test(t)) return JSON.parse(t);
     if (/^`/.test(t)) return t.slice(1, -1);
     if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
     if (t === "true" || t === "false") return t === "true";
     if (t === "nil") return null;
     if (t === ".") return dot;
-    if (t.startsWith("$.")) return path(env.root, t.slice(2));
+    if (t.startsWith("$.")) return path(env.root, t.slice(2), t, env);
     if (t === "$") return env.root;
     if (t.startsWith("$")) {
       const [v, ...rest] = t.split(".");
       if (!env.vars || !(v in env.vars)) throw new TplError(`template: ${env.file}: undefined variable "${v}"`);
-      return path(env.vars[v], rest.join("."));
+      return path(env.vars[v], rest.join("."), t, env);
     }
-    if (t.startsWith(".")) return path(dot, t.slice(1));
-    throw new TplError(`template: ${env.file}: function "${t}" not defined`);
+    if (t.startsWith(".")) return path(dot, t.slice(1), t, env);
+    throw new TplError(`${here(env)}: function "${t}" not defined`);
   }
   function pipe(expr, dot, env) {
+    const own = (env.o && env.o.funcs) || {};
     let val;
     let first = true;
     for (const cmd of splitTop(expr, "|")) {
@@ -274,11 +321,13 @@
           if (!body)
             throw new TplError(`template: ${env.file}: no template "${args[0]}" associated with template "gotpl"`);
           val = run(body, args[1], env);
-        } else if (FUNCS[fn]) val = FUNCS[fn](...args);
-        else throw new TplError(`template: ${env.file}: function "${fn}" not defined`);
+        } else if (own[fn] || FUNCS[fn]) val = (own[fn] || FUNCS[fn])(...args);
+        else throw new TplError(`${here(env)}: function "${fn}" not defined`);
       } else {
-        if (words.length > 1) throw new TplError(`template: ${env.file}: can't give argument to non-function ${fn}`);
         val = term(fn, dot, env);
+        if (typeof val === "function") val = val(...words.slice(1).map((w) => term(w, dot, env)));
+        else if (words.length > 1)
+          throw new TplError(`template: ${env.file}: can't give argument to non-function ${fn}`);
       }
       first = false;
     }
@@ -1339,10 +1388,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
       .join("---\n")
       .replace(/\n$/, "");
 
-  C.helm = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return { stdout: "", stderr: "sh: helm: not found\n", code: 127 };
-    return helmMain(argv, ctx);
-  };
+  C.helm = helmMain;
   C.kustomize = (argv, ctx) => {
     const a = U.args(argv, ["o", "output"]);
     const verb = a.pos[0];

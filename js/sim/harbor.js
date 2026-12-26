@@ -148,7 +148,7 @@
         }
       }
       art.pulls++;
-      return { ok: true, meta: art.meta };
+      return { ok: true, meta: art.meta, digest: art.digest };
     }
     vulnRows(art) {
       const rows = [];
@@ -244,8 +244,6 @@
     const w = ctx.world,
       H = w.harbor;
     if (!H || !H.enabled) return fail("bash: harbor: command not found");
-    if (ctx.pod)
-      return fail('OCI runtime exec failed: exec: "harbor": executable file not found in $PATH: unknown', 126);
     const a = U.args(argv, VF);
     const [group, action, target] = a.pos;
     const identity = () => {

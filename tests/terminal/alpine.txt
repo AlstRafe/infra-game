@@ -1,0 +1,89 @@
+# Alpine: a small image with BusyBox instead of the GNU tools
+@ sandbox
+
+## BusyBox has its own words
+$ docker run -it --rm alpine sh
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+[/ #]
+$ nope
+sh: nope: not found
+$ cat nope
+cat: can't open 'nope': No such file or directory
+$ ls nope
+ls: nope: No such file or directory
+$ cd nope
+sh: cd: can't cd to nope: No such file or directory
+$ rm nope
+rm: can't remove 'nope': No such file or directory
+$ cp nope x
+cp: can't stat 'nope': No such file or directory
+$ mv nope x
+mv: can't rename 'nope': No such file or directory
+$ mkdir /etc
+mkdir: can't create directory '/etc': File exists
+$ rmdir /etc
+rmdir: '/etc': Directory not empty
+$ grep root nope
+grep: nope: No such file or directory
+$ head nope
+head: nope: No such file or directory
+$ tail nope
+tail: can't open 'nope': No such file or directory
+tail: no files
+$ wc nope
+wc: nope: No such file or directory
+$ sort nope
+sort: nope: No such file or directory
+$ sed s/a/b/ nope
+sed: nope: No such file or directory
+$ chmod 600 nope
+chmod: nope: No such file or directory
+$ chown root nope
+chown: nope: No such file or directory
+$ find nope
+find: nope: No such file or directory
+$ bash
+sh: bash: not found
+ℹ このイメージに bash は入っていません。入れるなら apk add bash（コンテナを作り直すと消えます）。
+$ curl example.com
+sh: curl: not found
+ℹ このイメージに curl は入っていません。入れるなら apk add curl（コンテナを作り直すと消えます）。
+$ apk add --no-cache curl
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+(1/10) Installing ca-certificates (20241121-r1)
+(2/10) Installing brotli-libs (1.1.0-r2)
+(3/10) Installing c-ares (1.33.1-r0)
+(4/10) Installing libunistring (1.2-r0)
+(5/10) Installing libidn2 (2.3.7-r0)
+(6/10) Installing nghttp2-libs (1.62.1-r0)
+(7/10) Installing libpsl (0.21.5-r1)
+(8/10) Installing zstd-libs (1.5.6-r0)
+(9/10) Installing libcurl (8.12.1-r0)
+(10/10) Installing curl (8.12.1-r0)
+Executing busybox-1.36.1-r29.trigger
+Executing ca-certificates-20241121-r1.trigger
+OK: 19 MiB in 24 packages
+$ cat /etc/alpine-release
+3.20.3
+$ whoami; id
+root
+uid=0(root) gid=0(root) groups=0(root)
+$ ps
+PID   USER     TIME  COMMAND
+    1 root      0:00 sh
+   37 root      0:00 ps
+$ df -h / | head -2
+Filesystem                Size      Used Available Use% Mounted on
+overlay                  50.0G     12.0G     38.0G  24% /
+$ free -m | head -2
+              total        used        free      shared  buff/cache   available
+Mem:           7900         375        5312           2        2212        7524
+$ echo $0
+sh
+$ exit
+[operator@bastion:~$]

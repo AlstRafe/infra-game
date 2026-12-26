@@ -176,12 +176,29 @@
     },
   };
 
+  /* A command (and the start of a session) is one moment, moved only by what it waits for (sleep): played again it
+   * makes the same ids, names and times. */
+  function inOneMoment(what) {
+    const { clock } = IG;
+    const { now: tick, offset: from } = clock;
+    const at = clock.now();
+    clock.now = () => at + clock.offset - from;
+    try {
+      return what(at);
+    } finally {
+      clock.now = tick;
+    }
+  }
+
   /* ------------------------------------------------------------ session */
   class Session {
     constructor(mission) {
       this.m = mission;
+      inOneMoment((at) => this.begin(mission, at));
+    }
+    begin(mission, at) {
       // a mission may pick its fault from the clock (missions/chaos.js): replays start at the same time
-      this.createdAt = IG.clock.now();
+      this.createdAt = at;
       const w = (this.world = new IG.World());
       w.seed = this.createdAt; // what a mission picks at random comes from this (missions/chaos.js)
       w.bootstrap = true;
@@ -236,14 +253,17 @@
       };
     }
     run(line) {
-      const at = IG.clock.now();
+      return inOneMoment((at) => this.runAt(line, at));
+    }
+    runAt(line, at) {
+      const secret = !!(this.shell.repl && this.shell.repl.hidden); // a password
       const res = this.shell.exec(line);
-      this.inputs.push({ line: String(line), at, complete: !res.incomplete });
+      this.inputs.push({ line: String(line), at, complete: !res.incomplete, secret });
       if (res.editor) res.editor.input = this.inputs.length - 1;
       if (res.incomplete) return { res, newly: [], completed: false };
       // ANSI colour codes are for the terminal view only; checks and tests see plain text
       if (res.out) res.out = res.out.replace(/\x1b\[[\d;]*m(\x1b\[K)?/g, "");
-      if (String(line).trim()) this.lines.push(String(line).trim());
+      if (String(line).trim() && !secret && !IG.keyName(line)) this.lines.push(String(line).trim());
       this.world.reconcile();
       const newly = this.evaluate();
       return { res, newly, completed: this.completed && newly.includes("complete") };
@@ -277,7 +297,7 @@
     /* A file saved in the editor opened by a command (vi, crontab -e, kubectl edit...): written, then
      * the command's own onSave (it applies a manifest, installs a crontab). Throws when it cannot write. */
     saveFile(req, text) {
-      const host = this.world.hosts[req.host || this.shell.host.name];
+      const host = req.on || this.world.hosts[req.host || this.shell.host.name];
       const exists = host.vfs.exists(req.path);
       host.vfs.write(
         req.path,
@@ -304,10 +324,10 @@
       while (start > 0 && !this.inputs[start - 1].complete) start--;
       const undone = this.inputs
         .slice(start, end)
-        .map((x) => x.line)
+        .map((x) => (x.secret ? "****" : x.line.replace("\x04", "Ctrl+D").replace("\x03", "Ctrl+C")))
         .join("\n");
       const clock = IG.clock;
-      const realNow = clock.now;
+      const { now: realNow, offset } = clock;
       let fake = this.createdAt;
       clock.now = () => fake;
       let next;
@@ -329,7 +349,7 @@
             }
         }
       } finally {
-        clock.now = realNow;
+        Object.assign(clock, { now: realNow, offset });
       }
       next.hintsShown = this.hintsShown.slice();
       next.hintsUsed = this.hintsUsed;

@@ -48,11 +48,13 @@
     },
     hex(seed, len = 12) {
       let s = "";
-      for (let i = 0; s.length < len; i++)
-        s += util
-          .hash(seed + ":" + i)
-          .toString(16)
-          .padStart(8, "0");
+      for (let i = 0; s.length < len; i++) {
+        let h = util.hash(seed + ":" + i);
+        // every letter of the seed changes all the digits: without this the parts look alike
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+        s += ((h ^ (h >>> 16)) >>> 0).toString(16).padStart(8, "0");
+      }
       return s.slice(0, len);
     },
     clone(v) {
@@ -145,16 +147,56 @@
       const [, kind] = /^\/dev\/(zero|u?random)$/.exec(path) || [];
       if (!kind || !(n > 0)) return "";
       if (kind === "zero") return "\0".repeat(Math.min(n, 1 << 26));
-      const part = Array.from({ length: Math.min(n, 1 << 16) }, () => Math.floor(Math.random() * 128));
+      const part = Array.from({ length: Math.min(n, 1 << 16) }, () => Math.floor(util.random() * 128));
       const block = part.map((c) => String.fromCharCode(c)).join("");
       return n > block.length ? block.repeat(Math.ceil(Math.min(n, 1 << 24) / block.length)).slice(0, n) : block;
     },
+    /** A random number from 0 to 1. It follows the lab's clock: a session that is played again (rewind) gets the same. */
+    random() {
+      const at = IG.clock.now();
+      const { dice } = util;
+      dice.n = dice.at === at ? dice.n + 1 : 0;
+      dice.at = at;
+      return parseInt(util.hex(`${at}:${dice.n}`, 8), 16) / 2 ** 32;
+    },
+    dice: { at: 0, n: 0 },
     /** A random UUID (version 4). */
     uuid() {
-      const digits = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16));
+      const digits = Array.from({ length: 32 }, () => Math.floor(util.random() * 16).toString(16));
       digits[12] = "4";
-      digits[16] = "89ab"[Math.floor(Math.random() * 4)];
+      digits[16] = "89ab"[Math.floor(util.random() * 4)];
       return digits.join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+    },
+    /** How many letters to change, to add or to take away to get from a to b. */
+    distance(a, b) {
+      const row = [...Array(b.length + 1).keys()];
+      for (let i = 1; i <= a.length; i++) {
+        let last = i - 1;
+        row[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+          const old = row[j];
+          row[j] = Math.min(row[j] + 1, row[j - 1] + 1, last + (a[i - 1] === b[j - 1] ? 0 : 1));
+          last = old;
+        }
+      }
+      return row[b.length];
+    },
+    /** A query string: "a=1&b=x+y" → [["a", "1"], ["b", "x y"]]. */
+    query(text) {
+      const plain = (s) => {
+        try {
+          return decodeURIComponent(s.replace(/\+/g, " "));
+        } catch (e) {
+          return s;
+        }
+      };
+      return String(text || "")
+        .split("&")
+        .filter(Boolean)
+        .map((p) => {
+          const i = p.indexOf("=");
+          return i < 0 ? [plain(p), ""] : [plain(p.slice(0, i)), plain(p.slice(i + 1))];
+        });
     },
     b64(s) {
       if (typeof btoa === "function") return btoa(unescape(encodeURIComponent(s)));
@@ -212,6 +254,15 @@
     list(v) {
       return v === undefined ? [] : [].concat(v);
     },
+    /** JSON whose keys are sorted: the same text for the same content. */
+    stable(v) {
+      if (Array.isArray(v)) return `[${v.map(util.stable).join(",")}]`;
+      if (!util.isObj(v)) return JSON.stringify(v);
+      return `{${Object.keys(v)
+        .sort()
+        .map((k) => `${JSON.stringify(k)}:${util.stable(v[k])}`)
+        .join(",")}}`;
+    },
   };
   IG.util = util;
 
@@ -257,6 +308,12 @@
     return [m[1].trim(), (m[2] || "").trim()];
   }
 
+  // what &name has marked in this document, for *name and <<: *name
+  let anchors = {};
+  const anchored = (name, line) => {
+    if (!(name in anchors)) throw new YAMLError(`unknown anchor '${name}' referenced`, line);
+    return util.clone(anchors[name]);
+  };
   function parseFlow(src, line) {
     let i = 0;
     const ws = () => {
@@ -350,6 +407,11 @@
 
   function scalar(t, line) {
     if (t === "") return null;
+    const mark = /^([*&])([^\s,[\]{}]+)(?:\s+([\s\S]*))?$/.exec(t);
+    if (mark) {
+      if (mark[1] === "*") return anchored(mark[2], line);
+      return (anchors[mark[2]] = scalar(mark[3] || "", line));
+    }
     if (t[0] === '"') {
       const m = t.match(/^"((?:[^"\\]|\\.)*)"$/);
       if (!m) throw new YAMLError("found unexpected end of stream", line);
@@ -369,10 +431,36 @@
     return t;
   }
 
+  /** Does this value go on in the next line: a quote or a bracket that is still open? */
+  function isOpen(t) {
+    if (t[0] === '"') return /^"(?:[^"\\]|\\.)*\\?$/.test(t);
+    if (t[0] === "'") return /^'(?:[^']|'')*$/.test(t);
+    if (t[0] !== "[" && t[0] !== "{") return false;
+    const bare = t.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "");
+    return (bare.match(/[[{]/g) || []).length > (bare.match(/[\]}]/g) || []).length;
+  }
   class Parser {
     constructor(lines) {
       this.L = lines;
       this.i = 0;
+    }
+    /** A value with the lines that belong to it: text that goes on further in, open quotes and brackets. */
+    whole(first, ind) {
+      let text = first;
+      const plain = !/^["'[{*&|>]/.test(text);
+      for (let gap = 0; this.i < this.L.length; this.i++) {
+        const ln = this.L[this.i];
+        if (ln.blank) {
+          if (!plain && !isOpen(text)) break;
+          gap++;
+          continue;
+        }
+        if (plain ? ln.indent <= ind : !isOpen(text)) break;
+        if (plain && splitKey(ln.text)) throw new YAMLError("mapping values are not allowed in this context", ln.n);
+        text += (gap ? "\n".repeat(gap) : " ") + ln.text;
+        gap = 0;
+      }
+      return text;
     }
     peek() {
       while (this.i < this.L.length && this.L[this.i].blank) this.i++;
@@ -391,6 +479,7 @@
     }
     map(ind) {
       const obj = {};
+      const merged = [];
       for (;;) {
         const ln = this.peek();
         if (!ln || ln.indent < ind) break;
@@ -399,18 +488,25 @@
         const kv = splitKey(ln.text);
         if (!kv) throw new YAMLError("could not find expected ':'", ln.n);
         this.i++;
-        obj[kv[0]] = this.value(kv[1], ind, ln);
+        const v = this.value(kv[1], ind, ln);
+        // <<: *common adds what the mapping does not say itself
+        if (kv[0] === "<<") for (const more of [].concat(v)) merged.push(more);
+        else obj[kv[0]] = v;
       }
+      for (const more of merged)
+        for (const [k, v] of Object.entries(util.isObj(more) ? more : {})) if (!(k in obj)) obj[k] = v;
       return obj;
     }
     value(rest, ind, ln) {
+      const [, name, after = ""] = /^&(\S+)(?:\s+(.*))?$/.exec(rest) || [];
+      if (name) return (anchors[name] = this.value(after, ind, ln));
       if (rest === "") {
         const nx = this.peek();
         if (nx && (nx.indent > ind || (nx.indent === ind && isSeq(nx.text)))) return this.node(nx.indent);
         return null;
       }
       if (/^[|>][-+]?\d*$/.test(rest)) return this.block(rest, ind);
-      return scalar(rest, ln.n);
+      return scalar(this.whole(rest, ind), ln.n);
     }
     block(header, ind) {
       const out = [];
@@ -459,7 +555,7 @@
         else if (splitKey(body)) arr.push(this.map(itemIndent));
         else {
           this.i++;
-          arr.push(scalar(body, ln.n));
+          arr.push(this.value(body, ind, ln));
         }
       }
       return arr;
@@ -497,6 +593,7 @@
       const out = [];
       for (const d of docs) {
         const lines = lex(d);
+        anchors = {};
         if (lines.every((l) => l.blank)) continue;
         const p = new Parser(lines);
         const first = p.peek();
@@ -516,8 +613,9 @@
     parse(text) {
       return IG.yaml.parseAll(text)[0] ?? null;
     },
-    stringify(v) {
-      return dump(v, 0);
+    /** deep: the dash of a list stands further in than its key, as docker compose writes it */
+    stringify(v, { deep = false } = {}) {
+      return dump(v, 0, deep ? 2 : 0);
     },
   };
 
@@ -536,14 +634,15 @@
     if (typeof v !== "string") return String(v);
     return needsQuote(v) ? JSON.stringify(v) : v;
   }
-  function dump(v, ind) {
+  function dump(v, ind, deep) {
     const indent = " ".repeat(ind);
     if (Array.isArray(v)) {
       if (!v.length) return indent + "[]\n";
       return v
         .map((item) => {
-          if (util.isObj(item) && Object.keys(item).length) return indent + "- " + dump(item, ind + 2).slice(ind + 2);
-          if (Array.isArray(item) && item.length) return indent + "-\n" + dump(item, ind + 2);
+          if (util.isObj(item) && Object.keys(item).length)
+            return indent + "- " + dump(item, ind + 2, deep).slice(ind + 2);
+          if (Array.isArray(item) && item.length) return indent + "-\n" + dump(item, ind + 2, deep);
           if (util.isObj(item)) return indent + "- {}\n";
           return indent + "- " + scalarOut(item) + "\n";
         })
@@ -554,8 +653,8 @@
         .filter(([, x]) => x !== undefined)
         .map(([k, x]) => {
           const key = indent + (needsQuote(k) ? JSON.stringify(k) : k) + ":";
-          if (Array.isArray(x)) return x.length ? key + "\n" + dump(x, ind) : key + " []\n";
-          if (util.isObj(x)) return Object.keys(x).length ? key + "\n" + dump(x, ind + 2) : key + " {}\n";
+          if (Array.isArray(x)) return x.length ? key + "\n" + dump(x, ind + deep, deep) : key + " []\n";
+          if (util.isObj(x)) return Object.keys(x).length ? key + "\n" + dump(x, ind + 2, deep) : key + " {}\n";
           if (typeof x === "string" && x.includes("\n")) {
             const body = x.endsWith("\n") ? x.slice(0, -1) : x;
             return (
@@ -580,7 +679,7 @@
    * Paths are absolute and normalized. Permission checks live in the shell layer. */
   class VFS {
     constructor(spec = {}) {
-      this.nodes = new Map();
+      this.nodes = spec.nodes || new Map(); // a container's: other folders are mounted into it (sim/inside.js)
       this.clock = spec.clock || (() => (IG.clock ? IG.clock.now() : Date.now()));
       this.ownerFor = spec.ownerFor || (() => ["root", "root"]);
       this.onMove = spec.onMove || null; // (moves: [path, node][]) before a rename (SELinux keeps labels)

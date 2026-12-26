@@ -217,7 +217,29 @@
     for (const [p, node] of h.vfs.nodes) if (node.type === "f" && p.startsWith(mount + "/")) n += h.vfs.fileSize(node);
     return n;
   }
+  /** What a container has mounted: its layers, small tmpfs for devices, the files and volumes of the host. */
+  function insideMounts(h) {
+    const disk = { size: h.diskGiB * 1024 ** 3, used: h.baseUsedGiB * 1024 ** 3 };
+    const ram = h.memMiB * MiB;
+    const tmp = (src, target, size, opts) => ({ src, target, type: "tmpfs", size, used: 0, opts });
+    const own = h.vfs.nodes.mounts.map((m) =>
+      m.type === "tmpfs"
+        ? tmp("tmpfs", m.at, ram / 2, "rw,nosuid,nodev,noexec,relatime")
+        : Object.assign({ src: "/dev/root", target: m.at, type: "ext4", opts: `${m.ro ? "ro" : "rw"},relatime` }, disk),
+    );
+    return [
+      Object.assign({ src: "overlay", target: "/", type: "overlay", opts: "rw,relatime" }, disk),
+      tmp("tmpfs", "/dev", 64 * MiB, "rw,nosuid,size=65536k,mode=755"),
+      tmp("shm", "/dev/shm", 64 * MiB, "rw,nosuid,nodev,noexec,relatime,size=65536k"),
+    ].concat(
+      own.filter((m) => m.target !== "/etc/hosts"),
+      Object.assign({ src: "/dev/root", target: "/etc/hosts", type: "ext4", opts: "rw,relatime" }, disk),
+      tmp("tmpfs", "/proc/acpi", ram / 2, "ro,relatime"),
+      tmp("tmpfs", "/sys/firmware", ram / 2, "ro,relatime"),
+    );
+  }
   function mounts(h) {
+    if (h.inside) return insideMounts(h);
     const rhel = h.os === "rhel";
     const m = [
       {
@@ -360,6 +382,20 @@
       );
     };
     const avail = (m) => (m.avail !== undefined ? m.avail : Math.max(0, m.size - m.used));
+    if (IG.isBusybox(ctx)) {
+      const say = (n) => (hum ? (n ? `${IG.humanSize(n).replace(/^(\d+)([A-Z])$/, "$1.0$2")}` : "0") : fmt(n));
+      const share = (m) => `${m.used ? Math.round((m.used / (m.used + avail(m))) * 100) : 0}%`;
+      return join(
+        [
+          `Filesystem           ${hum ? "     Size" : f.m ? "1M-blocks" : "1K-blocks"}      Used Available Use% Mounted on`,
+        ].concat(
+          ms.map(
+            (m) =>
+              `${m.src.padEnd(20)}${say(m.size).padStart(10)}${say(m.used).padStart(10)}${say(avail(m)).padStart(10)}${share(m).padStart(5)} ${m.target}`,
+          ),
+        ),
+      );
+    }
     const pct = (m) => (m.used ? Math.min(100, Math.ceil((m.used / (m.used + avail(m))) * 100)) : 0) + "%";
     if (f.i || f.inodes)
       return tab(

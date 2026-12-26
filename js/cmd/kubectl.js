@@ -222,6 +222,34 @@
   function podManifest(cl, p) {
     const st = cl.podStatus(p);
     const v = st.verdict;
+    const over = /^(Succeeded|Failed)$/.test(st.phase);
+    const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+    const ended = (c) => {
+      const end = (c.rt && c.rt.box && c.rt.box.end) || st.end;
+      return {
+        terminated: {
+          exitCode: c.exitCode || 0,
+          reason: c.state === "done" ? "Completed" : c.first || "Error",
+          startedAt: end ? iso(end.from) : undefined,
+          finishedAt: end ? iso(end.to) : undefined,
+        },
+      };
+    };
+    /** How the run before this one ended. */
+    const before = (c) => {
+      const { last } = (c.rt && c.rt.box) || {};
+      if (!over && /^(crash|done)$/.test(c.state) && c.first !== "RunContainerError") return ended(c);
+      return last
+        ? {
+            terminated: {
+              exitCode: last.exitCode,
+              reason: last.reason,
+              startedAt: iso(last.from),
+              finishedAt: iso(last.to),
+            },
+          }
+        : {};
+    };
     return {
       apiVersion: "v1",
       kind: "Pod",
@@ -247,11 +275,14 @@
               name: c.name,
               image: c.image,
               ready: !!c.ready,
-              restartCount: c.state === "crash" ? st.restarts : 0,
+              restartCount: c.rt && c.rt.box ? c.rt.box.n : /^(crash|done)$/.test(c.state) ? st.restarts : 0,
               state:
                 c.state === "running"
-                  ? { running: { startedAt: new Date(p.createdAt + 2000).toISOString() } }
-                  : { waiting: { reason: st.display, message: c.message } },
+                  ? { running: { startedAt: iso(c.rt.box ? c.rt.box.at : p.createdAt + 2000) } }
+                  : over
+                    ? ended(c)
+                    : { waiting: { reason: c.state === "wait" ? c.reason : st.display, message: c.message } },
+              lastState: before(c),
             }))
           : undefined,
       },
@@ -406,94 +437,46 @@
         object: obj,
         message: `Successfully assigned ${p.ns}/${p.name} to ${p.node}`,
       });
-      const c = st.verdict && st.verdict.failing;
-      const img = p.spec.containers[0].image;
-      if (st.display === "ContainerCreating") continue;
-      if (c && c.state === "pull") {
-        out.push({
-          ns: p.ns,
-          at: at + 1000,
-          type: "Normal",
-          reason: "Pulling",
-          object: obj,
-          message: `Pulling image "${c.image}"`,
-        });
-        out.push({
-          ns: p.ns,
-          at: at + 2000,
-          type: "Warning",
-          reason: "Failed",
-          object: obj,
-          message: `Failed to pull image "${c.image}": ${c.message}`,
-        });
-        out.push({
-          ns: p.ns,
-          at: at + 2000,
-          type: "Warning",
-          reason: "Failed",
-          object: obj,
-          message: "Error: ErrImagePull",
-        });
-        out.push({
-          ns: p.ns,
-          at: at + 4000,
-          type: "Normal",
-          reason: "BackOff",
-          object: obj,
-          message: `Back-off pulling image "${c.image}"`,
-        });
-      } else if (c && c.state === "config") {
-        out.push({
-          ns: p.ns,
-          at: at + 1000,
-          type: "Warning",
-          reason: "Failed",
-          object: obj,
-          message: `Error: ${c.message}`,
-        });
-      } else {
-        out.push({
-          ns: p.ns,
-          at: at + 1000,
-          type: "Normal",
-          reason: "Pulled",
-          object: obj,
-          message: `Container image "${img}" already present on machine`,
-        });
-        out.push({
-          ns: p.ns,
-          at: at + 1500,
-          type: "Normal",
-          reason: "Created",
-          object: obj,
-          message: `Created container ${p.spec.containers[0].name}`,
-        });
-        out.push({
-          ns: p.ns,
-          at: at + 1600,
-          type: "Normal",
-          reason: "Started",
-          object: obj,
-          message: `Started container ${p.spec.containers[0].name}`,
-        });
-        if (c && c.state === "crash")
-          out.push({
-            ns: p.ns,
-            at: w.now() - 5000,
-            type: "Warning",
-            reason: "BackOff",
-            object: obj,
-            message: `Back-off restarting failed container ${c.name} in pod ${p.name}_${p.ns}(${p.uid})`,
-          });
-        else if (!st.ready && st.message)
-          out.push({
-            ns: p.ns,
-            at: w.now() - 8000,
-            type: "Warning",
-            reason: "Unhealthy",
-            object: obj,
-            message: st.message,
-          });
+      // n: how often it has happened since the pod was made
+      const say = (after, type, reason, message, n = 1) =>
+        out.push({ ns: p.ns, at: at + after, type, reason, object: obj, message, n, first: at + 1000 });
+      const v = st.verdict;
+      if (v && v.containers[0].state === "wait" && v.containers[0].message)
+        say(1000, "Warning", "FailedMount", v.containers[0].message);
+      if (w.now() - p.createdAt < 1500 || !v) continue;
+      for (const c of v.inits.concat(v.containers)) {
+        if (c.state === "wait") break;
+        if (c.state === "pull") {
+          say(1000, "Normal", "Pulling", `Pulling image "${c.image}"`);
+          say(2000, "Warning", "Failed", `Failed to pull image "${c.image}": ${c.message}`);
+          say(2000, "Warning", "Failed", "Error: ErrImagePull");
+          say(4000, "Normal", "BackOff", `Back-off pulling image "${c.image}"`);
+          continue;
+        }
+        if (c.state === "config") {
+          say(1000, "Warning", "Failed", `Error: ${c.message}`);
+          continue;
+        }
+        const box = c.rt.box;
+        const again = /^(crash|done)$/.test(c.state) && !v.inits.includes(c) && st.reason === "CrashLoopBackOff";
+        const runs = 1 + (box ? box.n : again ? st.restarts : 0);
+        const from = Math.max(0, (box ? box.at : again && st.end ? st.end.from : 0) - 1500 - at);
+        say(from + 1000, "Normal", "Pulled", `Container image "${c.image}" already present on machine`, runs);
+        say(from + 1500, "Normal", "Created", `Created container ${c.name}`, runs);
+        if (c.first === "RunContainerError") say(from + 1600, "Warning", "Failed", `Error: ${c.message}`, runs);
+        else say(from + 1600, "Normal", "Started", `Started container ${c.name}`, runs);
+        // the kubelet says it again every twelve seconds or so while it waits
+        const ended = (box && box.end) || st.end;
+        if (again && runs > 1 && ended)
+          say(
+            Math.min(w.now(), ended.to + Math.max(1000, w.now() - ended.to - ((w.now() - ended.to) % 12000))) - at,
+            "Warning",
+            "BackOff",
+            `Back-off restarting failed container ${c.name} in pod ${p.name}_${p.ns}(${p.uid})`,
+            Math.max(1, Math.floor((w.now() - p.createdAt) / 12000)),
+          );
+        else if (c.state === "running" && !c.ready && c.message)
+          say(w.now() - 8000 - at, "Warning", "Unhealthy", c.message);
       }
     }
     for (const n of cl.nodes) {
@@ -518,7 +501,7 @@
         });
     }
     for (const e of cl.events) if (!ns || e.ns === ns) out.push(e);
-    return out.sort((a, b) => a.at - b.at).map((e) => Object.assign({ last: t(e.at) }, e));
+    return out.sort((a, b) => a.at - b.at).map((e) => Object.assign({ last: t(e.at), since: t(e.first || e.at) }, e));
   }
 
   function tableFor(cl, type, items, wide, allNs, w, showLabels, prefix = "") {
@@ -544,7 +527,7 @@
             p.name,
             `${st.readyN}/${st.total}`,
             st.display,
-            st.restarts ? `${st.restarts} (${U.age(Math.min(12000, w.now() - p.createdAt))} ago)` : "0",
+            st.restarts ? `${st.restarts}${st.end ? ` (${U.age(w.now() - st.end.to)} ago)` : ""}` : "0",
             U.age(w.now() - p.createdAt),
           ];
           if (wide) r.push(p.ip || "<none>", p.node || "<none>", "<none>", "<none>");
@@ -666,7 +649,7 @@
                 : cl.flavor === "eks"
                   ? "Amazon Linux 2023.5.20241001"
                   : "Ubuntu 22.04.4 LTS",
-              "5.14.0-427.el9.x86_64",
+              cl.kernelOf(n.name),
               cl.openshift ? "cri-o://1.29.8" : "containerd://1.7.22",
             );
           return r;
@@ -838,7 +821,7 @@
             .map((e) => [
               "  " + e.type,
               e.reason,
-              e.last,
+              e.n > 1 ? `${e.last} (x${e.n} over ${e.since})` : e.last,
               e.reason === "Scheduled" || e.reason === "FailedScheduling"
                 ? "default-scheduler"
                 : e.object.startsWith("deployment")
@@ -850,6 +833,40 @@
       )
     );
   }
+  function volumeRows(v) {
+    const opt = (o) => ["Optional", !!o.optional];
+    if (v.configMap)
+      return ["ConfigMap (a volume populated by a ConfigMap)", [["Name", v.configMap.name], opt(v.configMap)]];
+    if (v.secret)
+      return ["Secret (a volume populated by a Secret)", [["SecretName", v.secret.secretName], opt(v.secret)]];
+    if (v.emptyDir)
+      return [
+        "EmptyDir (a temporary directory that shares a pod's lifetime)",
+        [
+          ["Medium", v.emptyDir.medium || ""],
+          ["SizeLimit", v.emptyDir.sizeLimit || "<unset>"],
+        ],
+      ];
+    if (v.hostPath)
+      return [
+        "HostPath (bare host directory volume)",
+        [
+          ["Path", v.hostPath.path],
+          ["HostPathType", v.hostPath.type || ""],
+        ],
+      ];
+    if (v.persistentVolumeClaim)
+      return [
+        "PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)",
+        [
+          ["ClaimName", v.persistentVolumeClaim.claimName],
+          ["ReadOnly", !!v.persistentVolumeClaim.readOnly],
+        ],
+      ];
+    if (v.projected) return ["Projected (a volume that contains injected data from multiple sources)", []];
+    if (v.downwardAPI) return ["DownwardAPI (a volume populated by information about the pod)", []];
+    return [Object.keys(v).find((k) => k !== "name") || "<unknown>", []];
+  }
   function describePod(cl, p, w) {
     const st = cl.podStatus(p);
     const v = st.verdict;
@@ -860,7 +877,7 @@
       `Priority:         0`,
       `Service Account:  ${p.spec.serviceAccountName || "default"}`,
       `Node:             ${p.node ? `${p.node}/${node.ip}` : "<none>"}`,
-      `Start Time:       ${p.node ? new Date(p.createdAt).toUTCString() : "<none>"}`,
+      `Start Time:       ${p.node ? new Date(p.createdAt).toUTCString().replace("GMT", "+0000") : "<none>"}`,
       `Labels:           ${
         Object.entries(p.labels)
           .map(([k, val]) => `${k}=${val}`)
@@ -869,60 +886,128 @@
       `Status:           ${st.phase}`,
       `IP:               ${p.ip || ""}`,
       p.owner ? `Controlled By:    ReplicaSet/${p.owner}-${p.hash}` : null,
-      "Containers:",
     ].filter((x) => x !== null);
-    p.spec.containers.forEach((c, i) => {
-      const cv = v && v.containers[i];
+    const date = (ms) => new Date(ms).toUTCString().replace("GMT", "+0000");
+    const waiting = !p.node || st.display === "ContainerCreating" || !v;
+    const describe = (c, cv) => {
+      const box = cv && cv.rt && cv.rt.box;
       lines.push(
         `  ${c.name}:`,
         `    Image:          ${c.image}`,
         `    Port:           ${(c.ports || []).map((x) => x.containerPort + "/TCP").join(", ") || "<none>"}`,
       );
-      if (!p.node || st.display === "ContainerCreating")
+      for (const [k, words] of [
+        ["Command", c.command],
+        ["Args", c.args],
+      ])
+        if (words) lines.push(`    ${k}:`, ...words.flatMap((x) => String(x).split("\n")).map((x) => `      ${x}`));
+      const ended = (code, end = (box && box.end) || st.end) => [
+        `      Reason:       ${(end && end.reason) || (code ? "Error" : "Completed")}`,
+        `      Exit Code:    ${code}`,
+        ...(end ? [`      Started:      ${date(end.from)}`, `      Finished:     ${date(end.to)}`] : []),
+      ];
+      const state = cv && cv.state;
+      const over = /^(Succeeded|Failed)$/.test(st.phase) || (state === "done" && !v.containers.includes(cv));
+      if (waiting || state === "wait")
         lines.push(
           "    State:          Waiting",
-          `      Reason:       ${st.display === "Pending" ? "Pending" : "ContainerCreating"}`,
+          `      Reason:       ${st.display === "Pending" ? "Pending" : (cv && cv.reason) || "ContainerCreating"}`,
         );
-      else if (cv && cv.state === "running")
-        lines.push("    State:          Running", `      Started:      ${new Date(p.createdAt + 2000).toUTCString()}`);
-      else if (cv && cv.state === "crash")
+      else if (state === "running") {
+        lines.push("    State:          Running", `      Started:      ${date(box ? box.at : p.createdAt + 2000)}`);
+        if (box && box.last) lines.push("    Last State:     Terminated", ...ended(box.last.exitCode, box.last));
+      } else if (cv && cv.first === "RunContainerError")
+        lines.push(
+          "    State:          Waiting",
+          "      Reason:       RunContainerError",
+          `      Message:      ${cv.message}`,
+        );
+      else if (over) lines.push("    State:          Terminated", ...ended(cv.exitCode || 0));
+      else if (state === "crash" || state === "done")
         lines.push(
           "    State:          Waiting",
           "      Reason:       CrashLoopBackOff",
           "    Last State:     Terminated",
-          "      Reason:       Error",
-          `      Exit Code:    ${cv.exitCode}`,
+          ...ended(cv.exitCode || 0),
         );
       else if (cv) lines.push("    State:          Waiting", `      Reason:       ${st.display}`);
       lines.push(
-        `    Ready:          ${cv && cv.ready ? "True" : "False"}`,
-        `    Restart Count:  ${cv && cv.state === "crash" ? st.restarts : 0}`,
+        `    Ready:          ${(cv && cv.ready) || (state === "done" && !v.containers.includes(cv)) ? "True" : "False"}`,
+        `    Restart Count:  ${box ? box.n : /^(crash|done)$/.test(state) ? st.restarts : 0}`,
       );
-      const req = (c.resources && c.resources.requests) || null;
-      if (req) lines.push("    Requests:", ...Object.entries(req).map(([k, val]) => `      ${k}:     ${val}`));
+      for (const k of ["limits", "requests"]) {
+        const r = c.resources && c.resources[k];
+        if (r)
+          lines.push(
+            `    ${k === "limits" ? "Limits" : "Requests"}:`,
+            ...Object.entries(r).map(([n, val]) => `      ${n}:     ${val}`),
+          );
+      }
       if (c.readinessProbe) {
-        const h = c.readinessProbe.httpGet || c.readinessProbe.tcpSocket || {};
+        const pr = c.readinessProbe;
+        const h = pr.httpGet || pr.tcpSocket || {};
+        const how = pr.httpGet
+          ? `http-get http://:${h.port}${h.path || "/"}`
+          : pr.exec
+            ? `exec [${(pr.exec.command || []).join(" ")}]`
+            : `tcp-socket :${h.port}`;
         lines.push(
-          `    Readiness:      ${c.readinessProbe.httpGet ? `http-get http://:${h.port}${h.path || "/"}` : `tcp-socket :${h.port}`} delay=${c.readinessProbe.initialDelaySeconds || 0}s timeout=${c.readinessProbe.timeoutSeconds || 1}s period=${c.readinessProbe.periodSeconds || 10}s #success=${c.readinessProbe.successThreshold || 1} #failure=${c.readinessProbe.failureThreshold || 3}`,
+          `    Readiness:      ${how} delay=${pr.initialDelaySeconds || 0}s timeout=${pr.timeoutSeconds || 1}s period=${pr.periodSeconds || 10}s #success=${pr.successThreshold || 1} #failure=${pr.failureThreshold || 3}`,
         );
       }
-      const env = (c.env || []).map(
-        (e) =>
-          `      ${e.name}:  ${e.value !== undefined ? e.value : e.valueFrom && e.valueFrom.configMapKeyRef ? `<set to the key '${e.valueFrom.configMapKeyRef.key}' of config map '${e.valueFrom.configMapKeyRef.name}'>` : e.valueFrom && e.valueFrom.secretKeyRef ? `<set to the key '${e.valueFrom.secretKeyRef.key}' in secret '${e.valueFrom.secretKeyRef.name}'>` : "<unknown>"}  Optional: false`,
-      );
-      const envFrom = (c.envFrom || []).map(
-        (ef) =>
-          `      ${ef.configMapRef ? ef.configMapRef.name + "  ConfigMap" : ef.secretRef.name + "  Secret"}  Optional: false`,
-      );
+      const shown = (e) => {
+        if (e.value !== undefined) return e.value;
+        const r = e.valueFrom || {};
+        const opt = (x) => `  Optional: ${!!x.optional}`;
+        if (r.configMapKeyRef)
+          return `<set to the key '${r.configMapKeyRef.key}' of config map '${r.configMapKeyRef.name}'>${opt(r.configMapKeyRef)}`;
+        if (r.secretKeyRef)
+          return `<set to the key '${r.secretKeyRef.key}' in secret '${r.secretKeyRef.name}'>${opt(r.secretKeyRef)}`;
+        if (r.fieldRef) return ` (v1:${r.fieldRef.fieldPath})`;
+        return "";
+      };
+      const env = (c.env || []).map((e) => `      ${e.name}:  ${shown(e)}`);
+      const envFrom = (c.envFrom || []).map((ef) => {
+        const r = ef.configMapRef || ef.secretRef || {};
+        return `      ${r.name}  ${ef.configMapRef ? "ConfigMap" : "Secret"}  Optional: ${!!r.optional}`;
+      });
       if (envFrom.length) lines.push("    Environment Variables from:", ...envFrom);
       lines.push(`    Environment:    ${env.length ? "" : "<none>"}`.trimEnd(), ...env);
-    });
+      if (c.volumeMounts)
+        lines.push(
+          "    Mounts:",
+          ...c.volumeMounts.map(
+            (m) =>
+              `      ${m.mountPath} from ${m.name} (${m.readOnly ? "ro" : "rw"}${m.subPath ? `,path="${m.subPath}"` : ""})`,
+          ),
+        );
+    };
+    const inits = cl.initsOf(p);
+    if (inits.length) lines.push("Init Containers:");
+    inits.forEach((c, i) => describe(c, v && v.inits[i]));
+    lines.push("Containers:");
+    cl.mainsOf(p).forEach((c, i) => describe(c, v && v.containers[i]));
+    const beside = p.spec.ephemeralContainers || []; // kubectl debug
+    if (beside.length) lines.push("Ephemeral Containers:");
+    for (const c of beside) describe(c, null);
     lines.push(
       "Conditions:",
       "  Type              Status",
+      ...(inits.length ? [`  Initialized       ${v && !v.init && !waiting ? "True" : "False"}`] : []),
       `  PodScheduled      ${p.node ? "True" : "False"}`,
       `  Ready             ${st.ready ? "True" : "False"}`,
     );
+    if (p.spec.volumes) {
+      lines.push("Volumes:");
+      for (const x of p.spec.volumes) {
+        const [type, rows] = /** @type {[string, any[][]]} */ (volumeRows(x));
+        lines.push(
+          `  ${x.name}:`,
+          `    Type:       ${type}`,
+          ...rows.map(([k, val]) => `    ${(k + ":").padEnd(12)}${val}`),
+        );
+      }
+    }
     if (p.spec.imagePullSecrets)
       lines.push(`Image Pull Secrets: ${p.spec.imagePullSecrets.map((s) => s.name).join(", ")}`);
     if (p.spec.nodeSelector)
@@ -943,7 +1028,7 @@
     const lines = [
       `Name:                   ${d.metadata.name}`,
       `Namespace:              ${d.metadata.namespace}`,
-      `CreationTimestamp:      ${new Date(d.metadata.creationTimestamp).toUTCString()}`,
+      `CreationTimestamp:      ${new Date(d.metadata.creationTimestamp).toUTCString().replace("GMT", "+0000")}`,
       `Labels:                 ${
         Object.entries(d.metadata.labels || {})
           .map(([k, v]) => k + "=" + v)
@@ -1034,14 +1119,14 @@
     const s = cl.nodeState(n);
     const used = cl.nodeAllocated(n);
     const pods = cl.pods.filter((p) => p.node === n.name);
-    const hb = new Date(w.now() - 12000).toUTCString();
+    const hb = new Date(w.now() - 12000).toUTCString().replace("GMT", "+0000");
     return [
       `Name:               ${n.name}`,
       `Roles:              ${n.role}`,
       `Labels:             kubernetes.io/hostname=${n.name}${Object.entries(n.labels)
         .map(([k, v]) => `\n                    ${k}=${v}`)
         .join("")}`,
-      `CreationTimestamp:  ${new Date(n.created).toUTCString()}`,
+      `CreationTimestamp:  ${new Date(n.created).toUTCString().replace("GMT", "+0000")}`,
       `Taints:             ${s.taints.map((t) => `${t.key}:${t.effect}`).join("\n                    ") || "<none>"}`,
       `Unschedulable:      ${n.cordoned}`,
       "Conditions:",
@@ -1100,7 +1185,9 @@
         errs.push(denied);
         continue;
       }
-      let items = listFor(cl, t.type, ns, false, w) || [];
+      let items = listFor(cl, t.type, ns, !!(a.flags.A || a.flags["all-namespaces"]), w) || [];
+      const wanted = U.first(a.flags.l || a.flags.selector);
+      if (wanted) items = items.filter((i) => selectorMatch(wanted, i.labels));
       if (t.names.length) {
         const sel = [];
         for (const n of t.names) {
@@ -1180,10 +1267,21 @@
       const p = cl.pods.find((x) => x.ns === ns && x.name === n);
       return p ? { pod: p } : { error: `Error from server (NotFound): pods "${n}" not found` };
     }
-    if (type === "deployments") {
-      const d = cl.get("Deployment", ns, n);
-      if (!d) return { error: `Error from server (NotFound): deployments.apps "${n}" not found` };
-      const pods = cl.deployPods(ns, n).sort((a, b) => Number(cl.podStatus(b).ready) - Number(cl.podStatus(a).ready));
+    const found = {
+      deployments: () => cl.get("Deployment", ns, n) && cl.deployPods(ns, n),
+      replicasets: () => cl.pods.filter((p) => p.ns === ns && `${p.owner}-${p.hash}` === n),
+      services() {
+        const s = cl.get("Service", ns, n);
+        return s && cl.pods.filter((p) => p.ns === ns && IG.k8s.matches(s.spec.selector, p.labels));
+      },
+    }[type];
+    if (found) {
+      const all = found();
+      if (!all)
+        return {
+          error: `Error from server (NotFound): ${type === "deployments" ? "deployments.apps" : type} "${n}" not found`,
+        };
+      const pods = all.sort((a, b) => Number(cl.podStatus(b).ready) - Number(cl.podStatus(a).ready));
       return pods.length
         ? { pod: pods[0], note: pods.length > 1 ? `Found ${pods.length} pods, using pod/${pods[0].name}` : null }
         : { error: `error: timed out waiting for the condition` };
@@ -1245,6 +1343,7 @@
         const image = U.first(a.flags.image);
         if (!name || !image) return fail('error: required flag(s) "image" not set');
         const c = { name: IG.images.parse(image).name.split("/").pop(), image };
+        if (a.rest.length) c.command = a.rest; // -- sh -c '…'
         if (a.flags.port) c.ports = [{ containerPort: Number(U.first(a.flags.port)) }];
         return emit({
           apiVersion: "apps/v1",
@@ -1441,7 +1540,7 @@
             continue;
           }
           try {
-            out.push(cl.apply(d, ns, { file: src.file, create, user }));
+            out.push(cl.apply(d, ns, { file: src.file, create, user, merge: !create, warn: (t) => ctx.err(t + "\n") }));
           } catch (e) {
             out.push(e.message);
             code = 1;
@@ -1623,10 +1722,19 @@
   }
 
   /* ------------------------------------------------------------ main dispatcher */
+  // logs, exec, run … are in cmd/podcmd.js: x says where they look
+  function podCommand(argv, ctx, flavor, verb, ns, cl) {
+    const at = argv.indexOf(verb);
+    const context = ctx.world.context();
+    const user = context && context.user;
+    const x = { cl, ns, user, flavor, findPod, selects: selectorMatch };
+    return IG.podCommand(verb, argv.slice(0, at).concat(argv.slice(at + 1)), ctx, x);
+  }
   function kubectl(argv, ctx, flavor = "kubectl") {
     const w = ctx.world;
     const a = U.args(argv, VF);
     const verb = a.pos[0];
+    if ((a.flags.help || a.flags.h) && IG.podVerbs.includes(verb)) return podCommand(argv, ctx, flavor, verb);
     if (!verb || verb === "help" || a.flags.help || a.flags.h) return ok(helpText(flavor));
     if (verb === "version") {
       const cl0 = w.currentCluster();
@@ -1692,6 +1800,11 @@
     const user = context.user;
     const ns = U.first(a.flags.n || a.flags.namespace) || context.namespace || "default";
     const allNs = !!(a.flags.A || a.flags["all-namespaces"]);
+    if (IG.podVerbs.includes(verb)) {
+      const denied = canAccess(cl, user, "pods", ns);
+      const r = denied ? fail(denied) : podCommand(argv, ctx, flavor, verb, ns, cl);
+      if (r) return r;
+    }
     switch (verb) {
       case "get":
         return cmdGet(cl, a, ns, allNs, w, user);
@@ -1705,82 +1818,6 @@
         return cmdCreate(cl, a, ns, ctx, user, flavor);
       case "delete":
         return cmdDelete(cl, a, ns, ctx, user);
-      case "logs": {
-        const denied = canAccess(cl, user, "pods", ns);
-        if (denied) return fail(denied);
-        let target = a.pos[1];
-        if (!target && typeof a.flags.p === "string" && a.flags.p) target = a.flags.p;
-        const sel = U.first(a.flags.l || a.flags.selector);
-        if (!target && sel) {
-          const p = cl.pods.find((x) => x.ns === ns && selectorMatch(sel, x.labels));
-          if (!p) return ok("No resources found in " + ns + " namespace.");
-          target = p.name;
-        }
-        const r = findPod(cl, ns, target);
-        if (r.error) return fail(r.error);
-        const logs = cl.podLogs(r.pod, U.first(a.flags.c || a.flags.container));
-        if (logs.error) return fail(logs.error);
-        let text = logs.text;
-        const tail = U.first(a.flags.tail);
-        if (tail && Number(tail) >= 0) text = text.split("\n").slice(-Number(tail)).join("\n");
-        return ok(
-          (r.note ? r.note + "\n" : "") +
-            text +
-            (a.flags.f || a.flags.follow ? IG.t("\nℹ -f（フォロー）は未対応のため現在までのログを表示しました。") : ""),
-        );
-      }
-      case "exec": {
-        const target = a.pos[1];
-        const r = findPod(cl, ns, target);
-        if (r.error)
-          return fail(
-            r.error.replace(
-              "'logs [-f] [-p] (POD | TYPE/NAME) [-c CONTAINER]'",
-              "'exec (POD | TYPE/NAME) [-c CONTAINER] -- COMMAND [args...]'",
-            ),
-          );
-        if (!a.rest.length) return fail("error: you must specify at least one command for the container");
-        return podExec(ctx, cl, r.pod, a.rest, !!(a.flags.i || a.flags.t));
-      }
-      case "run": {
-        const name = a.pos[1];
-        const image = U.first(a.flags.image);
-        if (!name || !image) return fail('error: required flag(s) "image" not set');
-        if (a.flags.rm) {
-          const tmp = {
-            name,
-            ns,
-            spec: { containers: [{ name, image }] },
-            labels: { run: name },
-            node: "tmp",
-            createdAt: -Infinity,
-          };
-          const v = cl.containerVerdict(tmp).containers[0];
-          if (v.state === "pull")
-            return {
-              out: `pod "${name}" deleted\nerror: timed out waiting for the condition (ImagePullBackOff: ${v.message})`,
-              code: 1,
-            };
-          const res = a.rest.length
-            ? ctx.shell.runArgv(a.rest, { pod: { cluster: cl.name, ns, pod: name, env: v.env || {}, image } })
-            : { out: "" };
-          return { out: [res.out, `pod "${name}" deleted`].filter(Boolean).join("\n"), code: res.code || 0 };
-        }
-        const pod = {
-          apiVersion: "v1",
-          kind: "Pod",
-          metadata: { name, namespace: ns, labels: { run: name } },
-          spec: { containers: [{ name, image }] },
-        };
-        if (a.rest.length) pod.spec.containers[0].command = a.rest;
-        if (a.flags.port) pod.spec.containers[0].ports = [{ containerPort: Number(U.first(a.flags.port)) }];
-        try {
-          cl.apply(pod, ns, { create: true, user });
-        } catch (e) {
-          return fail(e.message);
-        }
-        return ok(`pod/${name} created`);
-      }
       case "edit": {
         const targets = parseTargets(a.pos.slice(1));
         const t = targets[0];
@@ -2141,35 +2178,6 @@
     }
   }
 
-  function podExec(ctx, cl, pod, cmd, interactive) {
-    const st = cl.podStatus(pod);
-    if (st.display !== "Running")
-      return fail(`error: unable to upgrade connection: container not found ("${pod.spec.containers[0].name}")`);
-    if (/^(\/bin\/)?(ba)?sh$/.test(cmd[0]) && cmd.length === 1)
-      return fail(
-        IG.t(
-          `ℹ 対話シェル{0}はこのシミュレータでは未対応です。\n  例: kubectl exec {1} -- curl -s http://<service>:<port>/health`,
-          { 0: interactive ? "（-it）" : "", 1: pod.owner ? "deploy/" + pod.owner : pod.name },
-        ),
-      );
-    const argv = cmd;
-    if (/^(\/bin\/)?(ba)?sh$/.test(cmd[0]) && cmd[1] === "-c")
-      return ctx.shell.exec(cmd.slice(2).join(" "), { pod: podCtx(cl, pod, st) });
-    return ctx.shell.runArgv(argv, { pod: podCtx(cl, pod, st) });
-  }
-  function podCtx(cl, pod, st) {
-    const c = st.verdict.containers[0];
-    return {
-      cluster: cl.name,
-      ns: pod.ns,
-      pod: pod.name,
-      env: Object.assign({ HOSTNAME: pod.name, KUBERNETES_SERVICE_HOST: "10.96.0.1" }, c.env || {}),
-      image: c.image,
-      openshift: cl.openshift,
-      ip: pod.ip,
-    };
-  }
-
   function cmdConfig(a, w) {
     const sub = a.pos[1];
     const k = w.kube;
@@ -2282,7 +2290,7 @@ Basic Commands:
   delete        Delete resources by file names or resources and names
   edit          Edit a resource in the editor
   expose        Expose a deployment as a service${flavor === "oc" ? " / a service as a route" : ""}
-  run           Run a pod (use --rm -it ... -- <cmd> for one-off checks)
+  run           Run a pod (--rm -it ... -- sh for one-off checks)
 
 Deploy Commands:
   rollout       status | history | undo | restart
@@ -2291,7 +2299,11 @@ Deploy Commands:
 
 Troubleshooting:
   logs          Print the logs for a container in a pod
-  exec          Execute a command in a container (exec POD -- CMD)
+  exec          Execute a command in a container (exec -it POD -- sh)
+  attach        Attach to a running container
+  cp            Copy files to and from containers
+  debug         Add a container with tools to a running pod
+  port-forward  Forward local ports to a pod
   top           Display resource usage (nodes | pods)
   explain       Get documentation for a resource
 
@@ -2592,11 +2604,6 @@ Global flags: -n NAMESPACE, -A, -o wide|yaml|json|name|jsonpath=..., -l key=valu
         }
         return fail(IG.t('ℹ このシミュレータの oc adm は "policy add-scc-to-user" のみ対応しています。'));
       }
-      case "rsh":
-      case "debug":
-        return fail(
-          IG.t(`ℹ oc {0} の対話シェルは未対応です。oc exec <pod> -- <command> を使ってください。`, { 0: verb }),
-        );
       case "get":
         if (["projects", "project"].includes(a.pos[1]) && cl) {
           const ps = (cl.users[context.user] || {}).admin
@@ -2635,6 +2642,10 @@ Global flags: -n NAMESPACE, -A, -o wide|yaml|json|name|jsonpath=..., -l key=valu
     "delete",
     "edit",
     "exec",
+    "attach",
+    "cp",
+    "debug",
+    "port-forward",
     "expose",
     "scale",
     "set",
@@ -2664,5 +2675,6 @@ Global flags: -n NAMESPACE, -A, -o wide|yaml|json|name|jsonpath=..., -l key=valu
     "new-app",
     "status",
     "adm",
+    "rsh",
   ]);
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

@@ -12,7 +12,7 @@
  * Usage: node tests/run-ui.js [lang…] [--quick] [-v]   (--quick: a few missions and drills only) */
 "use strict";
 // the functions given to page.evaluate() run in the page
-/* global document, window, location, NodeFilter, KeyboardEvent, IG */
+/* global document, window, location, NodeFilter, KeyboardEvent, ClipboardEvent, DataTransfer, IG */
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
@@ -418,6 +418,26 @@ const ODD_HASHES = [
         }, own);
         if (typed !== "echo にほん") errors.push(`the terminal takes an arrow of the input method: ${typed}`);
       }
+      // lines from the clipboard are typed one after another, the last waits for Enter; ↑ brings several lines back
+      const paste = (text) =>
+        page.evaluate((t) => {
+          const input = /** @type {HTMLInputElement} */ (document.getElementById("termInput"));
+          const clipboardData = new DataTransfer();
+          clipboardData.setData("text/plain", t);
+          input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+          return input.value;
+        }, text);
+      const last = () => page.locator("#termOut .out").last().innerText();
+      const waits = await paste("cat > /tmp/two <<X\na!\n\nb\nX\ncat /tmp/two");
+      await page.press("#termInput", "Enter");
+      if (waits !== "cat /tmp/two" || (await last()) !== "a!\n\nb")
+        errors.push(`pasted lines: ${waits}, ${await last()}`);
+      await paste("echo 'one\ntwo'\n");
+      await page.press("#termInput", "ArrowUp");
+      const back = await page.inputValue("#termInput");
+      await page.press("#termInput", "Enter");
+      if (back !== "echo 'one↵two'" || (await last()) !== "one\ntwo")
+        errors.push(`several lines by ↑: ${back}, ${await last()}`);
       await page.press("#termInput", "ArrowUp");
       await page.press("#termInput", "Control+r");
       await page.keyboard.type("l");

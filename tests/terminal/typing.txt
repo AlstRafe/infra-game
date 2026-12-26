@@ -1,0 +1,178 @@
+# What is typed into a program: input, Ctrl+D, Ctrl+C, Tab
+@ sandbox
+
+## input
+$ cat > memo.txt
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ first line
+$ second line
+$ ^D
+[operator@bastion:~$]
+$ cat memo.txt
+first line
+second line
+$ read -rp "Name: " name
+[Name: ]
+$ Taro Yamada
+[operator@bastion:~$]
+$ echo "Your password?"; read -s pw; echo "$name / $pw"
+Your password?
+[]
+$ s3cret
+Taro Yamada / s3cret
+[operator@bastion:~$]
+$ sort | uniq -c
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ b
+$ a
+$ b
+$ ^D
+      1 a
+      2 b
+[operator@bastion:~$]
+$ cat; echo "code $?"
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ x
+x
+$ ^D
+code 0
+[operator@bastion:~$]
+$ grep foo
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ ^C
+[operator@bastion:~$]
+$ echo $?
+130
+
+## lines that go on
+$ for i in 1 2; do
+>   echo "$i"
+> done
+1
+2
+$ echo 'one
+> two'
+one
+two
+$ name=lab; cat <<EOF > conf
+> name = $name
+> if (!ready) wait
+> EOF
+$ cat conf
+name = lab
+if (!ready) wait
+$ cat <<'EOF' > run.sh
+> #!/bin/bash
+> [ $# -gt 0 ] || { echo "usage: $0 name" >&2; exit 2; }
+> echo "hi $1!"
+> EOF
+$ bash run.sh; echo $?; chmod +x run.sh; ./run.sh you
+usage: run.sh name
+2
+hi you!
+$ echo hi there; echo !!; echo !$
+echo hi there; echo bash run.sh; echo $?; chmod +x run.sh; ./run.sh you; echo you
+hi there
+bash run.sh
+0
+hi you!
+you
+$ sudo !!
+sudo echo hi there; echo bash run.sh; echo $?; chmod +x run.sh; ./run.sh you; echo you
+hi there
+bash run.sh
+0
+hi you!
+you
+$ !nope
+bash: !nope: event not found
+
+## programs with a prompt
+$ python3
+Python 3.10.12 (main, Sep 11 2024, 15:47:36) [GCC 11.4.0] on linux
+Type "help", "copyright", "credits" or "license" for more information.
+[>>> ]
+$ x = [n * n for n in range(4)]
+$ x
+[0, 1, 4, 9]
+$ for n in x[:2]:
+[... ]
+$     print(n)
+$
+0
+1
+[>>> ]
+$ 1 / 0
+Traceback (most recent call last):
+  File "<stdin>", line 1, in <module>
+ZeroDivisionError: division by zero
+$ exit()
+[operator@bastion:~$]
+$ docker run -it --name box alpine sh
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+[/ #]
+$ cat > /tmp/a.txt
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ in the box
+$ ^D
+[/ #]
+$ cat /tmp/a.txt
+in the box
+$ ^D
+[operator@bastion:~$]
+$ docker ps -a --format '{{.Names}} {{.Status}}'
+box Exited (0) Less than a second ago
+$ docker run -it --rm node:22-alpine
+Unable to find image 'node:22-alpine' locally
+22-alpine: Pulling from library/node
+2e7211c7882f: Pull complete
+738e2a88afdf: Pull complete
+2cff1bb1ff68: Pull complete
+291082ba375d: Pull complete
+Digest: sha256:dad05c4dca1652f508b8d2971335e9bc61c36608fcf7cfe5632553e479eb1dad
+Status: Downloaded newer image for node:22-alpine
+Welcome to Node.js v22.11.0.
+Type ".help" for more information.
+[> ]
+$ [1, 2, 3].map((x) => x * 2)
+[ 2, 4, 6 ]
+$ const a = { b: 1 }
+undefined
+$ a
+{ b: 1 }
+$ .exit
+[operator@bastion:~$]
+
+## Tab
+$ docker run -d --name webshop nginx
+Unable to find image 'nginx:latest' locally
+latest: Pulling from library/nginx
+3b93f57bc3e9: Pull complete
+16071403b5c0: Pull complete
+a951efef315f: Pull complete
+8952aefff19c: Pull complete
+9ef702157391: Pull complete
+Digest: sha256:0ab18d477f7b51fdf6938081e0b7b7bad58183a724ca9b51b97d71aca0a5b81d
+Status: Downloaded newer image for nginx:latest
+1856c02f0e522c083881e810923a0af57145f3d7c9c4688a27d54fff8a0cfb71
+$ docker logs web<Tab>
+docker logs webshop
+$ docker st<Tab>
+docker st
+  start  stats  stop
+$ kubectl get po<Tab>
+kubectl get pods
+$ cat /etc/host<Tab>
+cat /etc/host
+  hostname  hosts
+$ mkdir photos; cd ph<Tab>
+mkdir photos; cd ph

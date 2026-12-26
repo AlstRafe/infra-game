@@ -77,7 +77,7 @@
     "public_content_rw_t",
   ];
 
-  const on = (h) => h && h.os === "rhel";
+  const on = (h) => h && h.os === "rhel" && !h.inside; // the tools in a container do not see the host's policy
   function state(h) {
     if (!h.se)
       h.se = {

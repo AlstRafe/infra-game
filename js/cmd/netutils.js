@@ -11,20 +11,69 @@
   const root = (ctx) => ctx.user === "root";
 
   /* ---------------- helpers */
+  /** The container whose network a command sees (a container can use another one's), or null. */
+  function boxOf(ctx) {
+    const D = ctx.from && ctx.from.kind === "container" ? ctx.world.docker : null;
+    const c = D && D.byName(ctx.from.container);
+    const own = c && (D.peerOf(c) || c);
+    return own && own.network !== "host" ? own : null;
+  }
+  const macOf = (ip) =>
+    "02:42:" +
+    ip
+      .split(".")
+      .map((n) => Number(n).toString(16).padStart(2, "0"))
+      .join(":");
+  const networkOf = (ip, prefix) =>
+    `${ip
+      .split(".")
+      .map((n, i) => (i < prefix / 8 ? n : "0"))
+      .join(".")}/${prefix}`;
+  const broadcast = (ip, prefix) =>
+    ip
+      .split(".")
+      .map((n, i) => (i < prefix / 8 ? n : "255"))
+      .join(".");
   function ifaces(ctx) {
     const h = ctx.host;
+    const D = ctx.world.docker;
+    const lo = {
+      name: "lo",
+      idx: 1,
+      flags: "LOOPBACK,UP,LOWER_UP",
+      mtu: 65536,
+      mac: "00:00:00:00:00:00",
+      ip: "127.0.0.1",
+      prefix: 8,
+      type: "loopback",
+      state: "UNKNOWN",
+    };
+    const eth = { flags: "BROADCAST,MULTICAST,UP,LOWER_UP", type: "ether", state: "UP" };
+    const box = boxOf(ctx);
+    if (box)
+      return [lo].concat(
+        D.netsOf(box)
+          .filter((n) => D.ipOf(box, n))
+          .map((n, i) => {
+            const ip = D.ipOf(box, n);
+            const { bits, gateway } = D.subnetOf(n);
+            const at = 6 + 2 * D.list.indexOf(box) + i;
+            return Object.assign({ name: `eth${i}`, peer: at + 1, idx: at, mtu: 1500, mac: macOf(ip) }, eth, {
+              ip,
+              prefix: bits,
+              gateway,
+            });
+          }),
+      );
+    if (ctx.inside && ctx.from.kind === "pod")
+      return [
+        lo,
+        Object.assign({ name: "eth0", peer: 8, idx: 3, mtu: 1450, mac: macOf(h.ip), ip: h.ip, prefix: 24 }, eth, {
+          gateway: h.ip.replace(/\d+$/, "1"),
+        }),
+      ];
     const list = [
-      {
-        name: "lo",
-        idx: 1,
-        flags: "LOOPBACK,UP,LOWER_UP",
-        mtu: 65536,
-        mac: "00:00:00:00:00:00",
-        ip: "127.0.0.1",
-        prefix: 8,
-        type: "loopback",
-        state: "UNKNOWN",
-      },
+      lo,
       {
         name: h.os === "rhel" ? "ens5" : "eth0",
         idx: 2,
@@ -37,18 +86,29 @@
         state: "UP",
       },
     ];
-    if (h.name === "bastion" && ctx.world.features.has("docker"))
-      list.push({
-        name: "docker0",
-        idx: 3,
-        flags: "NO-CARRIER,BROADCAST,MULTICAST,UP",
-        mtu: 1500,
-        mac: "02:42:" + U.hex("d0", 8).match(/../g).join(":"),
-        ip: "172.17.0.1",
-        prefix: 16,
-        type: "ether",
-        state: "DOWN",
-      });
+    if (D && D.enabled && h === D.host)
+      for (const [i, n] of Object.values(D.nets)
+        .filter((k) => k.net)
+        .entries()) {
+        const up = D.membersOf(n.name).some((c) => c.status === "running" || c.status === "paused");
+        const { gateway, bits } = D.subnetOf(n.name);
+        list.push({
+          name: n.name === "bridge" ? "docker0" : `br-${n.id.slice(0, 12)}`,
+          idx: 3 + i,
+          flags: up ? eth.flags : "NO-CARRIER,BROADCAST,MULTICAST,UP",
+          mtu: 1500,
+          mac:
+            "02:42:" +
+            U.hex("d0" + n.name, 8)
+              .match(/../g)
+              .join(":"),
+          ip: gateway,
+          prefix: bits,
+          type: "ether",
+          state: up ? "UP" : "DOWN",
+          bridge: true,
+        });
+      }
     return list;
   }
   function resolve(ctx, name) {
@@ -65,21 +125,12 @@
   function tcpConnect(ctx, name, port) {
     // returns {ok} | {refused} | {timeout} | {unreachable} (No route to host) | {unresolved}
     const w = ctx.world;
-    if (/^(localhost|127\.0\.0\.1)$/.test(name)) {
-      const s = ctx.host.sockets().find((x) => x.port === port && x.proto.startsWith("tcp"));
-      return s
-        ? { ok: true, ip: "127.0.0.1", svc: s.svc, sock: s, from: "127.0.0.1" }
-        : { refused: true, ip: "127.0.0.1" };
-    }
-    const ip = resolve(ctx, name);
-    if (!ip) return { unresolved: true };
-    const h = hostFor(ctx, name);
-    if (h) {
-      const block = h !== ctx.host && h.firewallBlock(port, "tcp", ctx.host.ip);
-      if (block) return { [block === "drop" ? "timeout" : block === "refused" ? "refused" : "unreachable"]: true, ip };
-      const s = h.sockets().find((x) => x.port === port && x.proto.startsWith("tcp") && !x.addr.startsWith("127."));
-      return s ? { ok: true, ip, svc: s.svc, host: h, sock: s, from: ctx.host.ip } : { refused: true, ip };
-    }
+    const to = w.peer(name, port, ctx.from);
+    if (!to.why) return { ok: true, ip: to.ip, svc: to.sock.svc, host: to.h, sock: to.sock, from: to.src };
+    if (to.why === "name") return { unresolved: true };
+    const { ip } = to;
+    if (to.why === "reset") return { refused: true, ip };
+    if (to.why !== "timeout" || hostFor(ctx, name)) return { [to.why]: true, ip };
     // other simulated endpoints: reuse the HTTP router to decide reachability
     const r = w.route(
       { scheme: port === 443 ? "https" : "http", host: name, port, path: "/", method: "HEAD" },
@@ -134,18 +185,18 @@
         return join(
           sel.map(
             (i) =>
-              `${i.name.padEnd(16)} ${i.state.padEnd(14)} ${i.ip}/${i.prefix} ${i.name === "lo" ? "::1/128" : "fe80::" + i.mac.slice(-8).replace(/:/g, "") + "/64"}`,
+              `${(i.peer ? `${i.name}@if${i.peer}` : i.name).padEnd(16)} ${i.state.padEnd(14)} ${i.ip}/${i.prefix} ${i.name === "lo" ? "::1/128" : "fe80::" + i.mac.slice(-8).replace(/:/g, "") + "/64"}`,
           ),
         );
       return join(
         sel.flatMap((i) =>
           [
-            `${i.idx}: ${i.name}: <${i.flags}> mtu ${i.mtu} qdisc ${i.name === "lo" ? "noqueue" : "mq"} state ${i.state} group default qlen 1000`,
+            `${i.idx}: ${i.name}${i.peer ? `@if${i.peer}` : ""}: <${i.flags}> mtu ${i.mtu} qdisc ${i.name === "lo" || i.gateway || i.bridge ? "noqueue" : "mq"} state ${i.state} group default${i.gateway || i.bridge ? "" : " qlen 1000"}`,
             `    link/${i.type} ${i.mac} brd ${i.type === "loopback" ? "00:00:00:00:00:00" : "ff:ff:ff:ff:ff:ff"}`,
-            `    inet ${i.ip}/${i.prefix} ${i.name === "lo" ? "scope host lo" : `${i.name === "docker0" ? "brd 172.17.255.255" : "metric 100 brd 10.0.1.255"} scope global ${i.name === "docker0" ? "" : "dynamic "}${i.name}`}`,
-            `       valid_lft ${i.name === "eth0" || i.name === "ens5" ? "3172sec preferred_lft 3172sec" : "forever preferred_lft forever"}`,
+            `    inet ${i.ip}/${i.prefix} ${i.name === "lo" ? "scope host lo" : i.gateway || i.bridge ? `brd ${broadcast(i.ip, i.prefix)} scope global ${i.name}` : `metric 100 brd 10.0.1.255 scope global dynamic ${i.name}`}`,
+            `       valid_lft ${i.name !== "lo" && !i.gateway && !i.bridge ? "3172sec preferred_lft 3172sec" : "forever preferred_lft forever"}`,
           ].concat(
-            v4
+            v4 || i.gateway
               ? []
               : [
                   `    inet6 ${i.name === "lo" ? "::1/128 scope host" : `fe80::${i.mac.slice(-8).replace(/:/g, "")}/64 scope link`}`,
@@ -161,9 +212,16 @@
           br
             ? [`${i.name.padEnd(16)} ${i.state.padEnd(14)} ${i.mac} <${i.flags}>`]
             : [
-                `${i.idx}: ${i.name}: <${i.flags}> mtu ${i.mtu} qdisc ${i.name === "lo" ? "noqueue" : "mq"} state ${i.state} mode DEFAULT group default qlen 1000`,
+                `${i.idx}: ${i.name}${i.peer ? `@if${i.peer}` : ""}: <${i.flags}> mtu ${i.mtu} qdisc ${i.name === "lo" || i.gateway || i.bridge ? "noqueue" : "mq"} state ${i.state} mode DEFAULT group default${i.gateway || i.bridge ? "" : " qlen 1000"}`,
                 `    link/${i.type} ${i.mac} brd ${i.type === "loopback" ? "00:00:00:00:00:00" : "ff:ff:ff:ff:ff:ff"}`,
               ],
+        ),
+      );
+    if (!ifs[1] && /^[rn]/.test(obj)) return ""; // --network none
+    if (/^r(oute)?$/.test(obj) && ifs[1].gateway)
+      return join(
+        [`default via ${ifs[1].gateway} dev eth0 `].concat(
+          ifs.slice(1).map((i) => `${networkOf(i.ip, i.prefix)} dev ${i.name} proto kernel scope link src ${i.ip} `),
         ),
       );
     if (/^r(oute)?$/.test(obj)) {
@@ -179,9 +237,12 @@
           `10.0.1.0/24 dev ${dev} proto kernel scope link src ${h.ip} metric 100`,
           `10.0.1.1 dev ${dev} proto dhcp scope link src ${h.ip} metric 100`,
         ].concat(
-          ifs.find((i) => i.name === "docker0")
-            ? ["172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown"]
-            : [],
+          ifs
+            .filter((i) => i.bridge)
+            .map(
+              (i) =>
+                `${networkOf(i.ip, i.prefix)} dev ${i.name} proto kernel scope link src ${i.ip}${i.state === "UP" ? "" : " linkdown"}`,
+            ),
         ),
       );
     }
@@ -195,7 +256,7 @@
     join(
       ifaces(ctx).flatMap((i) => [
         `${i.name}: flags=${i.name === "lo" ? 73 : 4163}<${i.flags.replace("LOWER_UP", "RUNNING")}>  mtu ${i.mtu}`,
-        `        inet ${i.ip}  netmask ${i.prefix === 8 ? "255.0.0.0" : i.prefix === 16 ? "255.255.0.0" : "255.255.255.0"}${i.name === "lo" ? "" : "  broadcast " + i.ip.replace(/\.\d+$/, ".255")}`,
+        `        inet ${i.ip}  netmask ${i.prefix === 8 ? "255.0.0.0" : i.prefix === 16 ? "255.255.0.0" : "255.255.255.0"}${i.name === "lo" ? "" : "  broadcast " + broadcast(i.ip, i.prefix)}`,
         `        ${i.type === "loopback" ? "loop  txqueuelen 1000  (Local Loopback)" : `ether ${i.mac}  txqueuelen 1000  (Ethernet)`}`,
         `        RX packets ${100000 + (U.hash(i.name) % 900000)}  bytes ${U.hash(i.name + 1) % 900000000} (${U.hash(i.name + 1) % 900}.0 MB)`,
         `        TX packets ${90000 + (U.hash(i.name + 2) % 900000)}  bytes ${U.hash(i.name + 3) % 400000000} (${U.hash(i.name + 3) % 400}.0 MB)`,
@@ -346,22 +407,50 @@
   };
 
   /* ================================================================ reachability */
+  /** What becomes of a ping between containers and their host: {self}, {near}, {lost} or {no: who says it is not there}. */
+  function echo(ctx, ip) {
+    const D = ctx.world.docker;
+    const box = boxOf(ctx);
+    if (!D || !D.enabled || (!box && ctx.host !== D.host)) return null;
+    const c = D.byIp(ip);
+    const nets = box ? D.netsOf(box).filter((n) => D.subnetOf(n)) : Object.keys(D.nets).filter((n) => D.nets[n].net);
+    if (box && nets.some((n) => D.ipOf(box, n) === ip)) return { self: true };
+    if (nets.some((n) => D.subnetOf(n).gateway === ip)) return box ? { near: true } : { self: true };
+    if (c) return !box || D.netsOf(c).some((n) => nets.includes(n)) ? { near: true } : { lost: true };
+    const net = nets.find((n) => ip.startsWith(D.subnetOf(n).base + "."));
+    if (net) return { no: box ? D.ipOf(box, net) : D.subnetOf(net).gateway };
+    return box && nets.every((n) => D.nets[n].internal) ? { lost: true } : null;
+  }
+  // busybox has a ping of its own: other options, other words
+  IG.isBusybox = (ctx) => !!(ctx.inside && ctx.inside.system.applets);
+  const isBusybox = (ctx) => IG.isBusybox(ctx) && !ctx.host.pkgs.has("iputils-ping");
   C.ping = (argv, ctx) => {
     const { f, pos } = opts(argv, "cWiws", []);
     const host = pos[0];
-    if (!host) return { stdout: "", stderr: "ping: usage error: Destination address required\n", code: 1 };
+    const box = isBusybox(ctx);
+    if (!host)
+      return {
+        stdout: "",
+        stderr: box
+          ? "BusyBox v1.36.1 multi-call binary.\n\nUsage: ping [OPTIONS] HOST\n\nSend ICMP ECHO_REQUESTs to HOST\n"
+          : "ping: usage error: Destination address required\n",
+        code: 1,
+      };
     const ip = resolve(ctx, host);
     if (!ip)
       return {
         stdout: "",
-        stderr: `ping: ${host}: ${/\./.test(host) ? "Name or service not known" : "Temporary failure in name resolution"}\n`,
-        code: 2,
+        stderr: box
+          ? `ping: bad address '${host}'\n`
+          : `ping: ${host}: ${/\./.test(host) ? "Name or service not known" : "Temporary failure in name resolution"}\n`,
+        code: box ? 1 : 2,
       };
     // without -c somebody has to stop it: after 4 answers here, or when the time of `timeout` is up
     const left = (ctx.shell.deadline - ctx.shell.time()) / 1000;
     const every = Number(f.i) || 1;
     const n = Number(f.c || (Number.isFinite(left) ? Math.max(1, Math.ceil(left / every)) : 4));
     const target = hostFor(ctx, host);
+    const docker = echo(ctx, ip);
     const ec2 = ctx.world.aws && ctx.world.aws.instances.find((i) => i.publicIp === ip || i.privateIp === ip);
     const blocked =
       (ec2 &&
@@ -369,10 +458,23 @@
           (ctx.world.aws.sgs[id] || { ingress: [] }).ingress.some((r) => r.proto === "icmp" || r.proto === "-1"),
         )) ||
       /^(8\.8\.|1\.1\.1\.)/.test(ip) ||
-      (target && target.os === "rhel" && target.svcState("firewalld") === "active" && false);
+      !!(docker && docker.lost);
     const label = host === ip ? ip : `${host} (${ip})`;
-    const head = `PING ${host} (${ip}) 56(84) bytes of data.\n`;
+    const head = box ? `PING ${host} (${ip}): 56 data bytes\n` : `PING ${host} (${ip}) 56(84) bytes of data.\n`;
     const took = Math.round((n - 1) * every * 1000 + (n - 1) * (12 + (U.hash(ip) % 9)));
+    const none = blocked || (docker && docker.no);
+    if (box && none)
+      return {
+        stdout: `${head}\n--- ${host} ping statistics ---\n${n} packets transmitted, 0 packets received, 100% packet loss\n`,
+        stderr: blocked && !docker ? IG.t("ℹ この訓練環境はインターネットに出られません。\n") : "",
+        code: 1,
+      };
+    if (docker && docker.no)
+      return {
+        stdout: `${head}${Array.from({ length: Math.min(n, 20) }, (_, i) => `From ${docker.no} icmp_seq=${i + 1} Destination Host Unreachable\n`).join("")}\n--- ${host} ping statistics ---\n${n} packets transmitted, 0 received, +${n} errors, 100% packet loss, time ${took}ms\n\n`,
+        stderr: "",
+        code: 1,
+      };
     if (blocked)
       return {
         stdout: `${head}\n--- ${host} ping statistics ---\n${n} packets transmitted, 0 received, 100% packet loss, time ${took}ms\n\n`,
@@ -380,20 +482,27 @@
           ? IG.t(
               "ℹ ICMP がセキュリティグループで許可されていない可能性があります（ping が通らなくても HTTP は通ることがあります）。\n",
             )
-          : IG.t("ℹ この訓練環境はインターネットに出られません。\n"),
+          : docker
+            ? ""
+            : IG.t("ℹ この訓練環境はインターネットに出られません。\n"),
         code: 1,
       };
-    const self = target === ctx.host || /^127\./.test(ip);
+    const self = target === ctx.host || /^127\./.test(ip) || !!(docker && docker.self);
     const times = Array.from({ length: Math.min(n, 20) }, (_, i) => {
       const x = (U.hash(`${i} ${ip}`) % 700) / 1000;
-      return self ? 0.02 + x / 20 : 0.2 + x;
+      return self ? 0.02 + x / 20 : docker ? 0.05 + x / 10 : 0.2 + x;
     });
-    const rows = times.map(
-      (t, i) => `64 bytes from ${label}: icmp_seq=${i + 1} ttl=${self ? 64 : 63} time=${t.toFixed(3)} ms`,
+    const ttl = self || docker ? 64 : 63;
+    const rows = times.map((t, i) =>
+      box
+        ? `64 bytes from ${ip}: seq=${i} ttl=${ttl} time=${t.toFixed(3)} ms`
+        : `64 bytes from ${label}: icmp_seq=${i + 1} ttl=${ttl} time=${t.toFixed(3)} ms`,
     );
     const seen = head + (f.q ? "" : rows.join("\n") + "\n");
     if (!f.c && Number.isFinite(left)) return seen; // ended from outside: no statistics
     const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    if (box)
+      return `${seen}\n--- ${host} ping statistics ---\n${n} packets transmitted, ${n} packets received, 0% packet loss\nround-trip min/avg/max = ${[Math.min(...times), avg, Math.max(...times)].map((x) => x.toFixed(3)).join("/")} ms`;
     const mdev = Math.sqrt(times.reduce((a, b) => a + (b - avg) ** 2, 0) / times.length);
     const rtt = [Math.min(...times), avg, Math.max(...times), mdev].map((x) => x.toFixed(3)).join("/");
     return `${seen}\n--- ${host} ping statistics ---\n${n} packets transmitted, ${n} received, 0% packet loss, time ${took}ms\nrtt min/avg/max/mdev = ${rtt} ms`;
@@ -425,6 +534,10 @@
     const internal = /^10\./.test(ip);
     return `traceroute to ${host} (${ip}), 30 hops max, 60 byte packets\n${internal ? ` 1  ${host} (${ip})  0.412 ms  0.388 ms  0.371 ms` : ` 1  _gateway (10.0.1.1)  0.302 ms  0.281 ms  0.270 ms\n 2  * * *\n 3  * * *`}`;
   };
+  // a container has its own /etc/resolv.conf; a host asks the resolver on it (Ubuntu) or the VPC's
+  const nameserver = (ctx) =>
+    (ctx.inside && (/^nameserver\s+(\S+)/m.exec(ctx.vfs.read("/etc/resolv.conf") || "") || [])[1]) ||
+    (ctx.host.os === "ubuntu" ? "127.0.0.53" : "10.0.0.2");
   function dnsAnswer(ctx, name) {
     const w = ctx.world;
     // dig/host/nslookup do not use /etc/hosts — query the DNS view directly
@@ -452,7 +565,7 @@
       };
     const ip = type === "A" ? dnsAnswer(ctx, name) : null;
     if (short) return ip ? ip : "";
-    const srv = server || (ctx.host.os === "ubuntu" ? "127.0.0.53" : "10.0.0.2");
+    const srv = server || nameserver(ctx);
     return `\n; <<>> DiG 9.18.28-0ubuntu0.22.04.1-Ubuntu <<>> ${argv.join(" ")}\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: ${ip || type !== "A" ? "NOERROR" : "NXDOMAIN"}, id: ${10000 + (U.hash(name) % 50000)}\n;; flags: qr rd ra; QUERY: 1, ANSWER: ${ip ? 1 : 0}, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 65494\n;; QUESTION SECTION:\n;${name}.\t\t\tIN\t${type}\n${ip ? `\n;; ANSWER SECTION:\n${name}.\t\t30\tIN\tA\t${ip}\n` : ""}\n;; Query time: 1 msec\n;; SERVER: ${srv}#53(${srv}) (UDP)\n;; WHEN: ${IG.strftime("%a %b %d %T UTC %Y", ctx.world.now())}\n;; MSG SIZE  rcvd: ${ip ? 59 : 43}`;
   };
   C.nslookup = (argv, ctx) => {
@@ -463,14 +576,8 @@
         stderr: IG.t("ℹ 対話モードは未対応です。nslookup <名前> の形で使ってください。\n"),
         code: 1,
       };
-    const server = ctx.pod
-      ? "10.96.0.10"
-      : ctx.container
-        ? "127.0.0.11"
-        : ctx.host.os === "ubuntu"
-          ? "127.0.0.53"
-          : "10.0.0.2";
-    const ip = ctx.pod || ctx.container ? ctx.world.resolveName(name, ctx.from) : dnsAnswer(ctx, name);
+    const server = nameserver(ctx);
+    const ip = dnsAnswer(ctx, name);
     if (!ip)
       return {
         stdout: `Server:\t\t${server}\nAddress:\t${server}#53\n\n** server can't find ${name}: NXDOMAIN\n`,
@@ -512,280 +619,6 @@
     502: "Bad Gateway",
     503: "Service Unavailable",
   };
-  C.curl = (argv, ctx) => {
-    const { f, pos } = opts(argv, "oXHdwumAeT", [
-      "output",
-      "request",
-      "header",
-      "data",
-      "data-raw",
-      "data-binary",
-      "data-urlencode",
-      "write-out",
-      "user",
-      "max-time",
-      "connect-timeout",
-      "user-agent",
-      "resolve",
-      "cacert",
-      "cert",
-      "key",
-    ]);
-    let url = pos[0];
-    if (!url)
-      return { stdout: "", stderr: "curl: try 'curl --help' or 'curl --manual' for more information\n", code: 2 };
-    // URL globbing: {a,b} and [1-3] are curl's own patterns unless -g (PromQL's {} and [5m] trip over it)
-    if (!(f.g || f.globoff)) {
-      const bad = (what, at) => ({
-        stdout: "",
-        stderr: `curl: (3) ${what} in URL position ${at + 1}:\n${url}\n${" ".repeat(at)}^\n`,
-        code: 3,
-      });
-      const sq = url.indexOf("[");
-      if (sq >= 0 && !/^\[\d+-\d+\]|^\[[a-z]-[a-z]\]/.test(url.slice(sq))) return bad("bad range", sq);
-      const parts = [];
-      let rest = url;
-      for (;;) {
-        const o = rest.indexOf("{"),
-          c = rest.indexOf("}");
-        if (o < 0 && c < 0) break;
-        if (o < 0 || c < o || rest.slice(o + 1, c).includes("{"))
-          return bad("unmatched brace", url.length - rest.length + (o >= 0 ? o : c));
-        parts.push(rest.slice(0, o), rest.slice(o + 1, c).split(","));
-        rest = rest.slice(c + 1);
-      }
-      if (parts.length) {
-        let urls = [""];
-        for (const p of parts.concat([rest]))
-          urls = Array.isArray(p) ? urls.flatMap((u) => p.map((x) => u + x)) : urls.map((u) => u + p);
-        if (urls.length > 1) {
-          const outs = urls
-            .slice(0, 20)
-            .map((u) => C.curl(argv.map((a) => (a === pos[0] ? u : a)).concat(["-g"]), ctx));
-          return {
-            stdout: outs.map((o) => (typeof o === "string" ? o + "\n" : o.stdout)).join(""),
-            stderr: outs.map((o) => (typeof o === "string" ? "" : o.stderr || "")).join(""),
-            code: outs.reduce((n, o) => (typeof o === "string" ? n : o.code || n), 0),
-          };
-        }
-        url = urls[0];
-      }
-    }
-    // -d / --data-urlencode: the request body, or with -G the query string
-    const data = [];
-    for (let i = 0; i < argv.length; i++) {
-      const a = argv[i];
-      const m = /^--data-urlencode(?:=([\s\S]*))?$/.exec(a);
-      if (m) {
-        const v = m[1] !== undefined ? m[1] : argv[++i] || "";
-        const eq = v.indexOf("=");
-        data.push(
-          eq > 0
-            ? v.slice(0, eq) + "=" + encodeURIComponent(v.slice(eq + 1))
-            : encodeURIComponent(eq === 0 ? v.slice(1) : v),
-        );
-        continue;
-      }
-      const d = /^--data(?:-raw|-binary)?(?:=([\s\S]*))?$/.exec(a);
-      if (d) data.push(d[1] !== undefined ? d[1] : argv[++i] || "");
-      else if (/^-[a-zA-Z]*d/.test(a) && !a.startsWith("--")) {
-        const rest = a.slice(a.indexOf("d") + 1);
-        data.push(rest || argv[++i] || "");
-      } else if (
-        /^-[a-zA-Z]*[oXHwumAeT]$/.test(a) ||
-        /^--(output|request|header|write-out|user|max-time|connect-timeout|user-agent|resolve|cacert|cert|key)$/.test(a)
-      )
-        i++;
-    }
-    const get = f.G || f.get;
-    if (get && data.length) url += (url.includes("?") ? "&" : "?") + data.join("&");
-    const head = f.I || f.head;
-    const method = f.X || f.request || (head ? "HEAD" : data.length && !get ? "POST" : "GET");
-    const t0 = Date.now();
-    let r = ctx.world.http(/^\w+:\/\//.test(url) ? url : "http://" + url, ctx.from, {
-      method,
-      body: get ? "" : data.join("&"),
-    });
-    // -L follows redirects (up to 10, as a real "Maximum (50) redirects" guard is never reached here); the
-    // headers of each hop are kept for -i / -I
-    const hops = [];
-    while ((f.L || f.location) && r.location && !r.error) {
-      if (hops.length >= 10) return { stdout: "", stderr: "curl: (47) Maximum (10) redirects followed\n", code: 47 };
-      hops.push(r);
-      r = ctx.world.http(r.location, ctx.from, { method });
-    }
-    const silent = f.s || f.silent;
-    const showErr = f.S || f["show-error"];
-    const verbose = !!(f.v || f.verbose);
-    // -v: the address that curl talks to
-    const [, scheme, name, portText, path] = url.match(/^(?:(\w+):\/\/)?([^/:?]+)(?::(\d+))?(.*)$/) || [];
-    const port = Number(portText || (scheme === "https" ? 443 : 80));
-    const trying = `*   Trying ${resolve(ctx, name) || name}:${port}...\n`;
-    if (r.error) {
-      const code = Number((r.error.match(/curl: \((\d+)\)/) || [])[1] || 1);
-      let msg = r.error;
-      if ((f["max-time"] || f.m || f["connect-timeout"]) && code === 28)
-        msg = msg.replace(/after \d+ ms/, `after ${Number(f["max-time"] || f.m || f["connect-timeout"]) * 1000} ms`);
-      if (silent && !showErr)
-        return {
-          stdout: "",
-          stderr: IG.t(`ℹ curl が失敗しました（exit {0}）。-s を外すとエラー内容が表示されます。\n`, { 0: code }),
-          code,
-        };
-      if (verbose) {
-        const why = msg.replace(/^curl: \(\d+\) /, "");
-        ctx.err(`${code === 6 ? "" : trying}* ${why}\n* Closing connection 0\n`);
-      }
-      return { stdout: "", stderr: msg + "\n", code };
-    }
-    const ctype = /^[{[]/.test(r.body)
-      ? "application/json"
-      : /^<\?xml/.test(r.body)
-        ? "application/xml"
-        : /^<(!doctype|html)/i.test(r.body)
-          ? "text/html"
-          : "text/plain";
-    const headOf = (x, type) =>
-      `HTTP/1.1 ${x.status} ${REASON[x.status] || ""}\r\n${x.server ? `Server: ${x.server}\r\n` : ""}Date: ${new Date(ctx.world.now()).toUTCString()}\r\n${x.location ? `Location: ${x.location}\r\n` : ""}Content-Type: ${type}${type.startsWith("text") ? "; charset=utf-8" : ""}\r\nContent-Length: ${x.body.length}\r\nConnection: keep-alive\r\n\r\n`.replace(
-        /\r/g,
-        "",
-      );
-    const headers = hops.map((x) => headOf(x, "text/html")).join("") + headOf(r, ctype);
-    let body = head ? "" : r.body;
-    let so = "";
-    let se = "";
-    if (verbose)
-      // before the page, so that `curl -v … 2>&1 | head` shows the connection
-      ctx.err(
-        `${trying}* Connected to ${name} (${resolve(ctx, name) || name}) port ${port} (#0)\n> ${method} ${path || "/"} HTTP/1.1\n> Host: ${name}${portText ? ":" + portText : ""}\n> User-Agent: curl/7.81.0\n> Accept: */*\n>\n` +
-          headers
-            .trim()
-            .split("\n")
-            .map((l) => "< " + l)
-            .join("\n") +
-          "\n<\n",
-      );
-    if (f.i || f.include || head) so += headers;
-    const o = f.o || f.output;
-    if (f.O || o) {
-      const name = o || url.split("?")[0].split("/").pop() || "index.html";
-      if (name !== "/dev/null") {
-        const p = ctx.resolve(name);
-        if (!ctx.shell.canWrite(p))
-          return { stdout: "", stderr: "curl: (23) Failure writing output to destination\n", code: 23 };
-        ctx.vfs.write(p, body, { owner: ctx.user });
-      }
-      if (!silent)
-        se += `  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n100  ${String(body.length).padStart(5)}  100  ${String(body.length).padStart(5)}    0     0   ${String(150000 + (U.hash(url) % 90000)).padStart(6)}      0 --:--:-- --:--:-- --:--:--  ${150000 + (U.hash(url) % 90000)}\n`;
-      body = "";
-    }
-    so += body;
-    // the prompt starts on a line of its own in this terminal; a file or a pipe gets exactly what came
-    if (body && !body.endsWith("\n") && !(f.w || f["write-out"]) && ctx.io && (ctx.io.fd[1] || {}).term) so += "\n";
-    const wo = f.w || f["write-out"];
-    if (wo)
-      so += String(wo)
-        .replace(/%\{http_code\}|%\{response_code\}/g, r.status)
-        .replace(/%\{time_total\}/g, ((Date.now() - t0) / 1000 + 0.004).toFixed(6))
-        .replace(/%\{size_download\}/g, head ? 0 : r.body.length)
-        .replace(/%\{remote_ip\}/g, resolve(ctx, url.replace(/^\w+:\/\//, "").split(/[:/]/)[0]) || "")
-        .replace(/%\{content_type\}/g, ctype)
-        .replace(/\\n/g, "\n");
-    if ((f.f || f.fail) && r.status >= 400)
-      return {
-        stdout: "",
-        stderr: silent && !showErr ? "" : `curl: (22) The requested URL returned error: ${r.status}\n`,
-        code: 22,
-      };
-    if (verbose) se += `* Connection #0 to host ${name} left intact\n`;
-    return { stdout: so, stderr: se, code: 0 };
-  };
-  C.wget = (argv, ctx) => {
-    const { f, pos } = opts(argv, "OPT", ["output-document", "timeout"]);
-    const url = pos[0];
-    if (!url) return { stdout: "", stderr: "wget: missing URL\nUsage: wget [OPTION]... [URL]...\n", code: 1 };
-    const full = /^\w+:\/\//.test(url) ? url : "http://" + url;
-    const host = full.replace(/^\w+:\/\//, "").split(/[:/]/)[0];
-    const ip = resolve(ctx, host);
-    const quiet = f.q || f.quiet;
-    let log = `--${IG.strftime("%F %T", ctx.world.now())}--  ${full}\n`;
-    if (!ip)
-      return {
-        stdout: "",
-        stderr: quiet
-          ? ""
-          : log +
-            `Resolving ${host} (${host})... failed: Name or service not known.\nwget: unable to resolve host address ‘${host}’\n`,
-        code: 4,
-      };
-    log += `Resolving ${host} (${host})... ${ip}\nConnecting to ${host} (${host})|${ip}|:${(full.match(/:(\d+)/) || [])[1] || (full.startsWith("https") ? 443 : 80)}... `;
-    let r = ctx.world.http(full, ctx.from, { method: f.spider ? "HEAD" : "GET" });
-    // wget follows redirects by itself (up to 20), logging each Location
-    for (let hop = 0; r.location && !r.error; hop++) {
-      if (hop >= 20) return { stdout: "", stderr: quiet ? "" : log + "20 redirections exceeded.\n", code: 8 };
-      log += `connected.\nHTTP request sent, awaiting response... ${r.status} ${REASON[r.status] || ""}\nLocation: ${r.location} [following]\n--${IG.strftime("%F %T", ctx.world.now())}--  ${r.location}\nConnecting to ${r.location.replace(/^\w+:\/\//, "").split(/[:/]/)[0]}... `;
-      r = ctx.world.http(r.location, ctx.from, { method: f.spider ? "HEAD" : "GET" });
-    }
-    if (r.error)
-      return {
-        stdout: "",
-        stderr: quiet
-          ? ""
-          : log +
-            (/Timeout/.test(r.error) ? "failed: Connection timed out.\nRetrying.\n" : "failed: Connection refused.\n"),
-        code: 4,
-      };
-    log += `connected.\nHTTP request sent, awaiting response... ${r.status} ${REASON[r.status] || ""}\n`;
-    if (r.status >= 400)
-      return {
-        stdout: "",
-        stderr: quiet
-          ? ""
-          : log + `${IG.strftime("%F %T", ctx.world.now())} ERROR ${r.status}: ${REASON[r.status] || ""}.\n\n`,
-        code: 8,
-      };
-    if (f.spider)
-      return {
-        stdout: "",
-        stderr: quiet
-          ? ""
-          : log +
-            "Length: unspecified [text/html]\nRemote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n",
-        code: 0,
-      };
-    const target = f.O || f["output-document"];
-    if (target === "-")
-      return {
-        stdout: r.body + (r.body.endsWith("\n") ? "" : "\n"),
-        stderr: quiet ? "" : log + `Length: ${r.body.length}\nSaving to: ‘STDOUT’\n\n`,
-        code: 0,
-      };
-    let name = target || full.split("?")[0].replace(/\/$/, "").split("/").pop() || "index.html";
-    if (!target && !/\./.test(name) && full.replace(/^\w+:\/\/[^/]+/, "") === "") name = "index.html";
-    const p = ctx.resolve(name);
-    let finalName = name;
-    if (!target && ctx.vfs.exists(p)) {
-      let k = 1;
-      while (ctx.vfs.exists(p + "." + k)) k++;
-      finalName = name + "." + k;
-    }
-    if (!ctx.shell.canWrite(ctx.resolve(finalName)))
-      return {
-        stdout: "",
-        stderr: `${finalName}: Permission denied\n\nCannot write to ‘${finalName}’ (Permission denied).\n`,
-        code: 3,
-      };
-    ctx.vfs.write(ctx.resolve(finalName), r.body, { owner: ctx.user });
-    return {
-      stdout: "",
-      stderr: quiet
-        ? ""
-        : log +
-          `Length: ${r.body.length} (${(r.body.length / 1024).toFixed(1)}K) [text/html]\nSaving to: ‘${finalName}’\n\n${finalName.padEnd(18)} 100%[===================>]   ${r.body.length}  --.-KB/s    in 0s      \n\n${IG.strftime("%F %T", ctx.world.now())} (14.2 MB/s) - ‘${finalName}’ saved [${r.body.length}/${r.body.length}]\n\n`,
-      code: 0,
-    };
-  };
-
   /* ================================================================ nc / telnet */
   // a port given by number or by its /etc/services name; NaN when it is neither
   const SERVICES = { ssh: 22, telnet: 23, smtp: 25, domain: 53, http: 80, https: 443, mysql: 3306, postgresql: 5432 };
@@ -1020,7 +853,6 @@
     return f;
   }
   C.ssh = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return { stdout: "", stderr: "sh: ssh: not found\n", code: 127 };
     const f = sshArgs(argv);
     if (f.flags.includes("V")) {
       const code = ctx.shell.runCommand("ssh", C.ssh, ["--version"], ctx.io);
@@ -1059,7 +891,7 @@
       });
     }
     if (remoteCmd) {
-      sh.stack.push({ host: h.name, user: t.user, cwd: h.users[t.user].home, prev: h.users[t.user].home });
+      sh.login(h, t.user);
       try {
         const r = sh.exec(remoteCmd);
         return {
@@ -1076,17 +908,19 @@
           code: r.code,
         };
       } finally {
-        sh.stack.pop();
+        sh.leave();
       }
     }
-    sh.stack.push({ host: h.name, user: t.user, cwd: h.users[t.user].home, prev: h.users[t.user].home });
+    sh.login(h, t.user);
+    const last = h.lastLogin || ctx.world.now() - 86400e3 * 2;
+    h.lastLogin = ctx.world.now();
     const motd =
       h.motd ||
       (h.os === "rhel"
         ? "Register this system with Red Hat Insights: insights-client --register\nCreate an account or view all your systems at https://red.ht/insights-dashboard"
         : `Welcome to ${h.osPretty} (GNU/Linux ${h.kernel} x86_64)\n\n * Documentation:  https://help.ubuntu.com\n * Management:     https://landscape.canonical.com\n * Support:        https://ubuntu.com/pro`);
     return {
-      stdout: `${warn}${motd}\nLast login: ${IG.strftime("%a %b %e %T %Y", ctx.world.now() - 86400e3 * 2)} from ${ctx.host.ip}\n`,
+      stdout: `${warn}${motd}\nLast login: ${IG.strftime("%a %b %e %T %Y", last)} from ${ctx.host.ip}\n`,
       stderr: tunnel
         ? IG.t(
             "ℹ 端末が 1 つなので、ログイン中のトンネルは使えません。トンネルだけを張るには -fN を付けます（例: ssh -fN -L 8080:localhost:80 {0}）。止めるときは pkill -f 'ssh -fN' です。\n",
@@ -1282,7 +1116,7 @@
       return o.r();
     }
     const comment = f.C || `${ctx.user}@${ctx.host.hostname}`;
-    const body = U.b64(U.hex(file + "priv" + Math.random(), 48));
+    const body = U.b64(U.hex(file + "priv" + U.random(), 48));
     ctx.vfs.write(
       file,
       `-----BEGIN OPENSSH PRIVATE KEY-----\n${body.match(/.{1,70}/g).join("\n")}\n-----END OPENSSH PRIVATE KEY-----\n`,

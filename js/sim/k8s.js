@@ -3,6 +3,7 @@
 (function (IG) {
   "use strict";
   const U = IG.util;
+  const { stable } = U;
 
   const KINDS = {
     Namespace: { plural: "namespaces", api: "v1", ns: false, display: "namespace" },
@@ -61,7 +62,13 @@
       "workingDir",
       "lifecycle",
       "stdin",
+      "stdinOnce",
       "tty",
+      "restartPolicy",
+      "resizePolicy",
+      "terminationMessagePath",
+      "terminationMessagePolicy",
+      "volumeDevices",
     ],
     "metadata": [
       "name",
@@ -79,28 +86,37 @@
     ],
   };
 
-  function stable(v) {
-    if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
-    if (U.isObj(v))
-      return (
-        "{" +
-        Object.keys(v)
-          .sort()
-          .map((k) => JSON.stringify(k) + ":" + stable(v[k]))
-          .join(",") +
-        "}"
-      );
-    return JSON.stringify(v);
-  }
   const matches = (selector, labels) =>
     !!selector &&
     Object.keys(selector).length > 0 &&
     Object.entries(selector).every(([k, v]) => labels && labels[k] === v);
 
+  /** What kubectl apply makes of an object: `next` is the manifest, `last` the one before, `live` what is there. A list
+   * of things with names (containers, env, ports, volumes) is put together by the names. */
+  function merged(last, next, live) {
+    if (U.isObj(next) && U.isObj(live)) {
+      const out = {};
+      for (const k of Object.keys(live)) if (!(k in next) && !(U.isObj(last) && k in last)) out[k] = live[k];
+      for (const k of Object.keys(next)) out[k] = merged(U.isObj(last) ? last[k] : undefined, next[k], live[k]);
+      return out;
+    }
+    const named = (l) => Array.isArray(l) && l.length > 0 && l.every((x) => U.isObj(x) && x.name);
+    if (named(next) && named(live)) {
+      const before = named(last) ? last : [];
+      const of = (l, n) => l.find((x) => x.name === n);
+      return next
+        .map((x) => merged(of(before, x.name), x, of(live, x.name)))
+        .concat(live.filter((x) => !of(next, x.name) && !of(before, x.name)));
+    }
+    return next;
+  }
+
   class ApiError extends Error {}
 
-  class Cluster {
+  /** What is in the containers of its pods is in sim/pods.js (PodBoxes). */
+  class Cluster extends IG.PodBoxes {
     constructor(world, o) {
+      super();
       this.world = world;
       this.name = o.name;
       this.server = o.server || `https://${o.name}.lab.local:6443`;
@@ -115,6 +131,8 @@
       this.history = new Map();
       this.events = [];
       this.anyuid = new Set();
+      this.applied = new Map(); // what kubectl apply has sent, by object
+      this.byHand = new Set(); // made by kubectl create, run, expose
       this.projectsOf = {}; // openshift: user -> Set(ns)
       this.seq = 1;
       this.rr = 0;
@@ -242,8 +260,18 @@
           `Error from server (AlreadyExists): error when creating "${opt.file || "-"}": ${spec.plural.replace(/s$/, "")}s "${md.name}" already exists`,
         );
       const label = `${spec.display}/${md.name}`;
-      if (prev && stable(this.stripForCompare(prev)) === stable(this.stripForCompare(manifest)))
-        return `${label} unchanged`;
+      const key = this.key(kind, md.namespace, md.name);
+      if (opt.merge) {
+        // kubectl apply remembers what it has sent: what others have added since then stays
+        if (prev && this.byHand.has(key) && opt.warn)
+          opt.warn(
+            `Warning: resource ${spec.plural}/${md.name} is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.`,
+          );
+        this.byHand.delete(key);
+        const last = this.applied.get(key);
+        this.applied.set(key, U.clone(manifest));
+        if (prev && last) manifest = merged(last, manifest, this.stripForCompare(prev));
+      } else if (opt.create && !this.world.bootstrap) this.byHand.add(key);
       if (prev && kind === "Deployment" && stable(prev.spec.selector) !== stable(manifest.spec.selector)) {
         throw new ApiError(
           `The Deployment "${md.name}" is invalid: spec.selector: Invalid value: v1.LabelSelector{MatchLabels:map[string]string{${Object.entries(
@@ -263,6 +291,7 @@
         delete obj.stringData;
       }
       if (kind === "Secret" && !obj.type) obj.type = "Opaque";
+      if (prev && stable(this.stripForCompare(prev)) === stable(this.stripForCompare(obj))) return `${label} unchanged`;
       if (kind === "Namespace" && this.openshift && opt.user)
         (this.projectsOf[opt.user] = this.projectsOf[opt.user] || new Set()).add(md.name);
       this.store(obj);
@@ -333,6 +362,24 @@
     validatePodSpec(ps, path, m, where) {
       if (!Array.isArray(ps.containers) || !ps.containers.length)
         throw new ApiError(`The ${m.kind} "${m.metadata.name}" is invalid: ${path}.containers: Required value`);
+      const bad = (at, text) => {
+        throw new ApiError(`The ${m.kind} "${m.metadata.name}" is invalid: ${path}.${at}: ${text}`);
+      };
+      const volumes = (ps.volumes || []).map((v) => v && v.name);
+      [
+        ["initContainers", ps.initContainers || []],
+        ["containers", ps.containers],
+      ].forEach(([list, all]) =>
+        all.forEach((c, i) =>
+          ((c && c.volumeMounts) || []).forEach((v, j) => {
+            const at = `${list}[${i}].volumeMounts[${j}]`;
+            if (!v.mountPath) bad(`${at}.mountPath`, "Required value");
+            if (!volumes.includes(v.name)) bad(`${at}.name`, `Not found: "${v.name}"`);
+            if (c.volumeMounts.findIndex((o) => o.mountPath === v.mountPath) < j)
+              bad(`${at}.mountPath`, `Invalid value: "${v.mountPath}": must be unique`);
+          }),
+        ),
+      );
       ps.containers.forEach((c, i) => {
         if (!U.isObj(c))
           throw new ApiError(
@@ -422,6 +469,16 @@
         reasons[r] = (reasons[r] || 0) + 1;
       };
       const fits = [];
+      const place = (n) => {
+        pod.node = n.name;
+        pod.ip = pod.spec.hostNetwork ? n.ip : `10.244.${n.index}.${(this.seq++ % 250) + 3}`;
+        pod.hostIP = n.ip;
+        pod.scheduledAt = this.world.bootstrap ? pod.createdAt : this.world.now();
+        pod.schedMsg = null;
+        return true;
+      };
+      const wanted = pod.spec.nodeName && this.nodes.find((n) => n.name === pod.spec.nodeName);
+      if (wanted) return place(wanted);
       for (const n of this.nodes) {
         const st = this.nodeState(n);
         const blocking = st.taints.find(
@@ -462,12 +519,7 @@
         return false;
       }
       fits.sort((a, b) => a.count - b.count || b.free - a.free);
-      const n = fits[0].n;
-      pod.node = n.name;
-      pod.ip = `10.244.${n.index}.${(this.seq++ % 250) + 3}`;
-      pod.scheduledAt = this.world.bootstrap ? pod.createdAt : this.world.now();
-      pod.schedMsg = null;
-      return true;
+      return place(fits[0].n);
     }
 
     /* ------------------------------------------------------------ reconcile */
@@ -531,9 +583,11 @@
       const old = mine.filter((p) => p.hash !== hash);
       let newTarget = replicas,
         oldKeep = 0;
-      if (old.length) {
-        const probe = { ns, spec: tpl.spec, labels: {}, node: "probe", createdAt: -Infinity };
-        const healthy = this.containerVerdict(probe).ready;
+      const before = cur.length;
+      if (old.length && replicas > 0) {
+        // the first new pod shows whether the version works
+        if (!cur.length) cur.push(this.newPod(ns, name, hash, tpl));
+        const healthy = this.containerVerdict(cur[0]).ready;
         const oldReady = old.filter((p) => this.podStatus(p, true).ready);
         if (!healthy && oldReady.length) {
           const surge = Math.ceil(replicas * 0.25),
@@ -553,7 +607,6 @@
           .sort((a, b) => (a.node ? 1 : 0) - (b.node ? 1 : 0) || b.createdAt - a.createdAt)
           .slice(0, cur.length - newTarget)
           .forEach((p) => removeIds.add(p));
-      const before = cur.length;
       if (removeIds.size) this.pods = this.pods.filter((p) => !removeIds.has(p));
       for (let i = cur.length; i < newTarget; i++) this.newPod(ns, name, hash, tpl);
       const after = Math.min(newTarget, Math.max(before, newTarget));
@@ -595,7 +648,7 @@
       }
       return auths;
     }
-    resolveEnv(c, ns) {
+    resolveEnv(c, ns, pod) {
       const env = {};
       for (const ef of c.envFrom || []) {
         if (ef.configMapRef) {
@@ -618,7 +671,8 @@
       for (const e of c.env || []) {
         if (!e || !e.name) continue;
         if (e.value !== undefined) {
-          env[e.name] = String(e.value);
+          // $(NAME) stands for a variable that comes before
+          env[e.name] = String(e.value).replace(/\$\(([\w.-]+)\)/g, (m, k) => (k in env ? env[k] : m));
           continue;
         }
         const vf = e.valueFrom || {};
@@ -646,64 +700,79 @@
             return { error: `couldn't find key ${r.key} in Secret ${ns}/${r.name}` };
           }
           env[e.name] = U.unb64(s.data[r.key]);
-        } else if (vf.fieldRef) env[e.name] = vf.fieldRef.fieldPath;
+        } else if (vf.fieldRef) env[e.name] = this.fieldOf(pod, vf.fieldRef);
       }
       return { env };
     }
     // Final ("settled") verdict for a pod's containers, independent of time.
     containerVerdict(pod) {
-      const out = { containers: [], ready: false, failing: null };
+      const out = { containers: [], inits: [], ready: false, failing: null };
       const auths = this.pullAuths(pod.ns, pod.spec);
-      for (const c of pod.spec.containers || []) {
-        const v = { name: c.name, image: c.image };
-        const pull = this.world.pullImage(c.image, auths);
-        if (!pull.ok) {
-          Object.assign(v, { state: "pull", reason: "ImagePullBackOff", message: pull.error });
-          out.containers.push(v);
-          continue;
-        }
-        v.meta = pull.meta;
-        const env = this.resolveEnv(c, pod.ns);
-        if (env.error) {
-          Object.assign(v, { state: "config", reason: "CreateContainerConfigError", message: env.error });
-          out.containers.push(v);
-          continue;
-        }
-        v.env = env.env;
-        const sa = pod.spec.serviceAccountName || "default";
-        const rt = IG.runtime.evaluate(pull.meta, {
-          env: env.env,
-          openshift: this.openshift,
-          anyuid:
-            this.anyuid.has(pod.ns + "/" + sa) ||
-            !!(c.securityContext && c.securityContext.runAsUser === 0 && this.anyuid.has(pod.ns + "/" + sa)),
-          resolveHost: (h) => !!this.dnsLookup(h, pod.ns),
-          command: c.command || c.args,
-        });
-        v.rt = rt;
-        if (!rt.ok) {
-          Object.assign(
-            v,
-            rt.completed
-              ? { state: "done", reason: "Completed", message: "" }
-              : {
-                  state: "crash",
-                  reason: "CrashLoopBackOff",
-                  message: `back-off restarting failed container ${c.name}`,
-                  exitCode: rt.exitCode,
-                },
-          );
-          out.containers.push(v);
-          continue;
-        }
-        v.state = "running";
-        v.ready = this.probeOk(c, rt, pull.meta);
-        if (!v.ready) v.message = this.probeMessage(c, rt, pod);
-        out.containers.push(v);
+      const lost = this.volumeProblem(pod);
+      const inits = this.initsOf(pod);
+      const mains = this.mainsOf(pod);
+      const wait = (list, reason, message) =>
+        list.map((c) => ({ name: c.name, image: c.image, state: "wait", reason, message }));
+      if (lost) {
+        out.inits = wait(inits, "PodInitializing", "");
+        out.containers = wait(mains, "ContainerCreating", lost);
+        out.failing = out.containers[0];
+        return out;
       }
+      for (const c of inits) {
+        const v = this.verdictOf(pod, c, auths, true);
+        out.inits.push(v);
+        if (v.state === "done") continue;
+        out.inits.push(...wait(inits.slice(out.inits.length), "PodInitializing", ""));
+        out.containers = wait(mains, "PodInitializing", "");
+        out.failing = v;
+        out.init = true;
+        return out;
+      }
+      out.containers = mains.map((c) => this.verdictOf(pod, c, auths, false));
       out.ready = out.containers.length > 0 && out.containers.every((c) => c.state === "running" && c.ready);
       out.failing = out.containers.find((c) => c.state !== "running") || null;
       return out;
+    }
+    verdictOf(pod, c, auths, init) {
+      const v = { name: c.name, image: c.image };
+      const pull = this.world.pullImage(c.image, auths);
+      if (!pull.ok) return Object.assign(v, { state: "pull", reason: "ImagePullBackOff", message: pull.error });
+      v.meta = pull.meta;
+      const env = this.resolveEnv(c, pod.ns, pod);
+      if (env.error)
+        return Object.assign(v, { state: "config", reason: "CreateContainerConfigError", message: env.error });
+      v.env = env.env;
+      const sa = pod.spec.serviceAccountName || "default";
+      // a program of the spec or of an image that was built here runs (pods.js); those of the lab are only judged
+      const rt =
+        this.programRuns(pod, c, v, init) ||
+        IG.runtime.evaluate(pull.meta, {
+          env: env.env,
+          at: Number.isFinite(pod.createdAt) ? pod.createdAt : 0,
+          openshift: this.openshift,
+          anyuid: this.anyuid.has(pod.ns + "/" + sa),
+          resolveHost: (h) => !!this.dnsLookup(h, pod.ns),
+        });
+      v.rt = rt;
+      if (!rt.ok)
+        return Object.assign(
+          v,
+          rt.completed
+            ? { state: "done", reason: "Completed", message: "" }
+            : {
+                state: "crash",
+                reason: "CrashLoopBackOff",
+                message: rt.message || `back-off restarting failed container ${c.name}`,
+                first: rt.reason,
+                exitCode: rt.exitCode,
+              },
+        );
+      v.state = "running";
+      const why = init ? null : this.probeFails(pod, c, v);
+      v.ready = !why;
+      if (why) v.message = why;
+      return v;
     }
     probePort(c, port) {
       if (typeof port === "string") {
@@ -712,27 +781,54 @@
       }
       return Number(port);
     }
-    probeOk(c, rt, meta) {
+    /** What the readiness probe says about a container that runs, or null when it is ready. */
+    probeFails(pod, c, v) {
       const pr = c.readinessProbe;
-      if (!pr) return true;
-      const h = pr.httpGet || pr.tcpSocket;
-      if (!h) return true;
-      if (this.probePort(c, h.port) !== rt.port) return false;
-      if (pr.httpGet) {
-        const r = IG.runtime.respond(meta, h.path || "/");
-        return !!r && r.status < 400;
+      const failed = (text) => `Readiness probe failed: ${text}`;
+      if (!pr) return null;
+      const { box } = v.rt;
+      // asked once for every moment of the lab's clock: the kubelet asks every ten seconds
+      const now = this.world.now();
+      if (box && box.asked === now) return box.answer;
+      const answer = (text) => {
+        if (box) Object.assign(box, { asked: now, answer: text });
+        return text;
+      };
+      if (pr.exec) {
+        const { h } = box || this.boxOf(pod, c, v);
+        const user = this.userOf(pod, c, v.meta);
+        const job = IG.processOf(this.world, h, (pr.exec.command || []).map(String), { user });
+        return answer(job.code ? failed(job.log.map((l) => l.text).join("")) : null);
       }
-      return true;
-    }
-    probeMessage(c, rt, pod) {
-      const h = c.readinessProbe.httpGet || c.readinessProbe.tcpSocket;
+      const h = pr.httpGet || pr.tcpSocket;
+      if (!h) return null;
       const port = this.probePort(c, h.port);
-      if (port !== rt.port)
-        return `Readiness probe failed: Get "http://${pod.ip || "10.244.0.0"}:${port}${h.path || ""}": dial tcp ${pod.ip || "10.244.0.0"}:${port}: connect: connection refused`;
-      return `Readiness probe failed: HTTP probe failed with statuscode: 404`;
+      const ip = pod.ip || "10.244.0.0";
+      const url = `http://${ip}:${port}${h.path || "/"}`;
+      let res = null;
+      let open = v.rt.port === port;
+      if (box) {
+        const sock = (box.h.net || box.h).sockets().find((s) => s.port === port);
+        open = !!sock;
+        const lines = box.log.length; // its own lines in the log would hide the others
+        if (sock && sock.serve && pr.httpGet)
+          res = sock.serve(
+            { method: "GET", scheme: "http", host: ip, port, path: h.path || "/", agent: "kube-probe/1.30" },
+            "10.244.0.1",
+          );
+        box.log.length = lines;
+      } else if (open && pr.httpGet) res = IG.runtime.respond(v.meta, h.path || "/");
+      if (!open)
+        return answer(
+          failed(`${pr.httpGet ? `Get "${url}": ` : ""}dial tcp ${ip}:${port}: connect: connection refused`),
+        );
+      if (!pr.httpGet || (res && res.status < 400)) return answer(null);
+      return answer(
+        failed(res && res.status ? `HTTP probe failed with statuscode: ${res.status}` : `Get "${url}": EOF`),
+      );
     }
     podStatus(pod, settled = false) {
-      const total = (pod.spec.containers || []).length;
+      const total = this.mainsOf(pod).length;
       const base = { total, readyN: 0, ready: false, restarts: 0, verdict: null };
       if (!pod.node)
         return Object.assign(base, {
@@ -743,37 +839,67 @@
         });
       const v = this.containerVerdict(pod);
       base.verdict = v;
+      const inits = this.initsOf(pod);
+      const passed = v.inits.filter((c) => c.state === "done").length;
       const age = settled ? Infinity : this.world.now() - pod.createdAt;
+      const of = (c) => (c.rt && c.rt.box ? c.rt.box.n : 0);
+      base.restarts = v.containers.reduce((sum, c) => sum + of(c), 0);
+      // the end that the last restart came after, or the one that the next restart waits for
+      for (const c of v.containers) {
+        const { box } = c.rt || {};
+        const end = box && (c.state === "running" ? box.last : box.end);
+        if (end && (!base.end || end.to > base.end.to)) base.end = end;
+      }
       if (age < 1500)
-        return Object.assign(base, { phase: "Pending", display: "ContainerCreating", reason: "ContainerCreating" });
+        return Object.assign(base, {
+          phase: "Pending",
+          display: inits.length ? `Init:0/${inits.length}` : "ContainerCreating",
+          reason: "ContainerCreating",
+        });
       const f = v.failing;
       if (f) {
-        if (f.state === "pull")
-          return Object.assign(base, {
+        const pending = (display, reason) =>
+          Object.assign(base, {
             phase: "Pending",
-            display: age < 6000 ? "ErrImagePull" : "ImagePullBackOff",
-            reason: "ImagePullBackOff",
+            display: v.init ? "Init:" + display : display,
+            reason,
             message: f.message,
           });
-        if (f.state === "config")
+        if (f.state === "pull") return pending(age < 6000 ? "ErrImagePull" : "ImagePullBackOff", "ImagePullBackOff");
+        if (f.state === "wait") return pending("ContainerCreating", "ContainerCreating");
+        if (f.state === "config") return pending("CreateContainerConfigError", "CreateContainerConfigError");
+        if (v.init && f.state === "running") return pending(`${passed}/${inits.length}`, "PodInitializing");
+        const loop = f.rt.box || settled ? null : IG.crashLoop(age);
+        const n = f.rt.box ? f.rt.box.n : loop ? loop.n : 5;
+        base.restarts = Math.max(base.restarts, n);
+        if (loop) base.end = { from: pod.createdAt + loop.from, to: pod.createdAt + loop.to };
+        const word = f.state === "done" ? "Completed" : f.first || "Error";
+        const policy = pod.owner ? "Always" : pod.spec.restartPolicy || "Always";
+        if (policy === "Never" || (policy === "OnFailure" && f.state === "done")) {
+          const failed = v.containers.concat(v.inits).some((c) => c.state === "crash");
+          const over = v.init || v.containers.every((c) => c.state === "crash" || c.state === "done");
           return Object.assign(base, {
-            phase: "Pending",
-            display: "CreateContainerConfigError",
-            reason: "CreateContainerConfigError",
+            restarts: 0,
+            phase: !over ? "Running" : failed ? "Failed" : "Succeeded",
+            display: v.init ? "Init:" + word : word,
+            reason: word,
             message: f.message,
           });
-        const restarts = settled ? 5 : Math.min(48, 1 + Math.floor((age - 1500) / 12000));
-        if (f.state === "done" && !pod.owner)
-          return Object.assign(base, { phase: "Succeeded", display: "Completed", reason: "Completed" });
+        }
+        const again = n > 0;
+        if (v.init) return pending(again ? "CrashLoopBackOff" : word, "CrashLoopBackOff");
         return Object.assign(base, {
           phase: "Running",
-          display: age < 7000 ? (f.state === "done" ? "Completed" : "Error") : "CrashLoopBackOff",
+          display: again ? "CrashLoopBackOff" : word,
           reason: "CrashLoopBackOff",
-          restarts,
+          readyN: v.containers.filter((c) => c.ready).length,
           message: f.message,
         });
       }
       const readyN = v.containers.filter((c) => c.ready).length;
+      // the init containers have ended just now, the others are about to start
+      if (inits.length && v.containers.some((c) => c.rt.box && c.rt.box.at > this.world.now()))
+        return Object.assign(base, { phase: "Pending", display: "PodInitializing", reason: "PodInitializing" });
       return Object.assign(base, {
         phase: "Running",
         display: "Running",
@@ -783,19 +909,35 @@
         message: v.containers.find((c) => !c.ready)?.message,
       });
     }
-    podLogs(pod, container) {
-      const st = this.podStatus(pod);
-      const v = st.verdict;
-      const c = v && (v.containers.find((x) => x.name === container) || v.containers[0]);
-      if (!pod.node || !c)
+    /** What a container has printed until now, as whole lines: {lines: [{at, text}]} or {error}. */
+    podLogs(pod, container, previous) {
+      const v = pod.node ? this.podStatus(pod).verdict : null;
+      const [first] = pod.spec.containers;
+      const c = v && v.containers.concat(v.inits).find((x) => x.name === (container || first.name));
+      const refused = (text) => ({
+        error: `Error from server (BadRequest): container "${container || first.name}" in pod "${pod.name}" ${text}`,
+      });
+      if (!c || this.world.now() - pod.createdAt < 1500) return refused("is waiting to start: ContainerCreating");
+      const why = { pull: "trying and failing to pull image", config: "CreateContainerConfigError", wait: c.reason };
+      if (why[c.state]) return refused(`is waiting to start: ${why[c.state]}`);
+      const { box } = c.rt;
+      if (box) {
+        if (previous && !box.before)
+          return {
+            error: `Error from server (BadRequest): previous terminated container "${c.name}" in pod "${pod.name}" not found`,
+          };
+        return { lines: IG.inside.linesOf(previous ? box.before : box.log, this.world.now()) };
+      }
+      if (previous && c.state === "running")
         return {
-          error: `Error from server (BadRequest): container "${(pod.spec.containers[0] || {}).name}" in pod "${pod.name}" is waiting to start: ContainerCreating`,
+          error: `Error from server (BadRequest): previous terminated container "${c.name}" in pod "${pod.name}" not found`,
         };
-      if (c.state === "pull" || c.state === "config")
-        return {
-          error: `Error from server (BadRequest): container "${c.name}" in pod "${pod.name}" is waiting to start: ${c.state === "pull" ? "trying and failing to pull image" : "CreateContainerConfigError"}`,
-        };
-      return { text: [...(c.rt.logs || []), ...pod.access].join("\n") };
+      const at = pod.createdAt + 1500;
+      return {
+        lines: (c.rt.logs || [])
+          .map((l) => ({ at, text: l + "\n" }))
+          .concat(pod.access.map((l) => ({ at: l.at, text: l.text + "\n" }))),
+      };
     }
 
     /* ------------------------------------------------------------ networking */
@@ -847,27 +989,30 @@
     }
     podHttp(pod, port, req) {
       const v = this.containerVerdict(pod);
+      const target = { kind: "pod", cluster: this.name, ns: pod.ns, name: pod.name, owner: pod.owner };
+      const src = req.src || "10.244.0.1";
+      const empty = { error: "curl: (52) Empty reply from server", target };
+      if (v.containers.some((x) => x.rt && x.rt.box)) {
+        const hit = this.socketOf(pod, port, src === "127.0.0.1");
+        if (!hit) return null;
+        const r = hit.sock.serve ? hit.sock.serve(Object.assign({}, req, { inner: port }), src) : null;
+        return r ? Object.assign({ target }, r) : empty;
+      }
       const c = v.containers.find((x) => x.state === "running" && x.rt.port === port);
       if (!c) return null;
       const r = IG.runtime.respond(c.meta, req.path, { instance: pod.name });
-      if (!r)
-        return {
-          error: "curl: (52) Empty reply from server",
-          target: { kind: "pod", cluster: this.name, ns: pod.ns, name: pod.name },
-        };
-      pod.access.push(
-        `10.244.0.1 - - [${IG.strftime("%d/%b/%Y:%T %z", this.world.now())}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "curl/8.10.1"`,
-      );
+      if (!r) return empty;
+      pod.access.push({
+        at: this.world.now(),
+        text: `${src} - - [${IG.strftime("%d/%b/%Y:%T %z", this.world.now())}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "${req.agent || "curl/8.10.1"}" "-"`,
+      });
       if (pod.access.length > 30) pod.access.shift();
-      return Object.assign(
-        { target: { kind: "pod", cluster: this.name, ns: pod.ns, name: pod.name, owner: pod.owner } },
-        r,
-      );
+      return Object.assign({ target }, r);
     }
-    podSelfHttp(podName, req) {
-      const pod = this.pods.find((p) => p.name === podName);
+    podSelfHttp(from, req) {
+      const pod = this.pods.find((p) => p.ns === from.ns && p.name === from.pod);
       return (
-        (pod && this.podHttp(pod, req.port, req)) || {
+        (pod && this.podHttp(pod, req.port, Object.assign({}, req, { src: "127.0.0.1" }))) || {
           error: `curl: (7) Failed to connect to localhost port ${req.port} after 0 ms: Couldn't connect to server`,
         }
       );
@@ -986,5 +1131,5 @@
     }
   }
 
-  IG.k8s = { Cluster, ApiError, KINDS, matches, stable };
+  IG.k8s = { Cluster, ApiError, KINDS, matches };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

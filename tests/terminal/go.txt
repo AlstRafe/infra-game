@@ -1,0 +1,76 @@
+# Go in a build of two stages
+@ sandbox
+
+## a web server
+$ mkdir web && cd web; printf 'module web\n\ngo 1.23\n' > go.mod
+[operator@bastion:~/web$]
+$ cat > main.go <<'END'
+> package main
+>
+> import (
+> 	"fmt"
+> 	"log"
+> 	"net/http"
+> 	"os"
+> )
+>
+> func hello(w http.ResponseWriter, r *http.Request) {
+> 	fmt.Fprintf(w, "Hello from Go, you asked for %s\n", r.URL.Path)
+> }
+>
+> func main() {
+> 	port := os.Getenv("PORT")
+> 	if port == "" {
+> 		port = "8080"
+> 	}
+> 	http.HandleFunc("/", hello)
+> 	log.Println("listening on :" + port)
+> 	log.Fatal(http.ListenAndServe(":"+port, nil))
+> }
+> END
+$ cat > Dockerfile <<'END'
+> FROM golang:1.23 AS build
+> WORKDIR /src
+> COPY . .
+> RUN go build -o /app .
+> FROM alpine:3.20
+> COPY --from=build /app /app
+> CMD ["/app"]
+> END
+$ docker build -q -t web .; docker run --rm web; echo $?
+sha256:9124c44cb6fc67b904275fb25f7d2a21e6b4dec1c88f350fdd8541bc53c7ab5a
+exec /app: no such file or directory
+ℹ このプログラムは glibc を使うので、Alpine や scratch では動きません。CGO_ENABLED=0 を付けてビルドすると、どのイメージでも動きます。
+255
+$ sed -i 's/RUN go build/RUN CGO_ENABLED=0 go build/' Dockerfile; docker build -q -t web .
+sha256:3db1dffb689adc7e69985dd34a655972e7b5c606dae9c9eccde5da247512754e
+$ docker run -d --name web -p 8080:8080 web; curl -s localhost:8080/a; docker logs web
+11471bd34266b2929e901092faecf2b590e28a2ffa2c70061be7c861ad106fc5
+Hello from Go, you asked for /a
+2026/04/01 09:00:16 listening on :8080
+$ docker run -d --name web2 -e PORT=80 -p 8081:80 web; curl -s localhost:8081/b
+0fcb921f3e27ae390bb24e10bd54fea3e8b0caf6c19301585ef3eca411e533f7
+Hello from Go, you asked for /b
+$ docker images --format '{{.Repository}} {{.Size}}'
+web 15.2MB
+<none> 15.2MB
+$ docker rm -f web web2
+web
+web2
+
+## what the compiler says
+$ mkdir hi && cd hi; printf 'module hi\n\ngo 1.23\n' > go.mod; alias go='docker run --rm -v $PWD:/w -w /w golang:1.23 go'
+[operator@bastion:~/hi$]
+$ docker pull -q golang:1.23; printf 'package main\n\nimport (\n\t"fmt"\n\t"os"\n)\n\nfunc main() {\n\tfmt.Println("hi", name)\n\tx := 1\n}\n' > main.go; go run .
+docker.io/library/golang:1.23
+# hi
+./main.go:5:2: "os" imported and not used
+./main.go:9:20: undefined: name
+./main.go:10:2: declared and not used: x
+$ printf 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("hi"\n}\n' > main.go; go run .; echo $?
+# hi
+./main.go:6:18: syntax error: unexpected newline in argument list; possibly missing comma or )
+1
+$ printf 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("hi")\n}\n' > main.go; go run .; go build -o hi . && ls -l hi | cut -c1-10
+hi
+-rwxr-xr-x

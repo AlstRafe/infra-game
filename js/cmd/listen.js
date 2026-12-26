@@ -1,9 +1,9 @@
 /* Programs that wait for connections until somebody stops them: python3 -m http.server, nc -l, kubectl
- * port-forward and the tunnels of ssh. In the background (&) they stay as a job and listen on their host: ss shows them, curl and nc
- * reach them, a firewall may keep others out. In the foreground nothing else could be typed until Ctrl+C. */
+ * port-forward and the tunnels of ssh. In the background (&) they stay as a job and listen on their host: ss shows
+ * them, curl and nc reach them, a firewall may keep others out. In the foreground nothing else could be typed until
+ * Ctrl+C. */
 (function (IG) {
   "use strict";
-  const C = (IG.commands = IG.commands || {});
   const { VFS } = IG;
   const fail = (stderr, code = 1) => ({ stdout: "", stderr: stderr + "\n", code });
   const inUse = (h, port) => h.sockets().some((s) => s.port === port && s.proto.startsWith("tcp"));
@@ -31,19 +31,35 @@
     while (top.parentShell) top = top.parentShell;
     // what it prints later: into its file, or on the terminal while the login that started it is in front
     const say = (fd, text) => {
+      // a program in a container: its output is kept for `docker logs`
+      if (job.log) return void job.log.push({ at: ctx.world.now(), text, err: fd === 2 });
       const sink = ctx.io.fd[fd];
       if (!sink || !sink.term || job.depth === top.stack.length) top.sinkWrite(sink, text);
     };
-    for (const port of ports)
-      host.listen.push(Object.assign({ port, addr, proc, pid: job.pid, job }, make({ port, job, say })));
+    const { frame } = sh;
+    for (const port of ports) {
+      const entry = Object.assign(
+        { port, addr, proc, pid: job.pid, job, at: sh.inside || host },
+        make({ port, job, say }),
+      );
+      const { serve } = entry;
+      if (serve)
+        entry.serve = (req, from) =>
+          req.scheme === "https" && !entry.tls
+            ? { error: "curl: (35) OpenSSL/3.0.13: error:0A00010B:SSL routines::wrong version number" }
+            : sh.back(frame, () => serve(req, from));
+      host.listen.push(entry);
+    }
     return "";
   }
+  IG.listen = listen;
 
   /* ================================================================ python3 -m http.server */
   const PAGE =
     '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">\n<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html; charset=utf-8">\n';
-  function fileServer(ctx, dir, say) {
-    const fs = ctx.vfs;
+  // the files of a folder over HTTP, with the log that http.server writes. ctx: {host, user, world, env}
+  function fileServer(ctx, dir, say, version) {
+    const fs = ctx.host.vfs;
     const may = (p) => ctx.host.canRead(ctx.user, p);
     const log = (from, text) =>
       say(
@@ -54,11 +70,16 @@
       const file = decodeURIComponent(req.path.split("?")[0]);
       const at = VFS.norm("." + file, dir, dir);
       const index = fs.isDir(at) ? VFS.norm("index.html", at, at) : at;
-      const server = `SimpleHTTP/0.6 Python/${ctx.host.os === "rhel" ? "3.9.18" : "3.10.12"}`;
+      const server = `SimpleHTTP/0.6 Python/${version}`;
       let status = 200;
       let body;
-      if (fs.isFile(index) && may(index)) body = fs.read(index) || "";
-      else if (fs.isDir(at) && may(at)) {
+      let type = "text/html; charset=utf-8";
+      let modified;
+      if (fs.isFile(index) && may(index)) {
+        body = fs.read(index) || "";
+        type = IG.nginx.TYPES[index.split(".").pop()] || "application/octet-stream";
+        modified = fs.node(index).mtime;
+      } else if (fs.isDir(at) && may(at)) {
         const names = fs.children(at).map((k) => IG.util.escapeHtml(k.name + (k.dir ? "/" : "")));
         body = `${PAGE}<title>Directory listing for ${file}</title>\n</head>\n<body>\n<h1>Directory listing for ${file}</h1>\n<hr>\n<ul>\n${names.map((n) => `<li><a href="${n}">${n}</a></li>\n`).join("")}</ul>\n<hr>\n</body>\n</html>\n`;
       } else {
@@ -67,9 +88,17 @@
         body = `${PAGE}<title>Error response</title>\n</head>\n<body>\n<h1>Error response</h1>\n<p>Error code: 404</p>\n<p>Message: File not found.</p>\n<p>Error code explanation: HTTPStatus.NOT_FOUND - Nothing matches the given URI.</p>\n</body>\n</html>\n`;
       }
       log(from, `"${req.method} ${req.path} HTTP/1.1" ${status} -`);
-      return { status, body, server };
+      return {
+        status,
+        body: req.method === "HEAD" ? "" : body,
+        length: IG.httpHead.bytes(body),
+        type,
+        modified,
+        server,
+      };
     };
   }
+  IG.fileServer = fileServer;
   /* python3 -m json.tool: JSON with an indent of four, everything outside ASCII as \\uXXXX */
   function jsonTool(args, ctx) {
     const bad = (text) =>
@@ -134,19 +163,14 @@
       return fail(`${what}: line ${before.length} column ${before[before.length - 1].length + 1} (char ${at})`);
     }
   }
-  C.python3 = (argv, ctx) => {
-    if (argv[0] === "--version" || argv[0] === "-V") return ctx.host.os === "rhel" ? "Python 3.9.18" : "Python 3.10.12";
-    if (argv[0] === "-m" && argv[1] === "json.tool") return jsonTool(argv.slice(2), ctx);
-    if (argv[0] !== "-m" || argv[1] !== "http.server")
-      return {
-        stdout: "",
-        stderr: IG.t("ℹ Python の実行はこのシミュレータでは未対応です（bash スクリプトは実行できます）。\n"),
-        code: 1,
-      };
+  IG.jsonTool = jsonTool;
+  /** python3 -m http.server [port]; me: the Python that runs it */
+  IG.httpServer = (argv, ctx, me) => {
+    const net = ctx.host.net || ctx.host;
     let port = "8000";
     let addr = "0.0.0.0";
     let dir = ctx.cwd;
-    for (let i = 2; i < argv.length; i++) {
+    for (let i = 0; i < argv.length; i++) {
       const [, opt, value] = /^(-b|--bind|-d|--directory)=?(.*)$/.exec(argv[i]) || [];
       if (!opt) port = argv[i];
       else if (/b/.test(opt)) addr = value || argv[++i];
@@ -157,23 +181,25 @@
         `usage: server.py [-h] [--cgi] [--bind ADDRESS] [--directory DIRECTORY] [port]\nserver.py: error: argument port: invalid int value: '${port}'`,
         2,
       );
-    const why = inUse(ctx.host, +port)
+    const why = inUse(net, +port)
       ? "OSError: [Errno 98] Address already in use"
-      : +port < 1024 && !ctx.root
+      : +port < 1024 && !ctx.root && !ctx.inside
         ? "PermissionError: [Errno 13] Permission denied"
         : "";
     if (why)
       return fail(
-        `Traceback (most recent call last):\n  File "/usr/lib/python3/http/server.py", line 1307, in <module>\n${why}`,
+        `Traceback (most recent call last):\n  File "<frozen runpy>", line 198, in _run_module_as_main\n  File "/usr/lib/python${me.short}/http/server.py", line 1307, in <module>\n    test(\n${why}`,
       );
-    return listen(ctx, {
+    const r = listen(ctx, {
       ports: [+port],
       addr,
+      host: net,
       proc: "python3",
       banner: `Serving HTTP on ${addr} port ${port} (http://${addr}:${port}/) ...\n`,
       bye: "Keyboard interrupt received, exiting.\n",
-      make: ({ say }) => ({ serve: fileServer(ctx, dir, say) }),
+      make: ({ say }) => ({ serve: fileServer(ctx, dir, say, me.version) }),
     });
+    return r || { stdout: "", endless: true };
   };
 
   /* ================================================================ nc -l (called by nc) */
@@ -336,6 +362,16 @@
         )
         .join(""),
       make: ({ port, job, say }) => ({
+        tls: true, // whatever comes goes on to the pod
+        peer: () =>
+          cl.pods.includes(pod)
+            ? cl.peer("127.0.0.1", pairs.find((p) => p.here === port).there, {
+                kind: "pod",
+                cluster: cl.name,
+                ns: pod.ns,
+                pod: pod.name,
+              })
+            : { why: "refused" },
         serve: (req) => {
           const { there } = pairs.find((p) => p.here === port);
           say(1, `Handling connection for ${port}\n`);

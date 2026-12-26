@@ -246,7 +246,6 @@ Commands:
     return bad ? { stdout: "", stderr: out, code: 1 } : ok(out);
   }
   C.promtool = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return { stdout: "", stderr: "sh: promtool: not found\n", code: 127 };
     const [verb, sub] = argv;
     if (!verb || verb === "--help" || verb === "-h" || verb === "help")
       return verb
