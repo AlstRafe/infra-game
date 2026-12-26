@@ -67,7 +67,9 @@
     const w = ctx.world;
     if (/^(localhost|127\.0\.0\.1)$/.test(name)) {
       const s = ctx.host.sockets().find((x) => x.port === port && x.proto.startsWith("tcp"));
-      return s ? { ok: true, ip: "127.0.0.1", svc: s.svc } : { refused: true, ip: "127.0.0.1" };
+      return s
+        ? { ok: true, ip: "127.0.0.1", svc: s.svc, sock: s, from: "127.0.0.1" }
+        : { refused: true, ip: "127.0.0.1" };
     }
     const ip = resolve(ctx, name);
     if (!ip) return { unresolved: true };
@@ -75,10 +77,8 @@
     if (h) {
       const block = h !== ctx.host && h.firewallBlock(port, "tcp", ctx.host.ip);
       if (block) return { [block === "drop" ? "timeout" : block === "refused" ? "refused" : "unreachable"]: true, ip };
-      const s = h
-        .sockets()
-        .find((x) => x.port === port && x.proto.startsWith("tcp") && (h === ctx.host || !x.addr.startsWith("127.")));
-      return s ? { ok: true, ip, svc: s.svc, host: h } : { refused: true, ip };
+      const s = h.sockets().find((x) => x.port === port && x.proto.startsWith("tcp") && !x.addr.startsWith("127."));
+      return s ? { ok: true, ip, svc: s.svc, host: h, sock: s, from: ctx.host.ip } : { refused: true, ip };
     }
     // other simulated endpoints: reuse the HTTP router to decide reachability
     const r = w.route(
@@ -227,7 +227,8 @@
         state: udp ? "UNCONN" : "LISTEN",
         local,
         peer: s.addr.includes(":") || s.addr.startsWith("[") ? "[::]:*" : "0.0.0.0:*",
-        users: showProc || (f.p && s.pid && ctx.user !== "root" && false) ? [`("${s.proc}",pid=${s.pid},fd=6)`] : [],
+        // without root only your own programs are named
+        users: showProc || (f.p && s.job && s.job.user === ctx.user) ? [`("${s.proc}",pid=${s.pid},fd=6)`] : [],
         recvq: 0,
         sendq: udp ? 0 : s.svc === "nginx" ? 511 : 128,
         pid: s.pid,
@@ -356,7 +357,10 @@
         stderr: `ping: ${host}: ${/\./.test(host) ? "Name or service not known" : "Temporary failure in name resolution"}\n`,
         code: 2,
       };
-    const n = Number(f.c || 4);
+    // without -c somebody has to stop it: after 4 answers here, or when the time of `timeout` is up
+    const left = (ctx.shell.deadline - ctx.shell.time()) / 1000;
+    const every = Number(f.i) || 1;
+    const n = Number(f.c || (Number.isFinite(left) ? Math.max(1, Math.ceil(left / every)) : 4));
     const target = hostFor(ctx, host);
     const ec2 = ctx.world.aws && ctx.world.aws.instances.find((i) => i.publicIp === ip || i.privateIp === ip);
     const blocked =
@@ -367,9 +371,11 @@
       /^(8\.8\.|1\.1\.1\.)/.test(ip) ||
       (target && target.os === "rhel" && target.svcState("firewalld") === "active" && false);
     const label = host === ip ? ip : `${host} (${ip})`;
+    const head = `PING ${host} (${ip}) 56(84) bytes of data.\n`;
+    const took = Math.round((n - 1) * every * 1000 + (n - 1) * (12 + (U.hash(ip) % 9)));
     if (blocked)
       return {
-        stdout: `PING ${label} 56(84) bytes of data.\n\n--- ${host} ping statistics ---\n${n} packets transmitted, 0 received, 100% packet loss, time ${n * 1000 - 1}ms\n\n`,
+        stdout: `${head}\n--- ${host} ping statistics ---\n${n} packets transmitted, 0 received, 100% packet loss, time ${took}ms\n\n`,
         stderr: ec2
           ? IG.t(
               "ℹ ICMP がセキュリティグループで許可されていない可能性があります（ping が通らなくても HTTP は通ることがあります）。\n",
@@ -377,12 +383,20 @@
           : IG.t("ℹ この訓練環境はインターネットに出られません。\n"),
         code: 1,
       };
-    const rows = Array.from(
-      { length: Math.min(n, 20) },
-      (_, i) =>
-        `64 bytes from ${host === ip ? ip : `${host} (${ip})`}: icmp_seq=${i + 1} ttl=${target === ctx.host || /^127\./.test(ip) ? 64 : 63} time=${(0.2 + (U.hash(ip + i) % 90) / 100).toFixed(3)} ms`,
+    const self = target === ctx.host || /^127\./.test(ip);
+    const times = Array.from({ length: Math.min(n, 20) }, (_, i) => {
+      const x = (U.hash(`${i} ${ip}`) % 700) / 1000;
+      return self ? 0.02 + x / 20 : 0.2 + x;
+    });
+    const rows = times.map(
+      (t, i) => `64 bytes from ${label}: icmp_seq=${i + 1} ttl=${self ? 64 : 63} time=${t.toFixed(3)} ms`,
     );
-    return `PING ${label} 56(84) bytes of data.\n${rows.join("\n")}\n\n--- ${host} ping statistics ---\n${n} packets transmitted, ${n} received, 0% packet loss, time ${n * 1000 - 998}ms\nrtt min/avg/max/mdev = 0.231/0.512/0.902/0.188 ms`;
+    const seen = head + (f.q ? "" : rows.join("\n") + "\n");
+    if (!f.c && Number.isFinite(left)) return seen; // ended from outside: no statistics
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    const mdev = Math.sqrt(times.reduce((a, b) => a + (b - avg) ** 2, 0) / times.length);
+    const rtt = [Math.min(...times), avg, Math.max(...times), mdev].map((x) => x.toFixed(3)).join("/");
+    return `${seen}\n--- ${host} ping statistics ---\n${n} packets transmitted, ${n} received, 0% packet loss, time ${took}ms\nrtt min/avg/max/mdev = ${rtt} ms`;
   };
   C.tracepath = (argv, ctx) => {
     const host = argv.filter((a) => !a.startsWith("-"))[0];
@@ -602,6 +616,11 @@
     }
     const silent = f.s || f.silent;
     const showErr = f.S || f["show-error"];
+    const verbose = !!(f.v || f.verbose);
+    // -v: the address that curl talks to
+    const [, scheme, name, portText, path] = url.match(/^(?:(\w+):\/\/)?([^/:?]+)(?::(\d+))?(.*)$/) || [];
+    const port = Number(portText || (scheme === "https" ? 443 : 80));
+    const trying = `*   Trying ${resolve(ctx, name) || name}:${port}...\n`;
     if (r.error) {
       const code = Number((r.error.match(/curl: \((\d+)\)/) || [])[1] || 1);
       let msg = r.error;
@@ -613,6 +632,10 @@
           stderr: IG.t(`ℹ curl が失敗しました（exit {0}）。-s を外すとエラー内容が表示されます。\n`, { 0: code }),
           code,
         };
+      if (verbose) {
+        const why = msg.replace(/^curl: \(\d+\) /, "");
+        ctx.err(`${code === 6 ? "" : trying}* ${why}\n* Closing connection 0\n`);
+      }
       return { stdout: "", stderr: msg + "\n", code };
     }
     const ctype = /^[{[]/.test(r.body)
@@ -631,18 +654,17 @@
     let body = head ? "" : r.body;
     let so = "";
     let se = "";
-    if (f.v || f.verbose) {
-      const m = url.match(/^(?:(\w+):\/\/)?([^/:]+)(?::(\d+))?(.*)$/);
-      const port = m[3] || (m[1] === "https" ? 443 : 80);
-      se +=
-        `*   Trying ${resolve(ctx, m[2]) || m[2]}:${port}...\n* Connected to ${m[2]} (${resolve(ctx, m[2]) || m[2]}) port ${port} (#0)\n> ${method} ${m[4] || "/"} HTTP/1.1\n> Host: ${m[2]}${m[3] ? ":" + m[3] : ""}\n> User-Agent: curl/7.81.0\n> Accept: */*\n>\n` +
-        headers
-          .trim()
-          .split("\n")
-          .map((l) => "< " + l)
-          .join("\n") +
-        "\n<\n";
-    }
+    if (verbose)
+      // before the page, so that `curl -v … 2>&1 | head` shows the connection
+      ctx.err(
+        `${trying}* Connected to ${name} (${resolve(ctx, name) || name}) port ${port} (#0)\n> ${method} ${path || "/"} HTTP/1.1\n> Host: ${name}${portText ? ":" + portText : ""}\n> User-Agent: curl/7.81.0\n> Accept: */*\n>\n` +
+          headers
+            .trim()
+            .split("\n")
+            .map((l) => "< " + l)
+            .join("\n") +
+          "\n<\n",
+      );
     if (f.i || f.include || head) so += headers;
     const o = f.o || f.output;
     if (f.O || o) {
@@ -658,7 +680,8 @@
       body = "";
     }
     so += body;
-    if (body && !body.endsWith("\n") && !(f.w || f["write-out"])) so += "\n";
+    // the prompt starts on a line of its own in this terminal; a file or a pipe gets exactly what came
+    if (body && !body.endsWith("\n") && !(f.w || f["write-out"]) && ctx.io && (ctx.io.fd[1] || {}).term) so += "\n";
     const wo = f.w || f["write-out"];
     if (wo)
       so += String(wo)
@@ -674,6 +697,7 @@
         stderr: silent && !showErr ? "" : `curl: (22) The requested URL returned error: ${r.status}\n`,
         code: 22,
       };
+    if (verbose) se += `* Connection #0 to host ${name} left intact\n`;
     return { stdout: so, stderr: se, code: 0 };
   };
   C.wget = (argv, ctx) => {
@@ -775,14 +799,8 @@
         .split(""),
     );
     const pos = argv.filter((a, i) => !/^-/.test(a) && !/^-w$/.test(argv[i - 1]));
-    if (fl.has("l"))
-      return {
-        stdout: "",
-        stderr: IG.t(
-          "ℹ nc -l（待ち受け）はこのシミュレータでは未対応です。待ち受け中のポートは ss -tlnp で確認できます。\n",
-        ),
-        code: 1,
-      };
+    // nc -l 8080, nc -l -p 8080, nc -l 0.0.0.0 8080
+    if (fl.has("l")) return IG.ncListen(ctx, fl, pos[pos.length - 1]);
     const [host, portSpec] = pos;
     if (!host || !portSpec)
       return {
@@ -812,12 +830,13 @@
       }
       if (r.ok) {
         anyOk = true;
+        if (r.sock && r.sock.take) r.sock.take(!fl.has("z") && ctx.hasStdin ? ctx.stdin : "", r.from);
         if (fl.has("z") || fl.has("v"))
           o.e(
             `Connection to ${host} (${ipS}) ${port} port [tcp/${SVC_NAME[port] && SVC_NAME[port] !== "*" ? SVC_NAME[port] : "*"}] succeeded!`,
             0,
           );
-        if (!fl.has("z")) {
+        if (!fl.has("z") && !(r.sock && r.sock.take)) {
           if (r.svc === "ssh" || r.svc === "sshd") o.o("SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10\n");
           else if (ctx.hasStdin) {
             const req = ctx.stdin;
@@ -975,17 +994,46 @@
       });
     return `Warning: Permanently added '${h.name}' (ED25519) to the list of known hosts.\n`;
   }
+  /* ssh's options stand before the host or after it; the first other word begins the command (ls -la /). */
+  function sshArgs(argv) {
+    const f = { flags: "", host: "", L: [], R: [], D: [], command: "" };
+    let at = 0;
+    for (; at < argv.length; at++) {
+      const a = argv[at];
+      if (!/^-./.test(a)) {
+        if (f.host) break;
+        f.host = a;
+        continue;
+      }
+      for (let k = 1; k < a.length; k++) {
+        if (!"BbcDEeFIiJLlmOopQRSWw".includes(a[k])) {
+          f.flags += a[k];
+          continue;
+        }
+        const value = a.slice(k + 1) || argv[++at] || "";
+        if (Array.isArray(f[a[k]])) f[a[k]].push(value);
+        else f[a[k]] = value;
+        break;
+      }
+    }
+    f.command = argv.slice(at).join(" ");
+    return f;
+  }
   C.ssh = (argv, ctx) => {
     if (ctx.pod || ctx.container) return { stdout: "", stderr: "sh: ssh: not found\n", code: 127 };
-    const { f, pos } = opts(argv, "ipolLFJ", []);
-    if (!pos[0])
+    const f = sshArgs(argv);
+    if (f.flags.includes("V")) {
+      const code = ctx.shell.runCommand("ssh", C.ssh, ["--version"], ctx.io);
+      return { stdout: "", stderr: "", code };
+    }
+    if (!f.host)
       return {
         stdout: "",
         stderr:
           "usage: ssh [-46AaCfGgKkMNnqsTtVvXxYy] [-B bind_interface]\n           [-b bind_address] [-c cipher_spec] [-D [bind_address:]port]\n           [-E log_file] [-e escape_char] [-F configfile] [-I pkcs11]\n           [-i identity_file] [-J [user@]host[:port]] [-L address]\n           [-l login_name] [-m mac_spec] [-O ctl_cmd] [-o option] [-p port]\n           [-Q query_option] [-R address] [-S ctl_path] [-W host:port]\n           [-w local_tun[:remote_tun]] destination [command [argument ...]]\n",
         code: 255,
       };
-    const t = parseTarget(pos[0], ctx);
+    const t = parseTarget(f.host, ctx);
     if (f.l) t.user = f.l;
     if (f.p && Number(f.p) !== 22)
       return { stdout: "", stderr: `ssh: connect to host ${t.host} port ${f.p}: Connection refused\n`, code: 255 };
@@ -997,7 +1045,19 @@
       `sshd[${4400 + (U.hash(t.user) % 99)}]: Accepted publickey for ${t.user} from ${ctx.host.ip} port ${50000 + (U.hash(h.name) % 9999)} ssh2: ED25519 SHA256:${U.b64(U.hex("fp" + t.user, 32)).slice(0, 43)}`,
     );
     const sh = ctx.shell;
-    const remoteCmd = pos.slice(1).join(" ");
+    const remoteCmd = f.command;
+    const tunnel = f.L.length || f.R.length;
+    if (!remoteCmd && f.flags.includes("f") && !f.flags.includes("N"))
+      return { stdout: "", stderr: "Cannot fork into background without a command to execute.\n", code: 255 };
+    if (f.flags.includes("N")) {
+      if (warn) ctx.err(warn);
+      return IG.sshTunnel(ctx, h, {
+        L: f.L,
+        R: f.R,
+        words: ["ssh"].concat(argv).join(" "),
+        detach: f.flags.includes("f"),
+      });
+    }
     if (remoteCmd) {
       sh.stack.push({ host: h.name, user: t.user, cwd: h.users[t.user].home, prev: h.users[t.user].home });
       try {
@@ -1027,7 +1087,12 @@
         : `Welcome to ${h.osPretty} (GNU/Linux ${h.kernel} x86_64)\n\n * Documentation:  https://help.ubuntu.com\n * Management:     https://landscape.canonical.com\n * Support:        https://ubuntu.com/pro`);
     return {
       stdout: `${warn}${motd}\nLast login: ${IG.strftime("%a %b %e %T %Y", ctx.world.now() - 86400e3 * 2)} from ${ctx.host.ip}\n`,
-      stderr: "",
+      stderr: tunnel
+        ? IG.t(
+            "ℹ 端末が 1 つなので、ログイン中のトンネルは使えません。トンネルだけを張るには -fN を付けます（例: ssh -fN -L 8080:localhost:80 {0}）。止めるときは pkill -f 'ssh -fN' です。\n",
+            { 0: f.host },
+          )
+        : "",
       code: 0,
     };
   };
@@ -1080,7 +1145,7 @@
     return null;
   }
   C.scp = (argv, ctx) => {
-    const { f, pos } = opts(argv, "iPo", []);
+    const { f, pos } = opts(argv, "iPoJFclSD", []);
     if (pos.length < 2)
       return {
         stdout: "",
@@ -1600,9 +1665,12 @@
       (_, i) =>
         `${IG.strftime("%T", ctx.world.now() + i * 120)}.${String(100000 + (U.hash("p" + i) % 899999))} IP 198.51.100.20.51522 > ${ctx.host.hostname}.ssh: Flags [P.], seq ${1000 + i * 36}:${1036 + i * 36}, ack ${4000 + i * 52}, win 501, length 36`,
     );
+    ctx.err(
+      `tcpdump: verbose output suppressed, use -v[v]... for full protocol decode\nlistening on ${ctx.host.os === "rhel" ? "ens5" : "eth0"}, link-type EN10MB (Ethernet), snapshot length 262144 bytes\n`,
+    );
     return {
       stdout: join(pkts),
-      stderr: `tcpdump: verbose output suppressed, use -v[v]... for full protocol decode\nlistening on ${ctx.host.os === "rhel" ? "ens5" : "eth0"}, link-type EN10MB (Ethernet), snapshot length 262144 bytes\n${n} packets captured\n${n + 2} packets received by filter\n0 packets dropped by kernel\n`,
+      stderr: `${n} packets captured\n${n + 2} packets received by filter\n0 packets dropped by kernel\n`,
       code: 0,
     };
   };

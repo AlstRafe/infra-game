@@ -1634,6 +1634,7 @@
         flavor === "oc"
           ? "Client Version: 4.16.12\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3"
           : "Client Version: v1.30.4\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3";
+      if (a.flags.client) return ok(client);
       if (!cl0)
         return {
           out:
@@ -2132,11 +2133,7 @@
         return denied ? { out: "no", code: 1 } : ok("yes");
       }
       case "port-forward":
-        return fail(
-          IG.t(
-            "ℹ port-forward はこのシミュレータでは未対応です。クラスタ内からの確認は `kubectl exec <pod> -- curl http://<service>:<port>` を使ってください。",
-          ),
-        );
+        return IG.portForward(ctx, cl, ns, a.pos[1], a.pos.slice(2), findPod);
       default:
         return fail(
           `error: unknown command "${verb}" for "${flavor}"\n\nDid you mean this?\n\t${["get", "describe", "logs", "apply", "delete", "scale", "rollout", "exec", "edit", "create"].find((x) => x[0] === verb[0]) || "get"}`,

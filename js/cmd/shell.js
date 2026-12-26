@@ -79,6 +79,125 @@
     "dirname",
   ];
 
+  // `--version` of the commands that have no answer of their own
+  const VERSION = {
+    awk: "GNU Awk 5.1.0, API: 3.0",
+    bash: "",
+    curl: "curl 7.81.0 (x86_64-pc-linux-gnu) libcurl/7.81.0 OpenSSL/3.0.2",
+    find: "find (GNU findutils) 4.8.0",
+    grep: "grep (GNU grep) 3.7",
+    gzip: "gzip 1.10",
+    less: "less 590 (GNU regular expressions)\nCopyright (C) 1984-2021  Mark Nudelman",
+    nano: " GNU nano, version 6.2\n (C) 1999-2011, 2013-2022 Free Software Foundation, Inc.",
+    sed: "sed (GNU sed) 4.8",
+    ssh: "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022",
+    systemctl: "systemd 249 (249.11-0ubuntu3.12)",
+    tar: "tar (GNU tar) 1.34",
+    vi: "VIM - Vi IMproved 8.2 (2019 Dec 12)\nIncluded patches: 1-3995",
+    xargs: "xargs (GNU findutils) 4.8.0",
+  };
+  const PACKAGE_VERSION = {
+    "coreutils": "(GNU coreutils) 8.32",
+    "diffutils": "(GNU diffutils) 3.8",
+    "procps": "from procps-ng 3.3.17",
+    "psmisc": "(PSmisc) 23.4",
+    "util-linux": "from util-linux 2.37.2",
+  };
+  function versionOf(name) {
+    const same =
+      { gawk: "awk", journalctl: "systemctl", hostnamectl: "systemctl", vim: "vi", view: "vi" }[name] || name;
+    if (same in VERSION) return VERSION[same];
+    const pkg = PACKAGE_VERSION[IG.linux.CMD_PKG[name]];
+    return pkg ? `${name} ${pkg}` : "";
+  }
+
+  /* Commands that go on until somebody stops them. In the foreground the terminal shows what they print and comes
+   * back; in the background they stay, and `timeout` ends them. */
+  const has = (re) => (a) => a.some((x) => re.test(x));
+  const not = (re) => (a) => !a.some((x) => re.test(x));
+  const lone = (a) => a.filter((x) => /^\d+$/.test(x)).length === 1; // vmstat 1: an interval without a count
+  const ENDLESS = {
+    cat: has(/^\/dev\/(zero|u?random)$/),
+    dd: (a) => a.some((x) => /^if=\/dev\/(zero|u?random)$/.test(x)) && !a.some((x) => x.startsWith("count=")),
+    docker: (a) =>
+      (a[0] === "logs" && has(/^(-\w*f\w*|--follow)$/)(a)) ||
+      (a[0] === "stats" && !a.includes("--no-stream")) ||
+      (a[0] === "events" && !a.includes("--until")),
+    iostat: lone,
+    journalctl: has(/^(-\w*f|--follow)$/),
+    kubectl: (a) => {
+      // the verb may follow a namespace: kubectl -n web logs -f
+      const verb = a.find((x, i) => !x.startsWith("-") && !/^(-n|--namespace|--context|--kubeconfig)$/.test(a[i - 1]));
+      return (
+        ["port-forward", "proxy"].includes(verb) ||
+        (verb === "logs" && has(/^(-f|--follow)$/)(a)) ||
+        (verb === "get" && has(/^(-w|--watch)$/)(a))
+      );
+    },
+    mpstat: lone,
+    nc: has(/^-\w*l/),
+    pidstat: lone,
+    ping: not(/^-\w*[cw]/),
+    python3: (a) => a.includes("http.server"),
+    ssh: (a) => has(/^-\w*N\w*$/)(a) && not(/^-\w*f\w*$/)(a), // -f goes to the background by itself
+    tail: has(/^(-\w*[fF]|--follow.*)$/),
+    tcpdump: not(/^-(\w*c|\w*r|D|h)/),
+    top: not(/^-?\w*n\d*$/),
+    vmstat: lone,
+    watch: () => true,
+    yes: () => true,
+  };
+  ENDLESS.oc = ENDLESS.kubectl;
+  ENDLESS.netcat = ENDLESS.nc;
+
+  /* A command in the background (cmd &). `ms` is the time it needs: Infinity for one that never ends by itself;
+   * `later` holds what it prints after a sleep, `ended` how a signal ended it. */
+  class Job {
+    constructor(n, cmd, proc, shell) {
+      this.n = n;
+      this.cmd = cmd;
+      this.proc = proc; // the process, as ps shows it
+      this.pid = 5000 + Math.floor(Math.random() * 4000);
+      this.shell = shell;
+      this.host = shell.frame.host;
+      this.user = shell.user;
+      this.depth = shell.stack.length;
+      this.started = shell.time();
+      this.ms = 0;
+      this.code = 0;
+      this.later = [];
+      this.ended = null;
+      this.stopped = false;
+    }
+    get done() {
+      return !!this.ended || (!this.stopped && this.shell.time() >= this.started + this.ms);
+    }
+    get state() {
+      if (this.ended) return this.ended;
+      if (this.stopped) return "Stopped";
+      return !this.done ? "Running" : this.code ? `Exit ${this.code}` : "Done";
+    }
+    // what `wait` returns
+    get result() {
+      if (!this.ended) return this.code;
+      return 128 + ({ Killed: 9, Interrupt: 2, Hangup: 1, Quit: 3 }[this.ended] || 15);
+    }
+    // it ends by itself now
+    finish() {
+      this.ms = Math.max(0, this.shell.time() - this.started);
+    }
+    // a signal: STOP and CONT hold it and let it go on, the others end it
+    signal(sig) {
+      if (sig === "STOP" || sig === "TSTP") this.stopped = true;
+      else if (sig === "CONT") this.stopped = false;
+      else if (sig !== 0 && !["CHLD", "WINCH", "URG"].includes(sig))
+        this.ended = { KILL: "Killed", HUP: "Hangup", INT: "Interrupt", QUIT: "Quit" }[sig] || "Terminated";
+    }
+    line(mark, long = false) {
+      return `[${this.n}]${mark}  ${long ? this.pid + " " : ""}${this.state.padEnd(24)}${this.cmd}${this.state === "Running" ? " &" : ""}\n`;
+    }
+  }
+
   class Shell {
     constructor(world, opt = {}) {
       this.world = world;
@@ -106,7 +225,11 @@
         k: "kubectl",
       };
       this.history = [];
+      this.interactive = true;
       this.jobs = [];
+      this.job = null; // the job that this (sub)shell works for
+      this.waited = {}; // process id → exit code of jobs that have ended
+      this.deadline = Infinity; // set by `timeout`
       this.opts = {};
       this.posStack = [[]];
       this.localStack = [];
@@ -276,11 +399,42 @@
       return e;
     }
 
+    /* ---------------- time */
+    time() {
+      return this.world.now() + (this.job && Number.isFinite(this.job.ms) ? this.job.ms : 0);
+    }
+    /* Time passes: for everybody in the foreground, only for the job in the background. Infinity stands for a
+     * command that never ends by itself: a job goes on with it, `timeout` stops it, else nothing happens here. */
+    pass(ms) {
+      const left = this.deadline - this.time();
+      const step = Math.min(ms, left);
+      if (this.job) {
+        if (step === Infinity) throw new B.Flow("endless");
+        this.job.ms += step;
+      } else if (step !== Infinity) {
+        IG.clock.offset += Math.min(step, 3600e3); // the missions' world is not made for more than an hour at once
+        this.world.reconcile();
+      }
+      if (ms > left) throw new B.Flow("timeout");
+    }
+    // what `time` says about a command that took `ms`
+    timing(ms, posix) {
+      const cpu = () => Math.random() * 0.008;
+      const all = [ms / 1000 + 0.002 + Math.random() * 0.01, cpu(), cpu()];
+      const say = (s) => (posix ? s.toFixed(2) : `${Math.floor(s / 60)}m${(s % 60).toFixed(3)}s`);
+      const rows = ["real", "user", "sys"].map((name, i) => name + (posix ? " " : "\t") + say(all[i]));
+      return (posix ? "" : "\n") + rows.join("\n") + "\n";
+    }
+
     /* ---------------- output */
+    say(text, stream) {
+      if (this.job && this.job.ms > 0) this.job.later.push({ at: this.job.started + this.job.ms, text, stream });
+      else this.chunks.push({ text, stream });
+    }
     sinkWrite(sink, text) {
       if (!text) return;
       if (!sink || sink.term) {
-        this.chunks.push({ text, stream: sink && sink.term === "err" ? "err" : "out" });
+        this.say(text, sink && sink.term === "err" ? "err" : "out");
         return;
       }
       if (sink.null) return;
@@ -303,7 +457,7 @@
       this.sinkWrite((io && io.fd && io.fd[fd]) || { term: fd === 2 ? "err" : "out" }, text);
     }
     writeErr(text) {
-      this.chunks.push({ text, stream: "err" });
+      this.say(text, "err");
     }
     openFile(target, append) {
       if (target === "/dev/null") return { null: true };
@@ -354,12 +508,7 @@
       this.pendingEditor = null;
       let src = raw;
       if (!over) {
-        // job completion notices from earlier background jobs
-        for (const j of this.jobs.filter((x) => x.done && !x.reported)) {
-          j.reported = true;
-          this.chunks.push({ text: `[${j.n}]+  Done                    ${j.cmd}\n`, stream: "out" });
-        }
-        this.jobs = this.jobs.filter((j) => !j.reported);
+        this.reportJobs();
         const h = this.histExpand(raw);
         if (h.error) {
           this.chunks.push({ text: h.error + "\n", stream: "err" });
@@ -383,6 +532,7 @@
       }
       if (!over) this.pushHistory(src);
       let code;
+      const old = this.jobs.slice();
       this.interp.steps = 0;
       try {
         code = this.interp.run(ast, { stdin: B.mkIn("", true), fd: { 1: { term: "out" }, 2: { term: "err" } } });
@@ -407,6 +557,7 @@
       }
       this.lastCode = code;
       this.euid = null;
+      if (!over) this.reportJobs(old);
       return this.finish(prevOver, prevChunks, code);
     }
     finish(prevOver, prevChunks, code) {
@@ -509,6 +660,8 @@
       s.opts = child ? {} : Object.assign({}, this.opts);
       s.posStack = [this.positional().slice()];
       s.localStack = [];
+      s.jobs = [];
+      s.interactive = false;
       s.parentShell = this;
       s.interp = new B.Interp(s);
       s.interp.steps = this.interp.steps;
@@ -521,19 +674,54 @@
       });
       return s;
     }
-    addJob(node) {
-      const n = (this.jobs.length ? Math.max(...this.jobs.map((j) => j.n)) : 0) + 1;
-      const job = {
-        n,
-        pid: 5000 + Math.floor(Math.random() * 4000),
-        cmd: this.history[this.history.length - 1]
-          ? this.history[this.history.length - 1].replace(/\s*&\s*$/, "")
-          : "job",
-        done: false,
-        node,
-      };
+    /* ---------------- jobs */
+    addJob(cmd, proc) {
+      const job = new Job(Math.max(0, ...this.myJobs().map((j) => j.n)) + 1, cmd, proc, this);
       this.jobs.push(job);
+      this.vars["!"] = String(job.pid);
       return job;
+    }
+    // the jobs of this login (after ssh or sudo -i another shell reads the commands), without disowned ones
+    myJobs() {
+      return this.jobs.filter((j) => j.depth === this.stack.length && !j.disowned);
+    }
+    // + stands for the current job, - for the one before it
+    jobMark(job) {
+      const all = this.myJobs();
+      return job === all[all.length - 1] ? "+" : job === all[all.length - 2] ? "-" : " ";
+    }
+    // %1, %%, %+, %-, %name, %?text, or a process id
+    findJob(spec) {
+      const all = this.myJobs();
+      const word = spec.replace(/^%/, "");
+      if (/^[%+]?$/.test(word)) return all[all.length - 1];
+      if (word === "-") return all[all.length - 2] || all[all.length - 1];
+      if (/^\d+$/.test(word)) return all.find((j) => (spec[0] === "%" ? j.n : j.pid) === Number(word));
+      return all.find((j) => (word[0] === "?" ? j.cmd.includes(word.slice(1)) : j.cmd.startsWith(word)));
+    }
+    // before the next prompt: what jobs have printed since, and the ones (of `jobs`) that have ended
+    reportJobs(jobs = this.jobs) {
+      const now = this.time();
+      const due = [];
+      // the login they belong to is over: only nohup and disown keep a job
+      for (const j of this.jobs.filter((x) => x.depth > this.stack.length))
+        if (j.nohup) j.disowned = true;
+        else if (!j.disowned) j.signal("HUP");
+      for (const j of jobs) {
+        if (!this.jobs.includes(j)) continue; // told already
+        const end = j.ended || j.stopped ? now : j.started + j.ms;
+        due.push(...j.later.filter((x) => x.at <= Math.min(now, end)));
+        j.later = j.later.filter((x) => x.at > now && !j.ended);
+        if (j.done && (j.disowned || j.depth > this.stack.length)) this.jobs = this.jobs.filter((x) => x !== j);
+        else if (j.done && j.depth === this.stack.length)
+          due.push({ at: end, text: this.interactive ? j.line(this.jobMark(j)) : "", stream: "out", job: j });
+      }
+      due.sort((a, b) => a.at - b.at);
+      for (const x of due) {
+        if (x.job) this.waited[x.job.pid] = x.job.result; // `wait` may still ask for it
+        if (x.text) this.say(x.text, x.stream);
+      }
+      this.jobs = this.jobs.filter((j) => !due.some((x) => x.job === j));
     }
 
     /* ---------------- legacy single-command API (used by kubectl exec, docker exec, tests) */
@@ -544,19 +732,21 @@
       this.chunks = [];
       const b1 = { text: "" },
         b2 = { text: "" };
-      let code;
+      let code, extra;
       try {
         code = this.invoke(argv, { stdin: B.mkIn(stdin), fd: { 1: { buf: b1 }, 2: { buf: b2 } } });
       } catch (e) {
+        if (e instanceof B.Flow && B.STOPS.has(e.kind)) throw e;
         if (e instanceof B.Flow) code = e.code;
         else {
           b2.text += `${argv[0]}: ${e.message}\n`;
           code = 1;
         }
+      } finally {
+        extra = this.chunks.map((c) => c.text).join("");
+        this.over = prevOver;
+        this.chunks = prevChunks;
       }
-      const extra = this.chunks.map((c) => c.text).join("");
-      this.over = prevOver;
-      this.chunks = prevChunks;
       const out = (b1.text + b2.text + extra).replace(/\n$/, "");
       return { out, code, err: !b1.text && !!(b2.text || extra) };
     }
@@ -654,40 +844,9 @@
         );
         return 0;
       }
-      if (
-        args.includes("--version") &&
-        [
-          "ls",
-          "cat",
-          "cp",
-          "mv",
-          "rm",
-          "grep",
-          "sed",
-          "awk",
-          "sort",
-          "tar",
-          "curl",
-          "ssh",
-          "systemctl",
-          "find",
-          "gzip",
-          "date",
-        ].includes(name)
-      ) {
-        const v =
-          {
-            grep: "grep (GNU grep) 3.7",
-            sed: "sed (GNU sed) 4.8",
-            awk: "GNU Awk 5.1.0, API: 3.0",
-            tar: "tar (GNU tar) 1.34",
-            curl: "curl 7.81.0 (x86_64-pc-linux-gnu) libcurl/7.81.0 OpenSSL/3.0.2",
-            ssh: "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022",
-            systemctl: "systemd 249 (249.11-0ubuntu3.12)",
-            find: "find (GNU findutils) 4.8.0",
-            gzip: "gzip 1.10",
-          }[name] || `${name} (GNU coreutils) 8.32`;
-        this.writeTo(io, name === "ssh" ? 2 : 1, v + "\n");
+      const version = args.includes("--version") && versionOf(name);
+      if (version) {
+        this.writeTo(io, name === "ssh" ? 2 : 1, version + "\n");
         return 0;
       }
       try {
@@ -709,6 +868,7 @@
       if (n.stderr) this.writeTo(io, 2, n.stderr);
       if (n.editor) this.pendingEditor = n.editor;
       if (n.clear) this.pendingClear = true;
+      if (n.code === 0 && ENDLESS[name] && ENDLESS[name](args)) this.pass(Infinity);
       return n.code;
     }
     from() {
@@ -718,8 +878,8 @@
       return { kind: "host", host: this.host.name };
     }
     notFound(name, io) {
-      const pkg = IG.linux.CMD_PKG[name];
       const h = this.host;
+      const pkg = IG.linux.packageOf(name, h.os);
       if (h.os === "rhel") {
         this.writeTo(io, 2, `bash: ${name}: command not found\n`);
         return 127;
@@ -743,7 +903,7 @@
         this.writeTo(
           io,
           2,
-          `Command '${name}' not found, did you mean:\n${near.map((c) => `  command '${c}' from deb ${IG.linux.CMD_PKG[c] || "coreutils"}`).join("\n")}\nTry: sudo apt install <deb name>\n`,
+          `Command '${name}' not found, did you mean:\n${near.map((c) => `  command '${c}' from deb ${IG.linux.packageOf(c, h.os) || "coreutils"}`).join("\n")}\nTry: sudo apt install <deb name>\n`,
         );
       else this.writeTo(io, 2, `${name}: command not found\n`);
       return 127;
@@ -1499,6 +1659,26 @@
     sh.writeTo(io, 2, text.endsWith("\n") ? text : text + "\n");
     return code;
   };
+  /* fg and wait: the time passes until the jobs have ended, and what they print appears. A job without an end
+   * keeps the terminal until Ctrl+C: fg ends the job with it, wait only the waiting. */
+  function waitFor(sh, jobs, io, waiting = false) {
+    for (const j of jobs) {
+      if (!j.done && (j.stopped || j.ms === Infinity)) {
+        sh.writeTo(io, 1, "^C\n");
+        if (waiting) return 130;
+        j.signal("INT");
+      } else if (!j.done) sh.pass(j.started + j.ms - sh.time());
+    }
+    const last = jobs[jobs.length - 1];
+    if (waiting) sh.reportJobs(jobs);
+    else {
+      for (const j of jobs) for (const x of j.later.splice(0)) sh.say(x.text, x.stream);
+      sh.jobs = sh.jobs.filter((j) => !jobs.includes(j));
+    }
+    for (const j of jobs) sh.waited[j.pid] = j.result;
+    return last ? last.result : 0;
+  }
+
   const BUILTINS = {
     "cd"(a, io, sh) {
       if (sh.over) return er(sh, io, "sh: cd: not supported in exec");
@@ -1950,34 +2130,61 @@
       throw new B.Flow("exit", 1, code);
     },
     "jobs"(a, io, sh) {
-      return ok(
-        sh,
-        io,
-        sh.jobs
-          .map(
-            (j, k) =>
-              `[${j.n}]${k === sh.jobs.length - 1 ? "+" : "-"}  ${j.done ? "Done" : "Running"}                    ${j.cmd}\n`,
-          )
-          .join(""),
-      );
+      const has = (c) => a.some((x) => /^-\w/.test(x) && x.includes(c));
+      let all = sh.myJobs();
+      const spec = a.find((x) => !x.startsWith("-"));
+      if (spec) {
+        const one = sh.findJob(spec);
+        if (!one) return er(sh, io, `bash: jobs: ${spec}: no such job`);
+        all = [one];
+      }
+      if (has("r")) all = all.filter((j) => j.state === "Running");
+      if (has("s")) all = all.filter((j) => j.state === "Stopped");
+      const text = all.map((j) => (has("p") ? j.pid + "\n" : j.line(sh.jobMark(j), has("l")))).join("");
+      sh.jobs = sh.jobs.filter((j) => !j.done || !all.includes(j)); // an ended job is told once
+      return ok(sh, io, text);
     },
     "fg"(a, io, sh) {
-      const j = sh.jobs[sh.jobs.length - 1];
-      if (!j) return er(sh, io, "bash: fg: current: no such job");
-      ok(sh, io, j.cmd + "\n");
-      sh.jobs = sh.jobs.filter((x) => x !== j);
-      return 0;
+      const j = sh.findJob(a[0] || "%+");
+      if (!j) return er(sh, io, `bash: fg: ${a[0] || "current"}: no such job`);
+      sh.writeTo(io, 1, j.cmd + "\n");
+      j.stopped = false;
+      return waitFor(sh, [j], io);
     },
     "bg"(a, io, sh) {
-      const j = sh.jobs[sh.jobs.length - 1];
-      if (!j) return er(sh, io, "bash: bg: current: no such job");
-      return er(sh, io, `bash: bg: job ${j.n} already in background`);
+      const j = sh.findJob(a[0] || "%+");
+      if (!j) return er(sh, io, `bash: bg: ${a[0] || "current"}: no such job`);
+      if (!j.stopped) return er(sh, io, `bash: bg: job ${j.n} already in background`, 0);
+      j.stopped = false;
+      return ok(sh, io, `[${j.n}]${sh.jobMark(j)} ${j.cmd} &\n`);
     },
-    "wait"() {
-      return 0;
+    "wait"(a, io, sh) {
+      const specs = a.filter((x) => !x.startsWith("-"));
+      let code = 0;
+      if (a.includes("-n")) {
+        const next = sh.myJobs().sort((x, y) => x.started + x.ms - (y.started + y.ms))[0];
+        return next ? waitFor(sh, [next], io, true) : 127;
+      }
+      if (!specs.length) {
+        waitFor(sh, sh.myJobs(), io, true);
+        return sh.myJobs().length ? 130 : 0;
+      }
+      for (const spec of specs) {
+        const j = sh.findJob(spec);
+        if (j) code = waitFor(sh, [j], io, true);
+        else if (spec in sh.waited) code = sh.waited[spec];
+        else if (/^\d+$/.test(spec)) code = er(sh, io, `bash: wait: pid ${spec} is not a child of this shell`, 127);
+        else if (spec[0] === "%") code = er(sh, io, `bash: wait: ${spec}: no such job`, 127);
+        else code = er(sh, io, `bash: wait: \`${spec}': not a pid or valid job spec`, 1);
+      }
+      return code;
     },
     "disown"(a, io, sh) {
-      sh.jobs = [];
+      const specs = a.filter((x) => !x.startsWith("-"));
+      const all = a.includes("-a") ? sh.myJobs() : (specs.length ? specs : ["%+"]).map((x) => sh.findJob(x));
+      const at = all.indexOf(undefined);
+      if (at >= 0) return er(sh, io, `bash: disown: ${specs[at] || "current"}: no such job`);
+      for (const j of all) j.disowned = !a.includes("-h");
       return 0;
     },
     "let"(a, io, sh) {

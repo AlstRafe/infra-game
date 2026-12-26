@@ -53,6 +53,8 @@
       else if (a === "-x") fmt = "x2";
       else if (a === "-o") fmt = "o2";
       else if (a === "-d") fmt = "u2";
+      else if (a === "-s") fmt = "d2";
+      else if (a === "-i") fmt = "d4";
       else if (a === "-b") fmt = "o1";
       else if (a === "-v") verbose = true;
       else if (/^-A/.test(a)) addr = val()[0];
@@ -1957,7 +1959,10 @@
       const n = Number(a.filter((x) => /^\d+$/.test(x)).pop() || 16);
       // more than the terminal can hold: stopped like any runaway output, before building it
       if (n > 1e6) throw new IG.bash.Flow("abort", 0, 130);
-      const bytes = Array.from({ length: n }, (_, i) => U.hash(now(ctx) + ":" + i + Math.random()) & 255);
+      const bytes = Array.from(
+        { length: n },
+        (_, i) => U.hash(now(ctx) + ":" + i + Math.random()) & (a.includes("-hex") ? 255 : 127),
+      );
       if (a.includes("-hex")) return bytes.map((b) => b.toString(16).padStart(2, "0")).join("") + "\n";
       if (a.includes("-base64")) return U.b64(String.fromCharCode(...bytes)) + "\n";
       return String.fromCharCode(...bytes);
@@ -2262,10 +2267,12 @@
     const hostArg = argv.includes("-h") ? argv[argv.indexOf("-h") + 1] : "127.0.0.1";
     const port = argv.includes("-p") ? argv[argv.indexOf("-p") + 1] : "6379";
     const cmd = argv.filter((a, i) => !/^-[hpan]$/.test(a) && !/^-[hpan]$/.test(argv[i - 1]));
-    const target =
-      hostArg === "127.0.0.1" || hostArg === "localhost"
-        ? h
-        : Object.values(ctx.world.hosts).find((x) => x.name === hostArg || x.ip === hostArg);
+    const at = (from, name) =>
+      /^(127\.0\.0\.1|localhost)$/.test(name)
+        ? from
+        : Object.values(ctx.world.hosts).find((x) => x.name === name || x.ip === name);
+    const hole = at(h, hostArg) === h && IG.tunnelAt(h, port); // ssh -L 6379:localhost:6379
+    const target = hole ? at(hole.from, hole.host) : at(h, hostArg);
     if (!target || !svcActive(target, "redis-server"))
       return fail(`Could not connect to Redis at ${hostArg}:${port}: Connection refused`);
     if (!cmd.length)

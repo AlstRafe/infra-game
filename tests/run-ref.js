@@ -87,12 +87,36 @@ for (const [w, c, runnable] of lines) {
     continue;
   IG.clock.offset = 0;
   const s = new IG.Session(sandbox);
+  // what only Red Hat has (httpd, dnf's tools) is tried on the lab's RHEL server
+  const L = IG.linux;
+  const only = R.resolve(c).find((n) => L.packageOf(n, "rhel") && !L.packageOf(n, "ubuntu"));
+  if (only) {
+    s.run("ssh lab-rhel");
+    s.run(`sudo dnf install -y ${L.packageOf(only, "rhel")}`);
+  }
   const r = s.run(c);
   ran++;
   const out = String(r.res.out || "").replace(/\x1b\[[\d;]*m/g, "");
   if (BAD.test(out)) runs.push(`${w}: $ ${c}\n        ${out.split("\n").find((l) => BAD.test(l))}`);
 }
 check("examples", runs, `${ran} runnable examples executed in the free lab`);
+
+// what waits for connections, one line after the other: the recipes that need a job
+const listeners = [];
+for (const [start, look, want] of [
+  ["python3 -m http.server 8000 &", "curl -s localhost:8000", /README\.md/],
+  ["kubectl port-forward svc/hello 8080:80 &", "curl -s http://localhost:8080/", /Welcome to nginx/],
+  ["kubectl -n lab port-forward deploy/hello 8080:80 &", "curl -sI localhost:8080 | head -1", /200 OK/],
+]) {
+  const s = new IG.Session(sandbox);
+  s.run(start);
+  const got = String(s.run(look).res.out);
+  if (!want.test(got)) listeners.push(`${start} → ${look}: ${got.slice(0, 200)}`);
+  s.run("kill %1");
+  if (!/Couldn't connect/.test(String(s.run(look.replace("-s", "-sS")).res.out)))
+    listeners.push(`${start}: still there after kill`);
+}
+check("listeners", listeners, "http.server and port-forward answer until they are stopped");
 
 // 5. search: what people type → what they need (the expected item in the top N)
 const top = (q, n = 3, o) =>

@@ -45,10 +45,10 @@
         else f[k] = true;
         continue;
       }
-      if (/^-\d$/.test(a) && !valueFlags.includes("#")) {
-        f[a[1]] = true;
+      if (/^-\d[a-zA-Z]*$/.test(a) && !valueFlags.includes("#")) {
+        for (const ch of a.slice(1)) f[ch] = true;
         continue;
-      } // e.g. ls -1
+      } // e.g. ls -1, ls -1tr
       if (/^-[^-\d]/.test(a) || (/^-\d/.test(a) && valueFlags.includes("#"))) {
         for (let j = 1; j < a.length; j++) {
           const ch = a[j];
@@ -124,7 +124,7 @@
     return 100000 + (U.hash(path) % 900000);
   }
   // read files (or stdin) for text filters. returns {texts:[{name,text}], errs}
-  function inputs(ctx, files, cmd) {
+  function inputs(ctx, files, cmd, want) {
     const res = { texts: [], errs: [] };
     if (!files.length) {
       res.texts.push({ name: "-", text: ctx.stdin });
@@ -151,7 +151,8 @@
       }
       const n = fs.node(p);
       if (n.dev) {
-        res.texts.push({ name: f, text: "" });
+        // what /dev/urandom shows on the screen is only noise: a few characters of it are enough
+        res.texts.push({ name: f, text: U.device(p, want ?? (tty(ctx) ? 256 : undefined)) });
         continue;
       }
       res.texts.push({ name: f, text: decode(n) });
@@ -278,7 +279,7 @@
       if (!f.g) parts.push(user.padEnd(cols.user));
       if (!f.o) parts.push(grp.padEnd(cols.group));
       if (f.Z || f.context) parts.push(secon(e));
-      parts.push(sz.padStart(cols.size), lsTime(n.mtime, now, zone, style), name);
+      parts.push((n.rdev || sz).padStart(cols.size), lsTime(n.mtime, now, zone, style), name);
       return parts.join(" ");
     };
     const colsFor = (list) => ({
@@ -298,7 +299,7 @@
       size: Math.max(
         ...list.map((e) => {
           const s = e.node.type === "d" ? 4096 : fs.fileSize(e.node);
-          return (f.h ? human(s) : String(s)).length;
+          return (e.node.rdev || (f.h ? human(s) : String(s))).length;
         }),
       ),
       ino: 6,
@@ -1104,43 +1105,92 @@
     ctx.world.reconcile();
     return o.r();
   };
+  /* dd if= of= bs= count= skip= status=: a device gives as much as count says, a file what it has. */
   C.dd = (argv, ctx) => {
-    const kv = Object.fromEntries(argv.map((a) => a.split("=")).filter((x) => x.length === 2));
     const o = out();
-    const unit = (s) => {
-      const m = String(s || "512").match(/^(\d+)([kKMG]?)/);
-      return Number(m[1]) * { "": 1, "k": 1024, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3 }[m[2]];
-    };
-    const bs = unit(kv.bs),
-      count = kv.count !== undefined ? Number(kv.count) : 1;
-    const bytes = bs * count;
-    if (kv.of) {
-      const p = ctx.resolve(kv.of);
-      if (kv.of !== "/dev/null") {
-        if (!ctx.shell.canWrite(p)) {
-          o.e(`dd: failed to open '${kv.of}': Permission denied`);
-          return o.r();
-        }
-        if (ctx.host && bytes > ctx.host.diskGiB * 1024 ** 3 - ctx.host.diskUsedBytes()) {
-          o.e(`dd: error writing '${kv.of}': No space left on device`);
-          return o.r();
-        }
-        const src = kv.if && !/^\/dev\/(zero|urandom|random)$/.test(kv.if) ? ctx.vfs.read(ctx.resolve(kv.if)) : null;
-        ctx.vfs.write(
-          p,
-          src !== null && src !== undefined ? src.slice(0, bytes) : "",
-          Object.assign(owner(ctx), src ? {} : { size: bytes }),
-        );
+    const kv = {};
+    for (const a of argv) {
+      const [, k, v] = /^(\w+)=(.*)$/s.exec(a) || [];
+      if (!k) {
+        o.e(`dd: unrecognized operand ‘${a}’\nTry 'dd --help' for more information.`);
+        return o.r();
       }
+      kv[k] = v;
     }
-    const secs = Math.max(0.01, bytes / 1.2e9);
-    o.e(
-      `${count}+0 records in\n${count}+0 records out\n${bytes} bytes (${human(bytes, true)}B, ${human(bytes)}iB) copied, ${secs.toFixed(4)} s, ${human(bytes / secs, true)}B/s`,
-      0,
+    const size = (s) => {
+      const m = /^(\d+)(c|w|b|[kKMG]i?B?)?$/.exec(s);
+      if (!m) return NaN;
+      const unit = m[2] || "c";
+      const step = /^.B$/.test(unit) ? 1000 : 1024;
+      return Number(m[1]) * ({ c: 1, w: 2, b: 512 }[unit] || step ** ("KMG".indexOf(unit[0].toUpperCase()) + 1));
+    };
+    const [bs, count, skip] = [kv.bs || kv.ibs || "512", kv.count || "", kv.skip || "0"].map((x) =>
+      x ? size(x) : Infinity,
     );
+    for (const [k, v] of [
+      ["bs", bs],
+      ["count", count],
+      ["skip", skip],
+    ])
+      if (Number.isNaN(v) || (k === "bs" && !v)) {
+        o.e(`dd: invalid number: ‘${kv[k]}’`);
+        return o.r();
+      }
+    const device = /^\/dev\/(zero|urandom|random)$/.exec(kv.if || "");
+    let src = null;
+    if (!device && kv.if) {
+      const p = ctx.resolve(kv.if);
+      const no = !ctx.vfs.exists(p) ? "No such file or directory" : !ctx.shell.canRead(p) ? "Permission denied" : "";
+      if (no) {
+        o.e(`dd: failed to open '${kv.if}': ${no}`);
+        return o.r();
+      }
+      src = ctx.vfs.read(p) || "";
+    } else if (!device) src = ctx.stdin;
+    const whole = device ? Infinity : src === "" && kv.if ? ctx.vfs.size(ctx.resolve(kv.if)) : src.length;
+    // a device without count= never ends: Ctrl+C after about two seconds
+    const stopped = device && count === Infinity;
+    const bytes = stopped ? Math.round(2.1e9 / bs) * bs : Math.min(Math.max(0, whole - skip * bs), count * bs);
+    let text = src === null ? "" : src.slice(skip * bs, skip * bs + bytes);
+    if (kv.of && kv.of !== "/dev/null") {
+      const p = ctx.resolve(kv.of);
+      if (!ctx.shell.canWrite(p)) {
+        o.e(`dd: failed to open '${kv.of}': Permission denied`);
+        return o.r();
+      }
+      if (ctx.host && bytes > ctx.host.diskGiB * 1024 ** 3 - ctx.host.diskUsedBytes()) {
+        o.e(`dd: error writing '${kv.of}': No space left on device`);
+        return o.r();
+      }
+      ctx.vfs.write(p, text, Object.assign(owner(ctx), text ? {} : { size: bytes }));
+    } else if (!kv.of) {
+      if (device) {
+        text = U.device(device[0], Math.min(bytes, tty(ctx) ? 256 : 1 << 16)); // as much as a pipe needs here
+      }
+      ctx.out(text);
+    }
+    if (stopped) ctx.err("^C");
+    const secs = Math.max(0.0001, bytes / 1.2e9);
+    // 5.2 MB: one decimal below 10, as dd rounds it
+    const say = (n, base, units) => {
+      let i = 0;
+      for (; n >= base && i < units.length - 1; i++) n /= base;
+      return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+    };
+    const si = ["B", "kB", "MB", "GB", "TB"];
+    const sizes = [];
+    if (bytes >= 1000) sizes.push(say(bytes, 1000, si));
+    if (bytes >= 1024) sizes.push(say(bytes, 1024, ["B", "KiB", "MiB", "GiB", "TiB"]));
+    const records = `${Math.floor(bytes / bs)}+${bytes % bs ? 1 : 0} records`;
+    if (kv.status !== "none")
+      o.e(
+        `${records} in\n${records} out${kv.status === "noxfer" ? "" : `\n${bytes} byte${bytes === 1 ? "" : "s"}${sizes.length ? ` (${sizes.join(", ")})` : ""} copied, ${Number(secs.toPrecision(secs < 1 ? 6 : 5))} s, ${say(bytes / secs, 1000, si)}/s`}`,
+        stopped ? 130 : 0,
+      );
     ctx.world.reconcile();
     return o.r();
   };
+  C.uuidgen = () => U.uuid() + "\n";
   C.tree = (argv, ctx) => {
     const { f, pos } = opts(argv, "LIP");
     const o = out();
@@ -1276,54 +1326,65 @@
       o.e(`${cmd}: ${msg}`);
       return o.r();
     };
+    // -n 5, -n +2, -c 1K: how many lines or bytes (null: said what is wrong)
+    const amount = (kind, text) => {
+      const m = /^([+-]?)(\d+)(b|[kKMG](?:i?B)?)?$/.exec(text || "");
+      if (!m) {
+        fail(
+          text === undefined
+            ? `option requires an argument -- '${kind === "bytes" ? "c" : "n"}'\nTry '${cmd} --help' for more information.`
+            : `invalid number of ${kind}: ‘${text}’`,
+        );
+        return null;
+      }
+      const unit = m[3] || "";
+      const step = /^.B$/.test(unit) ? 1000 : 1024;
+      plus = m[1] === "+";
+      return (
+        (m[1] === "-" ? -1 : 1) *
+        Number(m[2]) *
+        (unit === "b" ? 512 : unit ? step ** ("KMG".indexOf(unit[0].toUpperCase()) + 1) : 1)
+      );
+    };
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i];
-      let m;
       if (a === "--") {
         files.push(...argv.slice(i + 1));
         break;
       }
-      if (a === "-n" || a === "--lines" || a === "-c" || a === "--bytes") {
-        const bytes = a === "-c" || a === "--bytes";
-        const v = argv[++i];
-        if (v === undefined)
-          return fail(
-            `option requires an argument -- '${bytes ? "c" : "n"}'\nTry '${cmd} --help' for more information.`,
-          );
-        if (!/^[+-]?\d+$/.test(v)) return fail(`invalid number of ${bytes ? "bytes" : "lines"}: '${v}'`);
-        plus = v.startsWith("+");
-        if (bytes) c = Number(v);
-        else n = parseInt(v.replace("+", ""), 10);
-        continue;
+      const long = /^--(lines|bytes)(?:=(.*))?$/s.exec(a);
+      let kind = long ? long[1] : "";
+      let value = long ? (long[2] ?? argv[++i]) : "";
+      if (/^--(quiet|silent)$/.test(a)) quiet = true;
+      else if (a === "--verbose") verbose = true;
+      else if (cmd === "tail" && /^--(follow(=.*)?|retry)$/.test(a)) o.followed = true;
+      else if (cmd === "tail" && /^--pid=/.test(a)) continue;
+      else if (a.startsWith("-") && a.length > 1 && !kind) {
+        // -20, -n5, -fn 100, -20f: letters together, the last one may bring its value
+        const digits = /^-(\d+)/.exec(a);
+        if (digits) n = Number(digits[1]);
+        for (let k = digits ? digits[0].length : 1; k < a.length; k++) {
+          const ch = a[k];
+          if (ch === "q") quiet = true;
+          else if (ch === "v") verbose = true;
+          else if (cmd === "tail" && (ch === "f" || ch === "F")) o.followed = true;
+          else if (ch === "n" || ch === "c" || (ch === "s" && cmd === "tail")) {
+            value = a.slice(k + 1) || argv[++i];
+            kind = { n: "lines", c: "bytes" }[ch] || "";
+            break;
+          } else if (a.startsWith("--"))
+            return fail(`unrecognized option '${a}'\nTry '${cmd} --help' for more information.`);
+          else return fail(`invalid option -- '${ch}'\nTry '${cmd} --help' for more information.`);
+        }
+      } else if (!kind) files.push(a);
+      if (kind) {
+        const many = amount(kind, value);
+        if (many === null) return o.r();
+        if (kind === "bytes") c = many;
+        else n = many;
       }
-      if ((m = a.match(/^(?:-n|--lines=)([+-]?\d+)$/))) {
-        plus = m[1].startsWith("+");
-        n = parseInt(m[1].replace("+", ""), 10);
-        continue;
-      }
-      if ((m = a.match(/^-c(\d+)$/))) {
-        c = Number(m[1]);
-        continue;
-      }
-      if ((m = a.match(/^-(\d+)$/))) {
-        n = Number(m[1]);
-        continue;
-      }
-      if (a === "-f" || a === "-F" || a === "--follow") {
-        o.followed = true;
-        continue;
-      }
-      if (a === "-q") {
-        quiet = true;
-        continue;
-      }
-      if (a === "-v") {
-        verbose = true;
-        continue;
-      }
-      files.push(a);
     }
-    const r = inputs(ctx, files, cmd);
+    const r = inputs(ctx, files, cmd, cmd === "head" && c > 0 ? c : undefined);
     r.texts.forEach((t, k) => {
       if ((r.texts.length > 1 && !quiet) || verbose)
         o.o(`${k ? "\n" : ""}==> ${t.name === "-" ? "standard input" : t.name} <==\n`);
@@ -1529,16 +1590,26 @@
     stderr: "",
     code: 0,
   });
+  // "90", "1.5m", "2h", "infinity" → milliseconds; null for anything else (sleep, timeout)
+  IG.duration = (text) => {
+    if (/^inf(inity)?$/i.test(text)) return Infinity;
+    const m = /^(\d+\.?\d*|\.\d+)([smhd]?)$/.exec(text);
+    return m ? Number(m[1]) * { "": 1, "s": 1, "m": 60, "h": 3600, "d": 86400 }[m[2]] * 1000 : null;
+  };
   C.sleep = (argv, ctx) => {
-    const n = argv.reduce(
-      (s, a) => s + (parseFloat(a) || 0) * ({ s: 1, m: 60, h: 3600, d: 86400 }[a.slice(-1)] || 1),
-      0,
-    );
-    if (!argv.length)
-      return { stdout: "", stderr: "sleep: missing operand\nTry 'sleep --help' for more information.\n", code: 1 };
-    IG.clock.offset += Math.min(n, 3600) * 1000;
-    ctx.world.reconcile();
-    return "";
+    const fail = (what) => ({
+      stdout: "",
+      stderr: `sleep: ${what}\nTry 'sleep --help' for more information.\n`,
+      code: 1,
+    });
+    if (!argv.length) return fail("missing operand");
+    const parts = argv.map(IG.duration);
+    const bad = parts.indexOf(null);
+    if (bad >= 0) return fail(`invalid time interval ‘${argv[bad]}’`);
+    const ms = parts.reduce((a, b) => a + b, 0);
+    ctx.shell.pass(ms);
+    // in the foreground nothing else could be typed until Ctrl+C
+    return ms === Infinity ? { stdout: "^C\n", stderr: "", code: 130 } : "";
   };
   C.true = () => "";
   C.false = () => ({ stdout: "", stderr: "", code: 1 });

@@ -56,7 +56,10 @@ IG.i18n.add({
   "ℹ .deb ファイルの直接インストールは未対応です。apt install <パッケージ名> を使ってください。\n": "ℹ Installing a .deb file directly is not supported. Use apt install <package name>.\n",
   "Command 'dnf' not found, but can be installed with:\nsudo apt install dnf\nℹ Ubuntu では apt を使います。\n": "Command 'dnf' not found, but can be installed with:\nsudo apt install dnf\nℹ Ubuntu uses apt.\n",
   "RPM version 4.16.1.3\nℹ rpm -qa / -q / -qf / -ql / -qi に対応しています。\n": "RPM version 4.16.1.3\nℹ rpm -qa / -q / -qf / -ql / -qi are supported.\n",
-  "ℹ python3 -m http.server はシミュレーションしていません。Web サーバーは nginx / apache2 をインストールして試せます。\n": "ℹ python3 -m http.server is not simulated. To try a web server, install nginx / apache2.\n",
+  "ℹ 端末が 1 つなので、ログイン中のトンネルは使えません。トンネルだけを張るには -fN を付けます（例: ssh -fN -L 8080:localhost:80 {0}）。止めるときは pkill -f 'ssh -fN' です。\n":
+    "ℹ There is only one terminal here, so a tunnel cannot be used while you are logged in. To open just the tunnel, add -fN (e.g. ssh -fN -L 8080:localhost:80 {0}). Stop it with pkill -f 'ssh -fN'.\n",
+  "ℹ 待ち受けている間はほかのコマンドを打てないため、ここで Ctrl+C を押した扱いにしました。末尾に & を付けると待ち受けを続けます（例: {0} &）。止めるときは kill %1 です。\n":
+    "ℹ Nothing else can be typed while it waits for connections, so it was stopped here as if you had pressed Ctrl+C. Put & at the end to keep it waiting (e.g. {0} &); kill %1 stops it.\n",
   "ℹ Python の実行はこのシミュレータでは未対応です（bash スクリプトは実行できます）。\n": "ℹ Running Python is not supported in this simulator (bash scripts do run).\n",
   "ℹ Perl の実行はこのシミュレータでは未対応です（bash スクリプトや sed / awk は実行できます）。\n": "ℹ Running Perl is not supported in this simulator (bash scripts, sed and awk do run).\n",
   "ℹ Node.js の実行はこのシミュレータでは未対応です。\n": "ℹ Running Node.js is not supported in this simulator.\n",
@@ -94,7 +97,6 @@ IG.i18n.add({
   "ℹ この訓練環境はインターネットに出られません。\n": "ℹ This training environment cannot reach the internet.\n",
   "ℹ 対話モードは未対応です。nslookup <名前> の形で使ってください。\n": "ℹ Interactive mode is not supported. Use nslookup <name>.\n",
   "ℹ curl が失敗しました（exit {0}）。-s を外すとエラー内容が表示されます。\n": "ℹ curl failed (exit {0}). Drop -s to see the error.\n",
-  "ℹ nc -l（待ち受け）はこのシミュレータでは未対応です。待ち受け中のポートは ss -tlnp で確認できます。\n": "ℹ nc -l (listen) is not supported in this simulator. See listening ports with ss -tlnp.\n",
   "ℹ telnet <ホスト> <ポート> の形式で使ってください。\n": "ℹ Use the form telnet <host> <port>.\n",
   "Trying {0}...\nConnected to {1}.\nEscape character is '^]'.\n{2}Connection closed by foreign host.\nℹ 接続確認だけを行いました（対話入力は再現していません）。": "Trying {0}...\nConnected to {1}.\nEscape character is '^]'.\n{2}Connection closed by foreign host.\nℹ Only the connection was checked (interactive input is not reproduced).",
   "ssh: connect to host {0} port 22: Connection timed out\nℹ この訓練では EC2 へのログインは扱いません。AWS CLI で調査してください。": "ssh: connect to host {0} port 22: Connection timed out\nℹ This training does not cover logging in to EC2. Investigate with the AWS CLI.",
@@ -254,7 +256,6 @@ IG.i18n.add({
   "ℹ TLS Secret の作成はこのシミュレータでは未対応です。": "ℹ Creating TLS Secrets is not supported in this simulator.",
   "Error from server (Forbidden): namespaces is forbidden: User \"{0}\" cannot create resource \"namespaces\" (oc new-project を使ってください)": "Error from server (Forbidden): namespaces is forbidden: User \"{0}\" cannot create resource \"namespaces\" (use oc new-project)",
   "ℹ ノードの削除はこのシミュレータでは無効化されています。": "ℹ Deleting nodes is disabled in this simulator.",
-  "ℹ port-forward はこのシミュレータでは未対応です。クラスタ内からの確認は `kubectl exec <pod> -- curl http://<service>:<port>` を使ってください。": "ℹ port-forward is not supported in this simulator. To check from inside the cluster, use `kubectl exec <pod> -- curl http://<service>:<port>`.",
   "ℹ 対話シェル{0}はこのシミュレータでは未対応です。\n  例: kubectl exec {1} -- curl -s http://<service>:<port>/health": "ℹ Interactive shells{0} are not supported in this simulator.\n  For example: kubectl exec {1} -- curl -s http://<service>:<port>/health",
   "You must specify the type of resource to explain. 例: kubectl explain deployment.spec.replicas": "You must specify the type of resource to explain. e.g. kubectl explain deployment.spec.replicas",
   "ℹ このシミュレータに \"{0}\" の説明は収録されていません。実環境では kubectl explain {1} で API スキーマを確認できます。": "ℹ This simulator has no explanation for \"{0}\". On a real cluster, kubectl explain {1} shows the API schema.",

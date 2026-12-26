@@ -1244,7 +1244,7 @@ const T = [
   ["seq counting down", "seq 5 -1 3", "5\n4\n3"],
   ["seq zero step", "seq 1 0 3", { err: /invalid Zero increment value/, code: 1 }],
   ["tail -n -N", "seq 5 | tail -n -2", "4\n5"],
-  ["head bad count", "seq 5 | head -n x", { err: "head: invalid number of lines: 'x'", code: 1 }],
+  ["head bad count", "seq 5 | head -n x", { err: "head: invalid number of lines: ‘x’", code: 1 }],
   ["head -n without a value", "head -n", { err: /option requires an argument -- 'n'/, code: 1 }],
   ["xargs -n 0", "echo a | xargs -n 0", { err: /value 0 for -n option should be >= 1/, code: 1 }],
   ["xargs -L counts lines", "printf 'a b\\nc\\n' | xargs -L 1 echo X", "X a b\nX c"],
@@ -1517,7 +1517,252 @@ const AT = [
     "bob",
   ],
   ["passwd -S", ["sudo passwd -x 60 operator", "sudo passwd -S operator"], "operator P 12/02/2026 0 60 7 -1"],
+  [
+    "cal",
+    ["sudo apt install -y ncal > /dev/null", "cal"],
+    "    January 2027\nSu Mo Tu We Th Fr Sa\n                1  2\n 3  4  5  6  7  8  9\n10 11 12 13 14 15 16\n17 18 19 20 21 22 23\n24 25 26 27 28 29 30\n31",
+  ],
+  [
+    "cal -3 goes over the new year",
+    ["sudo apt install -y ncal > /dev/null", "cal -3 | head -1"],
+    "   December 2026          January 2027         February 2027",
+  ],
+  ["ncal", ["sudo apt install -y ncal > /dev/null", "ncal 2 2027 | sed -n '2p;8p'"], "Mo  1  8 15 22\nSu  7 14 21 28"],
 ];
+/* Jobs, programs that wait for connections, process substitution: the terminal of a real server. */
+T.push(
+  // ---------------- jobs
+  ["a job in the background", ["sleep 100 &", "jobs"], /^\[1\]\+ {2}Running {17}sleep 100 &$/],
+  ["a job ends by itself", ["sleep 3 &", "sleep 5"], /^\[1\]\+ {2}Done {20}sleep 3$/],
+  ["wait shows the late output once", ["(sleep 3; echo late) &", "wait"], /^late\n\[1\]\+ {2}Done/],
+  ["wait -n, wait of a stranger", "wait 1234; echo $?", /pid 1234 is not a child of this shell\n127$/],
+  ["kill %1", ["sleep 100 &", "kill %1", "jobs"], ""],
+  ["kill -STOP, bg", ["sleep 100 &", "kill -STOP %1", "jobs"], /^\[1\]\+ {2}Stopped/],
+  ["fg waits for the job", ["sleep 60 &", "a=$SECONDS; fg", "echo $((SECONDS - a > 50))"], "1"],
+  ["disown", ["sleep 100 &", "disown", "jobs; pgrep -a sleep"], /^\d+ sleep 100$/],
+  ["pkill ends a job", ["sleep 100 &", "pkill sleep", "pgrep sleep; echo $?"], /1$/],
+  ["$! and wait", ["(exit 3) &", "wait $!; echo $?"], /3$/],
+  [
+    "nohup outlives the login",
+    ["ssh srv1", "nohup sleep 500 > /dev/null 2>&1 &", "exit", "ssh srv1 pgrep -a sleep"],
+    /sleep 500$/,
+  ],
+  ["without nohup it goes with the login", ["ssh srv1", "sleep 500 &", "exit", "ssh srv1 pgrep -c sleep"], /0$/],
+  [
+    "a loop without an end in the background",
+    ["while true; do echo tick; sleep 1; done > t.log &", "sleep 3", "kill %1; head -2 t.log"],
+    /tick\ntick/,
+  ],
+  // ---------------- time and timeout
+  ["time", "time sleep 2", /^\nreal\t0m2\.\d{3}s\nuser\t0m0\.\d{3}s\nsys\t0m0\.\d{3}s$/],
+  ["time -p", "time -p sleep 1", /^real 1\.\d\d\nuser 0\.\d\d\nsys 0\.\d\d$/],
+  ["time of a group", "time { sleep 1; sleep 2; }", /real\t0m3\./],
+  ["timeout", "timeout 2 sleep 5; echo $?", "124"],
+  ["timeout -s KILL", "timeout -s KILL 1 sleep 3; echo $?", /137$/],
+  ["timeout lets a short one end", "timeout 5 echo ok; echo $?", "ok\n0"],
+  ["sleep with units", "time sleep 1m 30s", /real\t1m30\./],
+  ["sleep bad", "sleep abc", { err: /^sleep: invalid time interval ‘abc’/, code: 1 }],
+  // ---------------- <( ) and >( )
+  ["diff of two commands", "diff <(printf 'a\\nb\\n') <(printf 'a\\nc\\n')", "2c2\n< b\n---\n> c"],
+  ["comm of two commands", "comm -12 <(seq 3) <(seq 2 4)", "2\n3"],
+  ["while read from a command", "n=0; while read x; do n=$((n + x)); done < <(seq 4); echo $n", "10"],
+  ["tee into a command", "echo hello | tee >(tr a-z A-Z > up.txt) > /dev/null; cat up.txt", "HELLO"],
+  ["source a command's output", ["source <(echo zz=5)", "echo $zz"], "5"],
+  ["the files go again", ["cat <(echo a) <(echo b)", "ls /dev/fd 2>/dev/null | wc -l"], "0"],
+  // ---------------- programs that listen
+  [
+    "http.server",
+    ["mkdir www; echo hi > www/a.txt", "cd www && python3 -m http.server 8000 &", "curl -s localhost:8000/a.txt"],
+    /hi$/,
+  ],
+  [
+    "http.server in the foreground",
+    "python3 -m http.server",
+    { out: /^Serving HTTP on 0\.0\.0\.0 port 8000 /, err: /&/, code: 130 },
+  ],
+  [
+    "http.server's own log",
+    ["python3 -m http.server 8000 > w.log 2>&1 &", "curl -s localhost:8000/none > /dev/null", "tail -1 w.log"],
+    /"GET \/none HTTP\/1\.1" 404 -$/,
+  ],
+  [
+    "a port in use",
+    ["python3 -m http.server 8000 > /dev/null &", "python3 -m http.server 8000"],
+    /Address already in use/,
+  ],
+  ["a port below 1024", "python3 -m http.server 80", /PermissionError: \[Errno 13\] Permission denied$/],
+  [
+    "ss names it",
+    ["python3 -m http.server 8000 > /dev/null &", "ss -tlnp | grep 8000"],
+    /users:\(\("python3",pid=\d+,fd=\d+\)\)/,
+  ],
+  [
+    "gone after kill",
+    ["python3 -m http.server 8000 > /dev/null 2>&1 &", "kill %1", "curl -sS localhost:8000"],
+    /Couldn't connect to server/,
+  ],
+  [
+    "from another host",
+    ["ssh srv1 'nohup python3 -m http.server 8080 > /dev/null 2>&1 &'", "curl -s srv1:8080 | grep -c '<li>'"],
+    /^\d+$/,
+  ],
+  ["nc -l takes one message", ["nc -l 9000 > got &", "echo hello | nc -N localhost 9000", "cat got; jobs"], /^hello$/],
+  [
+    "nc -lk stays",
+    ["nc -lk 9000 > got &", "echo a | nc localhost 9000", "echo b | nc localhost 9000", "cat got; jobs"],
+    /^a\nb\n\[1\]\+ {2}Running/,
+  ],
+  [
+    "127.0.0.1 is not for others",
+    ["python3 -m http.server --bind 127.0.0.1 8001 > /dev/null 2>&1 &", "curl -sS http://10.0.1.20:8001"],
+    /Couldn't connect to server/,
+  ],
+  // ---------------- ssh
+  ["ssh -V", "ssh -V; echo $?", /^OpenSSH_[^\n]+\n0$/],
+  ["ssh host ls -la", "ssh srv1 ls -la / | head -2", /^total \d+\ndrwxr-xr-x/m],
+  ["ssh host -l user", "ssh -o ConnectTimeout=5 srv1 -l ubuntu whoami", { out: "ubuntu" }],
+  [
+    "ssh -L in the background",
+    ["ssh -fN -L 8080:localhost:80 srv1", "curl -sI localhost:8080 | head -1"],
+    "HTTP/1.1 200 OK",
+  ],
+  ["ssh -L is no job of the shell", ["ssh -fN -L 8080:localhost:80 srv1", "jobs; pgrep -f 'ssh -fN' | wc -l"], "1"],
+  ["ssh -L &", ["ssh -N -L 7000:srv1:80 rhel1 &", "curl -sI localhost:7000 | head -1; kill %1"], /200 OK/],
+  [
+    "ssh -L to nobody",
+    ["ssh -fN -L 9998:nohost:80 srv1", "curl localhost:9998"],
+    { err: /channel 2: open failed[^\n]*\n[^]*Empty reply from server/, code: 52 },
+  ],
+  [
+    "ssh -L twice",
+    ["ssh -fN -L 8080:localhost:80 srv1", "ssh -fN -L 8080:localhost:80 srv1"],
+    { err: /^bind \[127\.0\.0\.1\]:8080: Address already in use/, code: 255 },
+  ],
+  [
+    "ssh -R",
+    [
+      "python3 -m http.server 3000 > /dev/null 2>&1 &",
+      "ssh -fN -R 9000:localhost:3000 srv1",
+      "ssh srv1 curl -sI localhost:9000 | head -1",
+    ],
+    /200 OK/,
+  ],
+  [
+    "psql through a tunnel",
+    [
+      "ssh srv1",
+      "sudo apt install -y postgresql > /dev/null",
+      `sudo -u postgres psql -c "alter user postgres password 'x'"`,
+      "exit",
+      "sudo apt install -y postgresql-client > /dev/null; ssh -fN -L 5433:localhost:5432 srv1",
+      "PGPASSWORD=x psql -h localhost -p 5433 -U postgres -Atc 'select 1'",
+    ],
+    "1",
+  ],
+  [
+    "psql names the tunnel's port",
+    [
+      "sudo apt install -y postgresql-client > /dev/null; ssh -fN -L 5433:localhost:5432 srv1",
+      "psql -h localhost -p 5433 -U postgres",
+    ],
+    { err: /^psql: error: connection to server at "localhost" \(127\.0\.0\.1\), port 5433 failed: /, code: 2 },
+  ],
+  // ---------------- /dev/urandom, dd, head and tail
+  ["a password from /dev/urandom", "tr -dc A-Za-z0-9 < /dev/urandom | head -c 16 | wc -c", "16"],
+  ["head -c of random bytes", "head -c 8 /dev/urandom | base64 | tr -d '\\n' | wc -c", "12"],
+  ["openssl rand -base64", "openssl rand -base64 12 | tr -d '\\n' | wc -c", "16"],
+  ["od of random bytes", "od -An -N4 -tu4 /dev/urandom", /^ +\d+$/],
+  ["dd copies a whole file", ["seq 1000 > a", "dd if=a of=b status=none", "cmp a b && echo same"], "same"],
+  [
+    "dd says how much",
+    "dd if=/dev/zero of=z bs=1M count=5",
+    { err: /^5\+0 records in\n5\+0 records out\n5242880 bytes \(5\.2 MB, 5\.0 MiB\) copied, /, code: 0 },
+  ],
+  ["ls -l of a device", "ls -l /dev/null | cut -d' ' -f1-6", "crw-rw-rw- 1 root root 1, 3"],
+  ["head -c with a unit", "head -c 2K /dev/zero | wc -c", "2048"],
+  ["tail -fn 2", "seq 9 > n; tail -fn 2 n", { out: "8\n9" }],
+  ["head -3q, tail -n2", "seq 9 > n; head -3q n; tail -n2 n", "1\n2\n3\n8\n9"],
+  ["head bad option", "head -x n", { err: /^head: invalid option -- 'x'/, code: 1 }],
+  // ---------------- packages, cal, locate
+  ["cal is not there on Ubuntu", "cal", { err: /sudo apt install ncal/, code: 127 }],
+  ["cal of a month", ["sudo apt install -y ncal > /dev/null", "cal 2 2024 | sed -n 7p"], "25 26 27 28 29"],
+  [
+    "cal bad month",
+    ["sudo apt install -y ncal > /dev/null", "cal 13 2027"],
+    { err: "cal: 13 is neither a month number (1..12) nor a name", code: 1 },
+  ],
+  ["cal on Red Hat", ["ssh rhel1", "cal | sed -n 2p; rpm -qf /usr/bin/cal"], /^Su Mo Tu We Th Fr Sa\nutil-linux-/],
+  [
+    "locate on Ubuntu",
+    ["sudo apt install -y plocate > /dev/null", "locate -b passwd | head -2"],
+    "/etc/passwd\n/usr/bin/passwd",
+  ],
+  [
+    "locate finds a new file after updatedb",
+    [
+      "sudo apt install -y plocate > /dev/null",
+      "touch newfile",
+      "locate newfile; echo $?; sudo updatedb; locate newfile",
+    ],
+    "1\n/home/operator/newfile",
+  ],
+  [
+    "locate on Red Hat waits for updatedb",
+    ["ssh rhel1", "sudo dnf install -y mlocate > /dev/null", "locate passwd"],
+    { err: /^locate: can not stat \(\)/, code: 1 },
+  ],
+  [
+    "updatedb needs root",
+    ["sudo apt install -y plocate > /dev/null", "updatedb"],
+    { err: /^updatedb: can not open/, code: 1 },
+  ],
+  [
+    "the package of a command",
+    "dpkg -S /usr/bin/ps; ssh rhel1 rpm -qf /usr/bin/ps",
+    /^procps: \/usr\/bin\/ps\n[^]*procps-ng-/,
+  ],
+  ["uuidgen", "uuidgen | grep -cE '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'", "1"],
+  [
+    "a package brings its user",
+    [
+      "sudo apt install -y postgresql > /dev/null",
+      "grep -c ^postgres: /etc/passwd; sudo -u postgres psql -Atc 'select 1'",
+    ],
+    "1\n1",
+  ],
+  [
+    "psql with a connection string",
+    [
+      "sudo apt install -y postgresql > /dev/null",
+      `sudo -u postgres psql -qc "alter user postgres password 'x'"`,
+      "psql 'host=localhost port=5432 user=postgres password=x' -Atc 'select 3'; psql postgresql://postgres:x@localhost/postgres -Atc 'select 4'",
+    ],
+    "3\n4",
+  ],
+  // ---------------- systemctl, journalctl, curl, ping
+  ["systemctl show -p", "systemctl show ssh -p ActiveState,SubState", "ActiveState=active\nSubState=running"],
+  ["systemctl show --value", "systemctl show -p ActiveState --value ssh", "active"],
+  ["journalctl -u ssh", ["ssh srv1", "journalctl -u ssh --no-pager | grep -c 'Accepted publickey'"], /^\d+$/],
+  [
+    "curl -v",
+    "curl -v http://srv1 2>&1 | grep -E '^[*<>]' | head -3",
+    /^\* {3}Trying 10\.0\.1\.40:80\.\.\.\n\* Connected to srv1 \(10\.0\.1\.40\) port 80/,
+  ],
+  [
+    "ping -c",
+    "ping -c 2 srv1 | sed -n '1p;/packets/p'",
+    /^PING srv1 \(10\.0\.1\.40\) 56\(84\) bytes of data\.\n2 packets transmitted, 2 received, 0% packet loss, time \d+ms$/,
+  ],
+  ["ping ends with timeout", "timeout 3 ping srv1 > p; echo $?; grep -c icmp_seq p", "124\n3"],
+  [
+    "the access log's time",
+    [
+      "curl -s localhost > /dev/null",
+      "ssh srv1 'curl -s localhost > /dev/null; sudo tail -1 /var/log/nginx/access.log'",
+    ],
+    /127\.0\.0\.1 - - \[\d\d\/[A-Z][a-z]{2}\/\d{4}:\d\d:\d\d:\d\d \+0000\] "GET \/ HTTP\/1\.1" 200/,
+  ],
+);
 
 const args = process.argv.slice(2);
 const verbose = args.includes("-v");

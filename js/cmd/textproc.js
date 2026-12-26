@@ -2558,7 +2558,7 @@
     return r.texts.map((t) => t.text.replace(/\t/g, "        ")).join("");
   };
   C.comm = (argv, ctx) => {
-    const { f, pos } = opts(argv);
+    const { f, pos } = opts(argv.flatMap((a) => (/^-[123]+$/.test(a) ? [...a.slice(1)].map((n) => "-" + n) : [a])));
     const o = out();
     if (pos.length < 2) {
       o.e("comm: missing operand\nTry 'comm --help' for more information.");
@@ -3691,6 +3691,51 @@
     return o.r();
   };
 
+  /* locate looks into the list that updatedb made: a file made since is not in it, a removed one still is. */
+  const locateDb = (h) => (h.os === "rhel" ? "/var/lib/mlocate/mlocate.db" : "/var/lib/plocate/plocate.db");
+  C.updatedb = (argv, ctx) => {
+    const db = locateDb(ctx.host);
+    if (ctx.user !== "root")
+      return { stdout: "", stderr: `updatedb: can not open a temporary file for \`${db}'\n`, code: 1 };
+    const names = [...ctx.vfs.nodes.keys()].filter((p) => !/^\/(proc|sys|dev|run|tmp|media|var\/spool)(\/|$)/.test(p));
+    ctx.vfs.write(db, join(names.sort()), { mkdirs: true, mode: 0o640 });
+    return "";
+  };
+  C.locate = (argv, ctx) => {
+    const { f, pos } = opts(argv, "lnd", ["limit", "database"]);
+    if (!pos.length) return { stdout: "", stderr: "locate: no pattern to search for specified\n", code: 1 };
+    const db = locateDb(ctx.host);
+    if (!ctx.vfs.exists(db))
+      return {
+        stdout: "",
+        stderr:
+          ctx.host.os === "rhel"
+            ? `locate: can not stat () \`${db}': No such file or directory\n`
+            : `${db}: No such file or directory\n`,
+        code: 1,
+      };
+    const flags = f.i || f["ignore-case"] ? "i" : "";
+    const tests = pos.map((word) => {
+      if (f.r || f.regexp || f.regex) return new RegExp(IG.posixRe(word, !!f.regex), flags);
+      // a word stands anywhere in the path, a pattern has to be the whole of it
+      return /[*?[]/.test(word)
+        ? new RegExp(IG.bash.globRe(word).source, flags)
+        : new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+    });
+    const how = ctx.host.os === "rhel" && !(f.A || f.all) ? "some" : "every";
+    const base = f.b || f.basename;
+    let hits = lines(ctx.vfs.read(db)).filter(
+      (p) => tests[how]((re) => re.test(base ? VFS.base(p) : p)) && ctx.host.traversable(ctx.user, p),
+    );
+    if (f.e || f.existing) hits = hits.filter((p) => ctx.vfs.exists(p));
+    const max = Number(f.l || f.n || f.limit || Infinity);
+    hits = hits.slice(0, max);
+    return {
+      stdout: f.c || f.count ? hits.length + "\n" : join(hits),
+      stderr: "",
+      code: hits.length ? 0 : 1,
+    };
+  };
   /* ================================================================ find */
   C.find = (argv, ctx) => {
     const o = out();
