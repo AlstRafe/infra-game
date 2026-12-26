@@ -5,9 +5,10 @@
   const U = IG.util;
 
   const V = (critical, high, medium, low) => ({ critical, high, medium, low });
+  const NOW = "{now}"; // in a log: the time the container started
   const NGINX_ROOT_FAIL = [
     "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration",
-    '2026/10/24 01:12:09 [warn] 1#1: the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:2',
+    `${NOW} [warn] 1#1: the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:2`,
     'nginx: [emerg] mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)',
   ];
 
@@ -162,7 +163,12 @@
         }
       }
       if (opts.openshift && meta.root && !opts.anyuid)
-        return crash(1, meta.rootFailLog || ["exec /entrypoint.sh: permission denied"]);
+        return crash(
+          1,
+          (meta.rootFailLog || ["exec /entrypoint.sh: permission denied"]).map((l) =>
+            l.replace(NOW, IG.strftime("%Y/%m/%d %T", IG.clock.now())),
+          ),
+        );
       const port = meta.portEnv && env[meta.portEnv] ? Number(env[meta.portEnv]) : meta.port;
       const logs = meta.startLogs ? meta.startLogs.slice() : defaultStart(meta, port);
       return { ok: true, port, logs };

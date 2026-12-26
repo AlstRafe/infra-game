@@ -48,7 +48,7 @@
       h.vfs.write("/srv/releases/app-1.4.0.tar.gz", "", Object.assign({ size: 18874368 }, own));
       h.vfs.write(
         "/srv/releases/RELEASES.md",
-        "# Releases\n\n- 1.4.0 (2026-11-12) alice\n",
+        `# Releases\n\n- 1.4.0 (${IG.strftime("%F", w.now() - 12 * 86400e3)}) alice\n`,
         Object.assign({ mode: 0o644 }, own),
       );
       B.files(w, {
@@ -392,7 +392,8 @@
             "[Unit]\nDescription=Inventory API\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nUser=inventory\nExecStart=/opt/inventory/bin/inventory-server --port 8080\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n",
           "/opt/inventory/bin/inventory-server": { content: "\x7fELF\x02\x01\x01", size: 23855104, mode: 0o644 },
           "/opt/inventory/README.txt": IG.t(
-            "inventory 1.4.2 のバイナリを配置（2026-11-18）。起動: systemctl start inventory\n",
+            "inventory 1.4.2 のバイナリを配置（{0}）。起動: systemctl start inventory\n",
+            { 0: IG.strftime("%F", w.now() - 86400e3) },
           ),
         },
         journal: {
@@ -407,7 +408,8 @@
       host(w, "app-03").enabled.inventory = false;
       B.files(w, {
         [HOME + "/tickets/INC-2087.txt"]: IG.t(
-          "件名: 在庫 API（http://app-03:8080/healthz）が応答しない\n発生: 2026-11-18 夜のカーネル更新・再起動の後から\n対象: app-03 (10.0.1.45) / ユーザー ubuntu（sudo 可）\n接続: ssh app-03\n",
+          "件名: 在庫 API（http://app-03:8080/healthz）が応答しない\n発生: {0} のカーネル更新・再起動の後から\n対象: app-03 (10.0.1.45) / ユーザー ubuntu（sudo 可）\n接続: ssh app-03\n",
+          { 0: IG.strftime("%F %R UTC", w.now() - 3 * 3600e3) },
         ),
       });
     },

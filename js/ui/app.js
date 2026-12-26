@@ -865,13 +865,17 @@
     tick = setInterval(onTick, 500);
     onTick();
     $("termInput").value = "";
+    $("termInput").placeholder = promptHint();
     if (document.activeElement && ONE_COLUMN.matches) /** @type {HTMLElement} */ (document.activeElement).blur();
-    window.scrollTo(0, 0);
-    requestAnimationFrame(() => window.scrollTo(0, 0));
-    if (!ONE_COLUMN.matches) setTimeout(() => $("termInput").focus({ preventScroll: true }), 50);
     const line = firstLine && firstLine.id === id ? firstLine.line : "";
     firstLine = null;
     if (line) submit(line);
+    /* In one column the terminal is under the briefing. Who typed the first command on the home's desk has read the
+       briefing there, and waits for the answer. */
+    const settle = () => (line && ONE_COLUMN.matches ? $("terminal").scrollIntoView() : window.scrollTo(0, 0));
+    settle();
+    requestAnimationFrame(settle);
+    if (!ONE_COLUMN.matches) setTimeout(() => $("termInput").focus({ preventScroll: true }), 50);
   }
   function onTick() {
     if (!session) return;
@@ -1176,6 +1180,8 @@
     if (r.res.editor) openEditor(r.res.editor);
     onTick();
   }
+  // on a phone the longer text would be cut off beside the prompt
+  const promptHint = () => T(ONE_COLUMN.matches ? "コマンドを入力" : "コマンドを入力（help で一覧）");
   // Ctrl+R reverse history search
   function searchUpdate() {
     const s = term.search;
@@ -1192,7 +1198,7 @@
   function searchEnd(execute) {
     const s = term.search;
     term.search = null;
-    $("termInput").placeholder = T("コマンドを入力（help で一覧）");
+    $("termInput").placeholder = promptHint();
     updatePrompt();
     if (execute && s && s.match) {
       $("termInput").value = "";

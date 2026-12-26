@@ -505,10 +505,14 @@
     ],
     cwd: HOME,
     setup(w, B) {
+      const started = w.now() - 8 * 3600e3,
+        full = w.now() - 2 * 3600e3;
+      const kubelet = (t, level, ms) =>
+        IG.strftime(`%b %d %H:%M:%S worker-2 kubelet[1290]: ${level}%m%d %H:%M:%S.${ms}`, t);
       const journal = {
         kubelet: [
-          'Oct 23 18:02:11 worker-2 kubelet[1290]: I1023 18:02:11.104 kubelet.go:2412] "Starting kubelet"',
-          'Oct 23 23:40:55 worker-2 kubelet[1290]: W1023 23:40:55.871 eviction_manager.go:300] "Eviction manager: threshold met" signal="nodefs.available" observed="3.9Gi" threshold="15%"',
+          `${kubelet(started, "I", 104)} kubelet.go:2412] "Starting kubelet"`,
+          `${kubelet(full, "W", 871)} eviction_manager.go:300] "Eviction manager: threshold met" signal="nodefs.available" observed="3.9Gi" threshold="15%"`,
         ],
       };
       w.addHost("worker-1", {
@@ -527,15 +531,20 @@
         motd: "worker-2 (training-cluster)\n\n  Usage of /:   92.3% of 50GB   ⚠",
         files: {
           "/var/log/app/debug.log": {
-            content: IG.t("2026-10-23T23:59:59Z DEBUG dump request payload size=1048576 (repeated)\n…（中略）…\n"),
+            content: IG.t("{0} DEBUG dump request payload size=1048576 (repeated)\n…（中略）…\n", {
+              0: IG.strftime("%FT%TZ", w.now() - 60e3),
+            }),
             size: 38 * 1024 ** 3,
           },
           "/var/log/app/app.log": {
-            content: "2026-10-23T23:59:59Z INFO billing-agent heartbeat\n",
+            content: IG.strftime("%FT%TZ INFO billing-agent heartbeat\n", w.now() - 90e3),
             size: 12 * 1024 ** 2,
           },
           "/var/log/syslog": {
-            content: "Oct 24 00:00:01 worker-2 CRON[4412]: (root) CMD (logrotate /etc/logrotate.conf)\n",
+            content: IG.strftime(
+              "%b %d 00:00:01 worker-2 CRON[4412]: (root) CMD (logrotate /etc/logrotate.conf)\n",
+              w.now(),
+            ),
             size: 84 * 1024 ** 2,
           },
           "/etc/logrotate.d/app": IG.t(

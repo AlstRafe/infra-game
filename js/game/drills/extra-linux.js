@@ -228,9 +228,9 @@ IG.addExtras({
           r: "shadow",
         },
         {
-          q: "ユーザー `bob` のアカウントを 2026-12-31 で失効させるコマンドを入力してください。",
-          a: "chage -E 2026-12-31 bob",
-          ok: [/^(sudo )?chage (-E|--expiredate)[ =]2026-12-31 bob$/],
+          q: "ユーザー `bob` のアカウントを 2030-12-31 で失効させるコマンドを入力してください。",
+          a: "chage -E 2030-12-31 bob",
+          ok: [/^(sudo )?chage (-E|--expiredate)[ =]2030-12-31 bob$/],
           x: "`chage -l bob` で現在の設定を確認できます。`-M` は最大パスワード有効日数です。",
           r: "shadow",
         },

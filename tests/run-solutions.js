@@ -34,6 +34,23 @@ for (const m of IG.missions) {
     [...h.vfs.nodes].filter(([, n]) => n.type === "d" && !(n.mode & 0o100)).map(([p]) => `${h.name}:${p}`),
   );
   const early = s.done.map((d, i) => (d ? i + 1 : 0)).filter(Boolean);
+  // what the servers' logs tell happened in the last days: a date written into a mission is older every day
+  const now = s.world.now();
+  const told = Object.values(s.world.hosts).flatMap((h) => [
+    ...Object.values(h.journal)
+      .flat()
+      .map((l) => [l, IG.util.stampTime(l, now)]),
+    ...[...h.vfs.nodes]
+      .filter(([p, n]) => p.startsWith("/var/log/") && typeof n.content === "string")
+      .flatMap(([, n]) => n.content.split("\n"))
+      .map((l) => [
+        l,
+        Date.parse(
+          `${(/^20\d\d[-/]\d\d[-/]\d\d[T ]\d\d:\d\d:\d\d/.exec(l) || [""])[0].replace(/\//g, "-").replace(" ", "T")}Z`,
+        ),
+      ]),
+  ]);
+  const stale = told.filter(([, t]) => t < now - 2 * 86400e3 || t > now + 60e3).map(([l]) => l);
   const log = [];
   for (const step of m.solution || []) {
     IG.clock.offset += 15000; // let transient states (ContainerCreating, ErrImagePull) settle
@@ -41,11 +58,11 @@ for (const m of IG.missions) {
     const r = s.run(cmd);
     log.push(`$ ${cmd}\n${r.res.out}${r.res.code ? `\n[exit ${r.res.code}]` : ""}`);
   }
-  const ok = (m.sandbox ? true : s.completed && !early.length) && !shut.length;
+  const ok = (m.sandbox ? true : s.completed && !early.length) && !shut.length && !stale.length;
   if (!ok) failed++;
   const mark = ok ? "PASS" : "FAIL";
   console.log(
-    `${mark}  ${m.id.padEnd(10)} ${m.title}${early.length ? `  (already done at start: ${early})` : ""}${!m.sandbox && !s.completed ? `  (incomplete: ${s.done.map((d, i) => (d ? "" : i + 1)).filter(Boolean)})` : ""}${shut.length ? `  (directories without x: ${shut.join(" ")})` : ""}`,
+    `${mark}  ${m.id.padEnd(10)} ${m.title}${early.length ? `  (already done at start: ${early})` : ""}${!m.sandbox && !s.completed ? `  (incomplete: ${s.done.map((d, i) => (d ? "" : i + 1)).filter(Boolean)})` : ""}${shut.length ? `  (directories without x: ${shut.join(" ")})` : ""}${stale.length ? `  (not of these days: ${stale.join(" / ")})` : ""}`,
   );
   if (!ok || verbose) console.log(log.map((l) => "    " + l.replace(/\n/g, "\n    ")).join("\n"));
 }

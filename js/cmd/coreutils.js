@@ -1,6 +1,6 @@
 /* GNU coreutils-style file commands: ls cp mv rm mkdir rmdir touch ln readlink realpath stat
  * file chmod chown chgrp du df cat tac head tail wc tee basename dirname mktemp truncate dd
- * fallocate tree find md5sum/sha*sum base64 seq yes sleep date env/printenv whoami id groups
+ * fallocate tree find md5sum/sha*sum base64 seq yes sleep env/printenv whoami id groups
  * uname hostname uptime nproc and the editor launchers (vi/vim/nano/less). */
 (function (IG) {
   "use strict";
@@ -98,11 +98,14 @@
     return s;
   }
   IG.modeStr = modeStr;
-  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  function lsTime(t, now) {
-    const d = new Date(t);
+  /** ls -l's time: the clock for the last half year, else the year; or in the way --time-style asks for. */
+  function lsTime(t, now, zone, style) {
+    if (style === "full-iso") return IG.strftime("%F %T.%N %z", t, zone);
+    if (style === "long-iso") return IG.strftime("%F %R", t, zone);
+    if (style && style.startsWith("+")) return IG.strftime(style.slice(1), t, zone);
     const recent = now - t < 182 * 86400e3 && t <= now + 3600e3;
-    return `${MON[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2)} ${recent ? d.toISOString().slice(11, 16) : " " + d.getUTCFullYear()}`;
+    if (style === "iso") return IG.strftime(recent ? "%m-%d %R" : "%F ", t, zone);
+    return IG.strftime(recent ? "%b %e %R" : "%b %e  %Y", t, zone);
   }
   function human(n, si) {
     const u = ["", "K", "M", "G", "T"];
@@ -213,8 +216,16 @@
     const useColor = color(ctx, f);
     const all = f.a || f.all,
       almost = f.A || f["almost-all"];
-    const long = f.l || f.n || f.g || f.o;
-    const now = ctx.world.now();
+    const long = f.l || f.n || f.g || f.o || f["full-time"];
+    const now = ctx.world.now(),
+      zone = IG.zoneFor(ctx, now);
+    const style = f["full-time"] ? "full-iso" : f["time-style"];
+    if (style && !/^(\+|(full-|long-)?iso$|locale$)/.test(style))
+      return {
+        stdout: "",
+        stderr: `ls: invalid argument ‘${style}’ for ‘time style’\nValid arguments are:\n  - [posix-]full-iso\n  - [posix-]long-iso\n  - [posix-]iso\n  - [posix-]locale\n  - +FORMAT (e.g., +%H:%M) for a 'date'-style format\nTry 'ls --help' for more information.\n`,
+        code: 2,
+      };
     const targets = pos.length ? pos : ["."];
     const files = [],
       dirs = [];
@@ -267,7 +278,7 @@
       if (!f.g) parts.push(user.padEnd(cols.user));
       if (!f.o) parts.push(grp.padEnd(cols.group));
       if (f.Z || f.context) parts.push(secon(e));
-      parts.push(sz.padStart(cols.size), lsTime(n.mtime, now), name);
+      parts.push(sz.padStart(cols.size), lsTime(n.mtime, now, zone, style), name);
       return parts.join(" ");
     };
     const colsFor = (list) => ({
@@ -423,7 +434,28 @@
       o.e("touch: missing file operand\nTry 'touch --help' for more information.");
       return o.r();
     }
-    const when = f.d || f.date ? parseDate(f.d || f.date, ctx.world.now()) : ctx.world.now();
+    const now = ctx.world.now(),
+      zone = IG.zoneFor(ctx, now);
+    let when = now;
+    if (f.t !== undefined) {
+      // touch -t [[CC]YY]MMDDhhmm[.ss]
+      const m = /^(\d\d)?(\d\d)?(\d\d)(\d\d)(\d\d)(\d\d)(?:\.(\d\d))?$/.exec(String(f.t));
+      const year = !m || !m[1] ? new Date(now).getUTCFullYear() : m[2] ? +(m[1] + m[2]) : 2000 + +m[1];
+      when = m ? IG.parseDate(`${year}-${m[3]}-${m[4]} ${m[5]}:${m[6]}:${m[7] || "00"}`, now, zone) : NaN;
+      if (isNaN(when)) return { stdout: "", stderr: `touch: invalid date format ‘${f.t}’\n`, code: 1 };
+    } else if (f.r || f.reference) {
+      const n = ctx.vfs.node(ctx.resolve(f.r || f.reference));
+      if (!n)
+        return {
+          stdout: "",
+          stderr: `touch: failed to get attributes of '${f.r || f.reference}': No such file or directory\n`,
+          code: 1,
+        };
+      when = n.mtime;
+    } else if (f.d || f.date) {
+      when = IG.parseDate(f.d || f.date, now, zone);
+      if (isNaN(when)) return { stdout: "", stderr: `touch: invalid date format ‘${f.d || f.date}’\n`, code: 1 };
+    }
     for (const t of pos) {
       const p = ctx.resolve(t);
       const fs = ctx.vfs;
@@ -890,7 +922,8 @@
       const size = n.type === "d" ? 4096 : fs.fileSize(n);
       const uid = (ctx.host.users[n.owner] || { uid: 0 }).uid,
         gid = (ctx.host.groups[n.group] || { gid: 0 }).gid;
-      const ts = new Date(n.mtime).toISOString().replace("T", " ").replace("Z", "000000 +0000");
+      const time = (t) => IG.strftime("%F %T.%N %z", t, IG.zoneFor(ctx, t));
+      const ts = time(n.mtime);
       const kind =
         n.type === "d"
           ? "directory"
@@ -905,7 +938,7 @@
         o.o(
           fmt
             .replace(
-              /%([aAUGugsnFyYiNhb%])/g,
+              /%([aAUGugsnFxXyYzZiNhb%])/g,
               (m, k) =>
                 ({
                   "a": (n.mode & 0o7777).toString(8),
@@ -917,8 +950,12 @@
                   "s": size,
                   "n": t,
                   "F": kind,
+                  "x": ts,
+                  "X": Math.floor(n.mtime / 1000),
                   "y": ts,
                   "Y": Math.floor(n.mtime / 1000),
+                  "z": time(n.ctime || n.mtime),
+                  "Z": Math.floor((n.ctime || n.mtime) / 1000),
                   "i": inode(p),
                   "N": n.type === "l" ? `'${t}' -> '${n.target}'` : `'${t}'`,
                   "h": 1,
@@ -931,7 +968,7 @@
         continue;
       }
       o.o(
-        `  File: ${t}${n.type === "l" ? " -> " + n.target : ""}\n  Size: ${String(size).padEnd(10)}\tBlocks: ${String(Math.ceil(size / 4096) * 8).padEnd(10)} IO Block: 4096   ${kind}\nDevice: 10301h/66305d\tInode: ${String(inode(p)).padEnd(11)} Links: ${n.type === "d" ? 2 : 1}\nAccess: (${(n.mode & 0o7777).toString(8).padStart(4, "0")}/${modeStr(n)})  Uid: (${String(uid).padStart(5)}/${n.owner.padStart(8)})   Gid: (${String(gid).padStart(5)}/${n.group.padStart(8)})\nAccess: ${ts}\nModify: ${ts}\nChange: ${new Date(n.ctime || n.mtime).toISOString().replace("T", " ").replace("Z", "000000 +0000")}\n Birth: -\n`,
+        `  File: ${t}${n.type === "l" ? " -> " + n.target : ""}\n  Size: ${String(size).padEnd(10)}\tBlocks: ${String(Math.ceil(size / 4096) * 8).padEnd(10)} IO Block: 4096   ${kind}\nDevice: 10301h/66305d\tInode: ${String(inode(p)).padEnd(11)} Links: ${n.type === "d" ? 2 : 1}\nAccess: (${(n.mode & 0o7777).toString(8).padStart(4, "0")}/${modeStr(n)})  Uid: (${String(uid).padStart(5)}/${n.owner.padStart(8)})   Gid: (${String(gid).padStart(5)}/${n.group.padStart(8)})\nAccess: ${ts}\nModify: ${ts}\nChange: ${time(n.ctime || n.mtime)}\n Birth: -\n`,
       );
     }
     return o.r();
@@ -1507,171 +1544,6 @@
   C.false = () => ({ stdout: "", stderr: "", code: 1 });
 
   /* ================================================================ identity & system info */
-  function parseDate(s, now) {
-    if (!s) return now;
-    const t = String(s).trim();
-    if (/^@\d+$/.test(t)) return Number(t.slice(1)) * 1000;
-    let m;
-    if (t === "now") return now;
-    if (t === "yesterday") return now - 86400e3;
-    if (t === "tomorrow") return now + 86400e3;
-    if ((m = t.match(/^([+-]?\d+)\s*(second|minute|hour|day|week|month|year)s?(\s+ago)?$/))) {
-      const mult = {
-        second: 1e3,
-        minute: 60e3,
-        hour: 3600e3,
-        day: 86400e3,
-        week: 7 * 86400e3,
-        month: 30 * 86400e3,
-        year: 365 * 86400e3,
-      }[m[2]];
-      return now + Number(m[1]) * mult * (m[3] ? -1 : 1);
-    }
-    if ((m = t.match(/^(\d+)\s*(second|minute|hour|day|week)s?\s+ago$/)))
-      return now - Number(m[1]) * { second: 1e3, minute: 60e3, hour: 3600e3, day: 86400e3, week: 7 * 86400e3 }[m[2]];
-    const d = Date.parse(
-      t.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(t) || /^\d{4}-\d\d-\d\d$/.test(t) ? "" : "Z"),
-    );
-    return isNaN(d) ? NaN : d;
-  }
-  IG.parseDate = parseDate;
-  function strftime(fmt, t, utc = true) {
-    const d = new Date(t);
-    const g = utc
-      ? {
-          Y: d.getUTCFullYear(),
-          m: d.getUTCMonth(),
-          d: d.getUTCDate(),
-          H: d.getUTCHours(),
-          M: d.getUTCMinutes(),
-          S: d.getUTCSeconds(),
-          w: d.getUTCDay(),
-        }
-      : null;
-    const p = (n, w = 2) => String(n).padStart(w, "0");
-    const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    const MONTHS = [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ];
-    const jan1 = Date.UTC(g.Y, 0, 1);
-    return fmt.replace(/%([%a-zA-Z:]|:z)/g, (m, k) => {
-      switch (k) {
-        case "Y":
-          return g.Y;
-        case "y":
-          return p(g.Y % 100);
-        case "m":
-          return p(g.m + 1);
-        case "d":
-          return p(g.d);
-        case "e":
-          return String(g.d).padStart(2);
-        case "H":
-          return p(g.H);
-        case "I":
-          return p(((g.H + 11) % 12) + 1);
-        case "M":
-          return p(g.M);
-        case "S":
-          return p(g.S);
-        case "p":
-          return g.H < 12 ? "AM" : "PM";
-        case "F":
-          return `${g.Y}-${p(g.m + 1)}-${p(g.d)}`;
-        case "T":
-          return `${p(g.H)}:${p(g.M)}:${p(g.S)}`;
-        case "R":
-          return `${p(g.H)}:${p(g.M)}`;
-        case "D":
-          return `${p(g.m + 1)}/${p(g.d)}/${p(g.Y % 100)}`;
-        case "a":
-          return DAYS[g.w].slice(0, 3);
-        case "A":
-          return DAYS[g.w];
-        case "b":
-        case "h":
-          return MONTHS[g.m].slice(0, 3);
-        case "B":
-          return MONTHS[g.m];
-        case "s":
-          return Math.floor(t / 1000);
-        case "N":
-          return p(Math.floor(t % 1000) * 1e6, 9);
-        case "j":
-          return p(Math.floor((t - jan1) / 86400e3) + 1, 3);
-        case "u":
-          return g.w || 7;
-        case "w":
-          return g.w;
-        case "Z":
-          return "UTC";
-        case "z":
-          return "+0000";
-        case ":z":
-          return "+00:00";
-        case "n":
-          return "\n";
-        case "t":
-          return "\t";
-        case "%":
-          return "%";
-        case "c":
-          return `${DAYS[g.w].slice(0, 3)} ${MONTHS[g.m].slice(0, 3)} ${String(g.d).padStart(2)} ${p(g.H)}:${p(g.M)}:${p(g.S)} ${g.Y}`;
-        case "x":
-          return `${p(g.m + 1)}/${p(g.d)}/${p(g.Y % 100)}`;
-        case "X":
-          return `${p(g.H)}:${p(g.M)}:${p(g.S)}`;
-        case "V": {
-          const dt = new Date(Date.UTC(g.Y, g.m, g.d));
-          const day = dt.getUTCDay() || 7;
-          dt.setUTCDate(dt.getUTCDate() + 4 - day);
-          const y1 = Date.UTC(dt.getUTCFullYear(), 0, 1);
-          return p(Math.ceil(((dt.getTime() - y1) / 86400e3 + 1) / 7));
-        }
-      }
-      return m;
-    });
-  }
-  IG.strftime = strftime;
-  C.date = (argv, ctx) => {
-    const { f, pos } = opts(argv, "ds", ["date", "set", "iso-8601", "rfc-3339"]);
-    const o = out();
-    let t = ctx.world.now();
-    if (f.s || f.set) {
-      if (ctx.user !== "root") {
-        o.e(`date: cannot set date: Operation not permitted`);
-      } else o.e(IG.t("ℹ 訓練環境では時刻の変更は反映されません（timedatectl / chrony が管理）。"), 0);
-    }
-    if (f.d || f.date) {
-      t = parseDate(f.d || f.date, t);
-      if (isNaN(t)) {
-        o.e(`date: invalid date ‘${f.d || f.date}’`);
-        return o.r();
-      }
-    }
-    if (f.r) {
-      const n = ctx.vfs.node(ctx.resolve(f.r));
-      if (n) t = n.mtime;
-    }
-    const fmt = pos.find((x) => x.startsWith("+"));
-    if (fmt) o.o(strftime(fmt.slice(1), t) + "\n");
-    else if (f["iso-8601"] !== undefined || f.I)
-      o.o(strftime(f["iso-8601"] === "seconds" ? "%Y-%m-%dT%H:%M:%S+00:00" : "%Y-%m-%d", t) + "\n");
-    else if (f.R || f["rfc-email"]) o.o(strftime("%a, %d %b %Y %H:%M:%S +0000", t) + "\n");
-    else o.o(strftime("%a %b %e %H:%M:%S %Z %Y", t).replace(/ {2}(\d) /, "  $1 ") + "\n");
-    return o.r();
-  };
   C.whoami = (argv, ctx) =>
     ctx.pod && ctx.pod.openshift
       ? { stdout: "", stderr: "whoami: cannot find name for user ID 1000680000\n", code: 1 }
@@ -1765,11 +1637,18 @@
     const days = Math.floor(up / 86400e3),
       hrs = Math.floor((up % 86400e3) / 3600e3),
       mins = Math.floor((up % 3600e3) / 60e3);
-    if (argv.includes("-p") || argv.includes("--pretty"))
-      return `up ${days ? `${days} day${days > 1 ? "s" : ""}, ` : ""}${hrs} hour${hrs === 1 ? "" : "s"}, ${mins} minute${mins === 1 ? "" : "s"}`;
-    if (argv.includes("-s") || argv.includes("--since")) return strftime("%F %T", h.bootAt);
+    if (argv.includes("-p") || argv.includes("--pretty")) {
+      const parts = [
+        [Math.floor(days / 7), "week"],
+        [days % 7, "day"],
+        [hrs, "hour"],
+        [mins, "minute"],
+      ].filter(([n]) => n);
+      return `up ${parts.map(([n, unit]) => `${n} ${unit}${n === 1 ? "" : "s"}`).join(", ") || "0 minutes"}`;
+    }
+    if (argv.includes("-s") || argv.includes("--since")) return IG.strftime("%F %T", h.bootAt);
     const load = h.loadavg();
-    return ` ${strftime("%T", ctx.world.now())} up ${days ? `${days} days, ` : ""}${String(hrs).padStart(2)}:${String(mins).padStart(2, "0")},  ${ctx.shell.stack.filter((s) => s.host === h.name).length} user,  load average: ${load.map((x) => x.toFixed(2)).join(", ")}`;
+    return ` ${IG.strftime("%T", ctx.world.now(), IG.zoneFor(ctx, ctx.world.now()))} up ${days ? `${days} days, ` : ""}${String(hrs).padStart(2)}:${String(mins).padStart(2, "0")},  ${ctx.shell.stack.filter((s) => s.host === h.name).length} user,  load average: ${load.map((x) => x.toFixed(2)).join(", ")}`;
   };
   C.env = (argv, ctx) => {
     const e = Object.assign({}, ctx.env);

@@ -17,8 +17,8 @@ ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
 const IG = ctx.IG;
 
-function fresh() {
-  IG.clock.offset = 0;
+function fresh(at) {
+  IG.clock.offset = at ? at - Date.now() : 0;
   const w = new IG.World();
   w.addHost("srv1", {
     user: "ubuntu",
@@ -1396,14 +1396,137 @@ const T = [
   ["journalctl -n 1 -r", "sudo journalctl -r -n 1 | wc -l", { out: "1" }],
 ];
 
+/* The same, at a time of its own: lines of the journal have no year, and a zone has its summer time. */
+const NEW_YEAR = Date.UTC(2027, 0, 1, 3, 0, 0);
+const AT = [
+  [
+    "journal: --since on New Year's Day",
+    ["sudo systemctl restart cron", "journalctl -u cron --since '1 hour ago' -o cat"],
+    /Started cron/,
+  ],
+  [
+    "journal: last year's lines are last year's",
+    ["ssh srv1", "sudo journalctl --until '2026-12-31 23:59' -k -o short-iso | head -1 | cut -c1-4"],
+    /2026$/,
+  ],
+  ["journal: --since today", "journalctl --since tomorrow", "-- No entries --"],
+  [
+    "journal: --since in words it does not know",
+    "journalctl --since soon",
+    { err: "Failed to parse timestamp: soon", code: 1 },
+  ],
+  ["journal: --since -10min", ["logger hello", "journalctl --since -10min -t operator -o cat"], "hello"],
+  ["date", "date", "Fri Jan  1 03:00:05 UTC 2027"],
+  ["date TZ=", "TZ=Asia/Tokyo date '+%F %R %Z %z'", "2027-01-01 12:00 JST +0900"],
+  ["date TZ=JST-9", "TZ=JST-9 date +%R%Z", "12:00JST"],
+  [
+    "date summer and winter",
+    "for t in 1798761600 1782864000; do TZ=America/New_York date -d @$t +%Z%z; done",
+    "EST-0500\nEDT-0400",
+  ],
+  [
+    "date in the server's zone",
+    ["sudo timedatectl set-timezone Asia/Tokyo", "date +%H%Z; date -u +%H%Z; timedatectl | grep zone"],
+    /^12JST\n03UTC\n +Time zone: Asia\/Tokyo \(JST, \+0900\)$/,
+  ],
+  [
+    "journal in the server's zone",
+    ["sudo timedatectl set-timezone Asia/Tokyo", "logger hi", "journalctl -t operator -n 1"],
+    /^Jan 01 12:00:10 /,
+  ],
+  [
+    "date words",
+    "for d in today yesterday tomorrow 'last month' 'next week' '2 days ago' '-1 day' '1 week'; do date -d \"$d\" +%F; done",
+    "2027-01-01\n2026-12-31\n2027-01-02\n2026-12-01\n2027-01-08\n2026-12-30\n2026-12-31\n2027-01-08",
+  ],
+  [
+    "date weekdays",
+    "for d in friday monday 'next friday' 'last friday'; do date -d \"$d\" +%F; done",
+    "2027-01-01\n2027-01-04\n2027-01-08\n2026-12-25",
+  ],
+  [
+    "date with a time",
+    "date -d 'yesterday 10:30' '+%F %T'; date -d '2026-12-31 +1 day' +%F; date -d '9pm' +%H",
+    "2026-12-31 10:30:00\n2027-01-01\n21",
+  ],
+  [
+    "date month names",
+    "date -d 'Dec 25' +%F; date -d '25 dec 2025' +%F; date -d 'Jan 5, 2027 08:00' '+%F %R'",
+    "2027-12-25\n2025-12-25\n2027-01-05 08:00",
+  ],
+  ["date zone in the text", "date -u -d '2027-01-01 09:00 +0900' +%FT%TZ", "2027-01-01T00:00:00Z"],
+  ["date no such day", "date -d 2026-02-30", { err: "date: invalid date ‘2026-02-30’", code: 1 }],
+  [
+    "date ISO",
+    "date -I; date -Iseconds; date --rfc-3339=date; date -R",
+    "2027-01-01\n2027-01-01T03:00:05+00:00\n2027-01-01\nFri, 01 Jan 2027 03:00:05 +0000",
+  ],
+  [
+    "date -I in a word it does not know",
+    "date -Iweeks",
+    { err: /^date: invalid argument ‘weeks’ for ‘--iso-8601’/, code: 1 },
+  ],
+  ["date weeks of the year", "date +%G-W%V-%u; date -d 2027-12-31 +%j.%U.%W", "2026-W53-5\n365.52.52"],
+  ["date padding", "date '+%-d|%_d|%e|%3d|%^a|%q'", "1| 1| 1|001|FRI|1"],
+  ["date -s without root", "date -s 10:00", { err: "date: cannot set date: Operation not permitted", code: 1 }],
+  [
+    "touch -t and ls's styles",
+    [
+      "touch -t 202612010900 a",
+      "ls -l --time-style=long-iso a | cut -d' ' -f6,7; ls -l --time-style=+%s a | cut -d' ' -f6",
+    ],
+    "2026-12-01 09:00\n1796115600",
+  ],
+  ["touch -d bad", "touch -d someday a", { err: "touch: invalid date format ‘someday’", code: 1 }],
+  ["find -newermt", ["touch -d '3 days ago' old", "touch new", "find . -name '[on]*' -newermt yesterday"], "./new"],
+  [
+    "systemctl list-timers",
+    "systemctl list-timers | sed -n 2p",
+    /^Fri 2027-01-01 06:41:12 UTC 3h 41min left Thu 2026-12-31 06:41:12 UTC 20h ago/,
+  ],
+  ["uptime -p", "uptime -p", "up 1 week, 5 days, 3 hours"],
+  ["last -n", "last -n 1 | grep -c pts", "1"],
+  [
+    "chage",
+    ["sudo useradd -m bob", "sudo chage -M 90 -I 14 -E 2027-12-31 bob", "sudo chage -l bob | cut -f2- | tr -d '\\t'"],
+    /^: Jan 01, 2027\n: Apr 01, 2027\n: Apr 15, 2027\n: Dec 31, 2027\n/,
+  ],
+  [
+    "chage in /etc/shadow",
+    ["sudo useradd -m bob", "sudo chage -M 90 -E 2027-12-31 bob", "sudo grep ^bob /etc/shadow | cut -d: -f3-8"],
+    "20819:0:90:7::21183",
+  ],
+  [
+    "chage -d 0",
+    ["sudo useradd -m bob", "sudo chage -d 0 bob", "sudo chage -l bob | head -1"],
+    /password must be changed$/,
+  ],
+  [
+    "chage bad date",
+    ["sudo useradd -m bob", "sudo chage -E someday bob"],
+    { err: "chage: invalid date 'someday'", code: 2 },
+  ],
+  [
+    "an expired account",
+    ["sudo useradd -m -s /bin/bash bob", "sudo usermod -e 2026-12-31 bob", "sudo su - bob"],
+    { err: /^Your account has expired/, code: 1 },
+  ],
+  [
+    "an account that expires later",
+    ["sudo useradd -m -s /bin/bash -e 2027-12-31 bob", "sudo su - bob -c whoami"],
+    "bob",
+  ],
+  ["passwd -S", ["sudo passwd -x 60 operator", "sudo passwd -S operator"], "operator P 12/02/2026 0 60 7 -1"],
+];
+
 const args = process.argv.slice(2);
 const verbose = args.includes("-v");
 const filter = args.find((a) => !a.startsWith("-"));
 let pass = 0,
   fail = 0;
-for (const [name, cmds, expect] of T) {
+for (const [name, cmds, expect, at] of [...T, ...AT.map((row) => [...row, NEW_YEAR])]) {
   if (filter && !name.includes(filter)) continue;
-  const { sh } = fresh();
+  const { sh } = fresh(at);
   const list = Array.isArray(cmds) ? cmds : [cmds];
   let r;
   let crash = null;

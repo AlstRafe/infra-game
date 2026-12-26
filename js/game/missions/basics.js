@@ -3,27 +3,35 @@
   "use strict";
   const HOME = "/home/operator";
 
-  const appLog = [];
   const svc = ["api-gateway", "payment", "auth", "search", "payment", "api-gateway", "search"];
-  for (let i = 0; i < 42; i++) {
-    const s = svc[i % svc.length];
-    const t = `2026-10-24T00:${String(10 + Math.floor(i / 2)).padStart(2, "0")}:${String((i * 17) % 60).padStart(2, "0")}Z`;
-    let level = "INFO ",
-      msg = `GET /v1/${s === "search" ? "items?q=router" : s === "auth" ? "token" : s === "payment" ? "charge" : "health"} 200 ${10 + (i % 7) * 3}ms`;
-    if (s === "payment" && i % 3 !== 0) {
-      level = "ERROR";
-      msg = "POST /v1/charge 502 upstream timed out (card-network:443)";
+  /** The application's log of the last 21 minutes, and the end of the file before it. */
+  const appLog = (now) => {
+    const lines = [];
+    const start = now - (now % 60e3) - 21 * 60e3;
+    for (let i = 0; i < 42; i++) {
+      const s = svc[i % svc.length];
+      const t = IG.strftime("%FT%TZ", start + (Math.floor(i / 2) * 60 + ((i * 17) % 60)) * 1000);
+      let level = "INFO ",
+        msg = `GET /v1/${s === "search" ? "items?q=router" : s === "auth" ? "token" : s === "payment" ? "charge" : "health"} 200 ${10 + (i % 7) * 3}ms`;
+      if (s === "payment" && i % 3 !== 0) {
+        level = "ERROR";
+        msg = "POST /v1/charge 502 upstream timed out (card-network:443)";
+      }
+      if (s === "auth" && i % 13 === 2) {
+        level = "ERROR";
+        msg = "POST /v1/token 500 redis connection reset";
+      }
+      if (s === "search" && i % 11 === 3) {
+        level = "WARN ";
+        msg = "slow query 1840ms";
+      }
+      lines.push(`${t} ${level} [${s}] ${msg}`);
     }
-    if (s === "auth" && i % 13 === 2) {
-      level = "ERROR";
-      msg = "POST /v1/token 500 redis connection reset";
-    }
-    if (s === "search" && i % 11 === 3) {
-      level = "WARN ";
-      msg = "slow query 1840ms";
-    }
-    appLog.push(`${t} ${level} [${s}] ${msg}`);
-  }
+    return {
+      "/var/log/app/app.log": lines.join("\n") + "\n",
+      "/var/log/app/app.log.1": IG.strftime("%FT%TZ INFO  [api-gateway] rotated\n", start - 1000),
+    };
+  };
 
   IG.registerMission({
     id: "basics-01",
@@ -49,8 +57,7 @@
           "# 当番手順書（抜粋）\n\n1. アプリのログは /var/log/app/app.log にある\n2. grep で ERROR の行だけを抜き出し、どのサービス（[ ] の中）が多いか調べる\n3. 原因と思われるサービス名を ~/report.txt に1行で書いて報告する\n   例: echo サービス名 > ~/report.txt\n",
         ),
         [HOME + "/.bash_history"]: "",
-        "/var/log/app/app.log": appLog.join("\n") + "\n",
-        "/var/log/app/app.log.1": "2026-10-23T23:59:59Z INFO  [api-gateway] rotated\n",
+        ...appLog(w.now()),
       });
     },
     objectives: [
@@ -124,9 +131,12 @@
     setup(w, B) {
       const conf =
         "server {\n    listn 80;\n    server_name portal.lab.local web-01;\n    root /var/www/portal;\n    index index.html;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n";
+      const night = w.now() - 9 * 3600e3; // the change of last night
+      const at = (s) => IG.strftime("%b %d %H:%M:%S", night + s * 1000);
       w.addHost("web-01", {
         user: "ubuntu",
         ip: "10.0.1.31",
+        osVersion: "24.04",
         services: { nginx: "failed", ssh: "active" },
         motd: "Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-1016-aws x86_64)\n\n  System load:  0.08   Memory usage: 21%   Processes: 112\n\n*** System restart required ***",
         files: {
@@ -137,16 +147,17 @@
           "/var/www/portal/index.html": IG.t(
             "<!doctype html><title>CoreLab Portal</title><h1>CoreLab 社内ポータル</h1><p>今日も安全運用で。</p>",
           ),
-          "/var/log/nginx/error.log":
-            '2026/10/23 22:47:10 [emerg] 2412#2412: unknown directive "listn" in /etc/nginx/conf.d/portal.conf:2\n',
-          "/home/ubuntu/CHANGELOG.txt": IG.t("2026-10-23 夜: portal.conf の listen を整理（担当: 佐藤）\n"),
+          "/var/log/nginx/error.log": `${IG.strftime("%Y/%m/%d %T", night)} [emerg] 2412#2412: unknown directive "listn" in /etc/nginx/conf.d/portal.conf:2\n`,
+          "/home/ubuntu/CHANGELOG.txt": IG.t("{0} 夜: portal.conf の listen を整理（担当: 佐藤）\n", {
+            0: IG.strftime("%F", night),
+          }),
         },
         journal: {
           nginx: [
-            "Oct 23 22:47:09 web-01 systemd[1]: Stopping nginx.service - A high performance web server...",
-            'Oct 23 22:47:10 web-01 nginx[2412]: nginx: [emerg] unknown directive "listn" in /etc/nginx/conf.d/portal.conf:2',
-            "Oct 23 22:47:10 web-01 systemd[1]: nginx.service: Control process exited, code=exited, status=1/FAILURE",
-            "Oct 23 22:47:10 web-01 systemd[1]: Failed to start nginx.service - A high performance web server.",
+            `${at(-1)} web-01 systemd[1]: Stopping nginx.service - A high performance web server...`,
+            `${at(0)} web-01 nginx[2412]: nginx: [emerg] unknown directive "listn" in /etc/nginx/conf.d/portal.conf:2`,
+            `${at(0)} web-01 systemd[1]: nginx.service: Control process exited, code=exited, status=1/FAILURE`,
+            `${at(0)} web-01 systemd[1]: Failed to start nginx.service - A high performance web server.`,
           ],
         },
         checks: {

@@ -147,6 +147,12 @@
         code: 1,
       };
     const u = h.users[target];
+    if (h.expired(target))
+      return {
+        stdout: "",
+        stderr: "Your account has expired; please contact your system administrator.\nsu: User account has expired\n",
+        code: 1,
+      };
     if (/nologin|false/.test(u.shell))
       return { stdout: "", stderr: "This account is currently not available.\n", code: 1 };
     if (cmd) return runAs(ctx, target, ["bash", "-c", cmd]);
@@ -190,7 +196,10 @@
   const USAGE = (cmd, what) => ({ stdout: "", stderr: `Usage: ${cmd} [options] ${what}\n`, code: 2 });
   C.useradd = (argv, ctx) => {
     if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("useradd") + "\n", code: 1 };
-    const { f, pos } = opts(argv, "sdGgucep", ["shell", "home-dir", "groups", "gid", "uid", "comment"]);
+    const { f, pos } = opts(argv, "sdGgucep", ["shell", "home-dir", "groups", "gid", "uid", "comment", "expiredate"]);
+    const until = f.e ?? f.expiredate;
+    if (until !== undefined && Number.isNaN(accountDay(until)))
+      return { stdout: "", stderr: `useradd: invalid date '${until}'\n`, code: 3 };
     const h = ctx.host;
     const name = pos[0];
     if (!name) return USAGE("useradd", "LOGIN");
@@ -215,6 +224,7 @@
       const g = h.groups[f.g || f.gid];
       if (g) h.users[name].gid = g.gid;
     }
+    if (until !== undefined) h.aging(name).expire = accountDay(until);
     h.syncAccounts();
     h.authLog(
       `useradd[${4000 + (U.hash(name) % 900)}]: new user: name=${name}, UID=${h.users[name].uid}, GID=${h.users[name].gid}, home=${h.users[name].home}, shell=${h.users[name].shell}, from=/dev/pts/0`,
@@ -239,12 +249,17 @@
   };
   C.usermod = (argv, ctx) => {
     if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("usermod") + "\n", code: 1 };
-    const { f, pos } = opts(argv, "sdGglcu", ["shell", "home", "groups", "gid", "login", "comment"]);
+    const { f, pos } = opts(argv, "sdGglcue", ["shell", "home", "groups", "gid", "login", "comment", "expiredate"]);
     const h = ctx.host;
     const name = pos[0];
     if (!name) return USAGE("usermod", "LOGIN");
     if (!h.users[name]) return { stdout: "", stderr: `usermod: user '${name}' does not exist\n`, code: 6 };
     const u = h.users[name];
+    const until = f.e ?? f.expiredate;
+    if (until !== undefined) {
+      if (Number.isNaN(accountDay(until))) return { stdout: "", stderr: `usermod: invalid date '${until}'\n`, code: 3 };
+      h.aging(name).expire = accountDay(until);
+    }
     if (f.G || f.groups) {
       const gs = String(f.G || f.groups).split(",");
       const bad = gs.find((g) => !h.groups[g]);
@@ -346,7 +361,7 @@
   };
   C.passwd = (argv, ctx) => {
     const h = ctx.host;
-    const { f, pos } = opts(argv);
+    const { f, pos } = opts(argv, "nxwi");
     const target = pos[0] || ctx.user;
     if (pos[0] && pos[0] !== ctx.user && !root(ctx))
       return {
@@ -356,8 +371,19 @@
       };
     if (!h.users[target]) return { stdout: "", stderr: `passwd: user '${target}' does not exist\n`, code: 1 };
     const u = h.users[target];
-    if (f.S || f.status)
-      return `${target} ${u.locked ? "L" : u.password && !u.password.startsWith("!") && u.password !== "*" ? "P" : "NP"} 10/24/2026 0 99999 7 -1`;
+    const a = h.aging(target);
+    if (f.S || f.status) {
+      const has = u.password && !u.password.startsWith("!") && u.password !== "*";
+      const [mark, told] = u.locked
+        ? ["L", "Password locked."]
+        : has
+          ? ["P", "Password set, SHA512 crypt."]
+          : ["NP", "Empty password."];
+      const days = `${IG.strftime(h.osPretty.includes("22.04") ? "%m/%d/%Y" : "%F", a.last * 86400e3)} ${a.min} ${a.max} ${a.warn} ${a.inactive === "" ? -1 : a.inactive}`;
+      return h.os === "rhel"
+        ? `${target} ${{ L: "LK", P: "PS" }[mark] || mark} ${days} (${told})`
+        : `${target} ${mark} ${days}`;
+    }
     if (f.l || f.lock) {
       if (!root(ctx)) return { stdout: "", stderr: "passwd: Permission denied.\n", code: 1 };
       u.locked = true;
@@ -370,13 +396,20 @@
       h.syncAccounts();
       return `passwd: password changed.`;
     }
-    if (f.e || f.expire) {
+    const limits = { n: "min", x: "max", w: "warn", i: "inactive" };
+    const limit = Object.keys(limits).filter((k) => f[k] !== undefined);
+    if (f.e || f.expire || limit.length) {
       if (!root(ctx)) return { stdout: "", stderr: "passwd: Permission denied.\n", code: 1 };
-      u.expired = true;
+      const wrong = limit.find((k) => !/^-?\d+$/.test(String(f[k])));
+      if (wrong) return { stdout: "", stderr: `passwd: invalid numeric argument '${f[wrong]}'\n`, code: 3 };
+      if (f.e || f.expire) a.last = 0;
+      for (const k of limit) a[limits[k]] = Number(f[k]) < 0 ? (k === "x" ? 99999 : "") : Number(f[k]);
+      h.syncAccounts();
       return "passwd: password expiry information changed.";
     }
     if (ctx.hasStdin && f.stdin) {
       u.password = "$6$" + U.hex(ctx.stdin, 16) + "$";
+      a.last = U.day(ctx.world.now());
       h.syncAccounts();
       return "passwd: password updated successfully";
     }
@@ -406,19 +439,68 @@
         return;
       }
       h.users[u].password = "$6$" + U.hex(u + p, 16) + "$" + U.hex(p + u, 43);
+      h.aging(u).last = U.day(ctx.world.now());
     });
     h.syncAccounts();
     return o.r();
   };
+  /** A day as chage -E, chage -d and usermod -e take it: a date, or days since 1970; -1 and nothing are no day. */
+  const accountDay = (text) => {
+    const t = String(text).trim();
+    if (t === "" || t === "-1") return "";
+    if (/^\d+$/.test(t)) return Number(t);
+    const at = /^\d{4}-\d\d?-\d\d?$/.test(t) ? IG.parseDate(t.replace(/-(\d)(?=-|$)/g, "-0$1"), 0) : NaN;
+    return isNaN(at) ? NaN : U.day(at);
+  };
   C.chage = (argv, ctx) => {
-    const { f, pos } = opts(argv, "MmWEId");
+    const h = ctx.host;
+    const long = { lastday: "d", expiredate: "E", inactive: "I", mindays: "m", maxdays: "M", warndays: "W" };
+    const { f, pos } = opts(argv, "MmWEId", Object.keys(long));
+    for (const [name, short] of Object.entries(long)) if (f[name] !== undefined) f[short] = f[name];
     const u = pos[0];
     if (!u) return USAGE("chage", "LOGIN");
-    if (!ctx.host.users[u])
-      return { stdout: "", stderr: `chage: user '${u}' does not exist in /etc/passwd\n`, code: 1 };
-    if (f.l)
-      return `Last password change\t\t\t\t\t: Oct 12, 2026\nPassword expires\t\t\t\t\t: ${f.M ? "Jan 10, 2027" : "never"}\nPassword inactive\t\t\t\t\t: never\nAccount expires\t\t\t\t\t\t: never\nMinimum number of days between password change\t\t: 0\nMaximum number of days between password change\t\t: 99999\nNumber of days of warning before password expires\t: 7`;
+    if (!h.users[u]) return { stdout: "", stderr: `chage: user '${u}' does not exist in /etc/passwd\n`, code: 1 };
+    const a = h.aging(u);
+    if (f.l || f.list) {
+      if (!root(ctx) && u !== ctx.user) return { stdout: "", stderr: "chage: Permission denied.\n", code: 1 };
+      const day = (n) => IG.strftime("%b %d, %Y", n * 86400e3);
+      const must = a.last === 0 ? "password must be changed" : "";
+      const ends = a.max < 10000 ? a.last + a.max : null;
+      return [
+        `Last password change\t\t\t\t\t: ${must || day(a.last)}`,
+        `Password expires\t\t\t\t\t: ${must || (ends === null ? "never" : day(ends))}`,
+        `Password inactive\t\t\t\t\t: ${must || (ends === null || a.inactive === "" ? "never" : day(ends + a.inactive))}`,
+        `Account expires\t\t\t\t\t\t: ${a.expire === "" ? "never" : day(a.expire)}`,
+        `Minimum number of days between password change\t\t: ${a.min}`,
+        `Maximum number of days between password change\t\t: ${a.max}`,
+        `Number of days of warning before password expires\t: ${a.warn}`,
+      ].join("\n");
+    }
     if (!root(ctx)) return { stdout: "", stderr: "chage: Permission denied.\n", code: 1 };
+    const next = Object.assign({}, a);
+    for (const [k, field] of [
+      ["d", "last"],
+      ["E", "expire"],
+    ])
+      if (f[k] !== undefined) {
+        const n = accountDay(f[k] === true ? "x" : f[k]);
+        if (typeof n === "number" && isNaN(n))
+          return { stdout: "", stderr: `chage: invalid date '${f[k]}'\n`, code: 2 };
+        next[field] = n;
+      }
+    for (const [k, field, none] of [
+      ["m", "min", 0],
+      ["M", "max", 99999],
+      ["W", "warn", 7],
+      ["I", "inactive", ""],
+    ])
+      if (f[k] !== undefined) {
+        if (!/^-?\d+$/.test(String(f[k])))
+          return { stdout: "", stderr: `chage: invalid numeric argument '${f[k]}'\n`, code: 2 };
+        next[field] = Number(f[k]) < 0 ? none : Number(f[k]);
+      }
+    h.users[u].aging = next;
+    h.syncAccounts();
     return "";
   };
   C.getent = (argv, ctx) => {
@@ -495,12 +577,17 @@
   C.last = (argv, ctx) => {
     const h = ctx.host;
     const u = h.user;
-    const rows = [
+    const { f, pos } = opts(argv, "nf", ["limit"]);
+    const most = Number(f.n || f.limit || (argv.find((a) => /^-\d+$/.test(a)) || "").slice(1)) || Infinity;
+    const all = [
       `${u.padEnd(8)} pts/0        198.51.100.20    ${IG.strftime("%a %b %e %R", ctx.world.now() - 600e3)}   still logged in`,
       `${u.padEnd(8)} pts/0        198.51.100.20    ${IG.strftime("%a %b %e %R", ctx.world.now() - 86400e3)} - ${IG.strftime("%R", ctx.world.now() - 80000e3)}  (01:46)`,
       `reboot   system boot  ${h.kernel.padEnd(16)} ${IG.strftime("%a %b %e %R", h.bootAt)}   still running`,
     ];
-    return rows.join("\n") + `\n\nwtmp begins ${IG.strftime("%a %b %e %T %Y", h.bootAt - 30 * 86400e3)}`;
+    const rows = all.filter((l) => !pos.length || pos.includes(l.split(" ")[0])).slice(0, most);
+    return (
+      rows.map((l) => l + "\n").join("") + `\nwtmp begins ${IG.strftime("%a %b %e %T %Y", h.bootAt - 30 * 86400e3)}`
+    );
   };
   C.lastlog = (argv, ctx) =>
     "Username         Port     From             Latest\n" +
@@ -1523,13 +1610,54 @@
       " ",
     ),
   );
-  // systemd's "ago": 5s ago, 4min 10s ago, 3h 12min ago, 12 days ago
-  function agoText(ms) {
+  /** A line of the journal with its time in the zone of the command (the journal is kept in UTC). */
+  function local(ctx, line) {
+    const t = U.stampTime(line, ctx.world.now());
+    const zone = IG.zoneFor(ctx, t || 0);
+    return isNaN(t) || !zone.off ? line : IG.strftime("%b %d %T", t, zone) + line.replace(/^\w{3} +\d+ [\d:]{8}/, "");
+  }
+  // a time span as systemd writes it: 5s, 4min 10s, 12min, 3h 12min, 9h, 5 days, 1 week 5 days
+  function spanText(ms) {
     const t = Math.max(0, Math.round(ms / 1000));
-    if (t < 60) return `${t}s ago`;
-    if (t < 3600) return `${Math.floor(t / 60)}min ${t % 60}s ago`;
-    if (t < 86400) return `${Math.floor(t / 3600)}h ${Math.floor((t % 3600) / 60)}min ago`;
-    return `${Math.floor(t / 86400)} days ago`;
+    const many = (n, word) => (n ? ` ${n} ${word}${n > 1 ? "s" : ""}` : "");
+    const d = Math.floor(t / 86400);
+    if (d >= 30) return (many(Math.floor(d / 30), "month") + many(d % 30, "day")).trim();
+    if (d >= 7) return (many(Math.floor(d / 7), "week") + many(d % 7, "day")).trim();
+    if (d >= 2) return `${d} days`;
+    if (t >= 25 * 3600) return `1 day ${Math.floor(t / 3600) - 24}h`;
+    if (t >= 6 * 3600) return `${Math.floor(t / 3600)}h`;
+    if (t >= 3600) return `${Math.floor(t / 3600)}h ${Math.floor((t % 3600) / 60)}min`;
+    if (t >= 300) return `${Math.floor(t / 60)}min`;
+    if (t >= 60) return `${Math.floor(t / 60)}min ${t % 60}s`;
+    return `${t}s`;
+  }
+  const agoText = (ms) => `${spanText(ms)} ago`;
+  /** systemctl list-timers: the server's two daily timers, at their next and last times */
+  function timersTable(now, zone) {
+    const day = (t) => IG.strftime("%a %F %T %Z", t, zone(t));
+    const rows = [
+      [0, "logrotate"],
+      [6 * 3600e3 + 41 * 60e3 + 12e3, "apt-daily-upgrade"],
+    ]
+      .map(([at, unit]) => {
+        const next = now - ((now - Number(at)) % 86400e3) + 86400e3;
+        return { next, unit };
+      })
+      .sort((a, b) => a.next - b.next)
+      .map(({ next, unit }) => [
+        day(next),
+        `${spanText(next - now)} left`,
+        day(next - 86400e3),
+        agoText(now - next + 86400e3),
+        `${unit}.timer`,
+        `${unit}.service`,
+      ]);
+    const all = [["NEXT", "LEFT", "LAST", "PASSED", "UNIT", "ACTIVATES"], ...rows];
+    const wide = all[0].map((_, i) => Math.max(...all.map((r) => r[i].length)));
+    return (
+      all.map((r) => r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(wide[i]))).join(" ")).join("\n") +
+      "\n\n2 timers listed.\nPass --all to see loaded but inactive timers, too."
+    );
   }
   function svcStatus(ctx, h, s) {
     const st = h.svcState(s);
@@ -1542,8 +1670,10 @@
     lines2.push(
       `     Loaded: ${h.masked.has(s) ? "masked (Reason: Unit " + s + ".service is masked.)" : `loaded (${info.path || "/lib/systemd/system/" + s + ".service"}; ${enabled ? "enabled" : "disabled"}; vendor preset: enabled)`}`,
     );
-    const t0 = (h.since || {})[s] ?? (st === "active" ? h.bootAt + 2000 : ctx.world.now() - 240e3);
-    const since = `${IG.strftime("%a %F %T UTC", t0)}; ${agoText(ctx.world.now() - t0)}`;
+    // a state from before the mission began at the service's last line in the journal
+    const told = U.stampTime((h.journal[s] || []).slice(-1)[0] || "", ctx.world.now());
+    const t0 = (h.since || {})[s] ?? (st === "active" ? h.bootAt + 2000 : told || h.bornAt - 240e3);
+    const since = `${IG.strftime("%a %F %T %Z", t0, IG.zoneFor(ctx, t0))}; ${agoText(ctx.world.now() - t0)}`;
     lines2.push(
       `     Active: ${st === "active" ? `active (running) since ${since}` : st === "failed" ? `failed (Result: exit-code) since ${since}` : `inactive (dead)${h.journal[s] || (h.since || {})[s] ? " since " + since : ""}`}`,
     );
@@ -1562,7 +1692,7 @@
       }
     }
     const j = (h.journal[s] || []).slice(-10);
-    if (j.length) lines2.push("", ...j);
+    if (j.length) lines2.push("", ...j.map((l) => local(ctx, l)));
     if (changedOnDisk(h, s))
       lines2.splice(
         1,
@@ -1639,8 +1769,7 @@
       }
       return o.r();
     }
-    if (verb === "list-timers")
-      return "NEXT                        LEFT          LAST                        PASSED       UNIT                         ACTIVATES\nSun 2026-10-25 00:00:00 UTC 13h left      Sat 2026-10-24 00:00:00 UTC 10h ago      logrotate.timer              logrotate.service\nSun 2026-10-25 06:41:12 UTC 20h left      Sat 2026-10-24 06:41:12 UTC 3h 18min ago apt-daily-upgrade.timer      apt-daily-upgrade.service\n\n2 timers listed.\nPass --all to see loaded but inactive timers, too.";
+    if (verb === "list-timers") return timersTable(ctx.world.now(), (t) => IG.zoneFor(ctx, t));
     if (["reboot", "poweroff", "halt"].includes(verb)) return C.reboot([], ctx);
     if (["get-default"].includes(verb)) return "multi-user.target";
     if (!units.length) {
@@ -1959,7 +2088,6 @@
     for (const [k, v] of matches) if (k === "_SYSTEMD_UNIT" || k === "UNIT") a.push("-u", v);
     const base = journalBase(a, ctx);
     if (typeof base !== "object" || !base.stdout) return base;
-    const year = new Date(ctx.world.now()).getUTCFullYear();
     const unitOf = [].concat(...a.map((w, i) => (a[i - 1] === "-u" || a[i - 1] === "--unit" ? [w] : [])));
     let rows = base.stdout
       .replace(/\n$/, "")
@@ -1968,12 +2096,12 @@
       .map((l) => {
         const m = l.match(/^(\w{3} +\d+ \d\d:\d\d:\d\d) (\S+) ([^\s:[]+)(?:\[(\d+)\])?: (.*)$/);
         if (!m) return { raw: l };
-        const t = Date.parse(`${m[1]} ${year} UTC`);
+        const t = U.stampTime(l, ctx.world.now());
         return { l, t, host: m[2], ident: m[3], pid: m[4] || "", msg: m[5], prio: prioOf(m[5]) };
       });
     rows = rows.filter((r) => r.raw !== undefined || (r.prio >= pmin && r.prio <= pmax));
     if (until) {
-      const t = IG.parseDate(String(until), ctx.world.now());
+      const t = journalTime(until, ctx);
       if (isNaN(t)) return { stderr: `Failed to parse timestamp: ${until}\n`, code: 1 };
       rows = rows.filter((r) => r.raw !== undefined || isNaN(r.t) || r.t <= t);
     }
@@ -1992,7 +2120,7 @@
       rows = reverse ? rows.slice(0, k) : rows.slice(-k);
     } else if (end) rows = rows.slice(-1000);
     if (!rows.length) return Object.assign({}, base, { stdout: "-- No entries --\n" });
-    const iso = (t) => new Date(t).toISOString().replace(/\.\d+Z$/, "+0000");
+    const iso = (t) => IG.strftime("%FT%T%z", t, IG.zoneFor(ctx, t));
     const unit = (r) =>
       unitOf[0] ? unitOf[0].replace(/(\.service)?$/, ".service") : r.ident === "systemd" ? "init.scope" : "";
     const json = (r) => {
@@ -2025,12 +2153,33 @@
               ...Object.entries(json(r)).map(([k, v]) => `    ${k}=${v}`),
             ].join("\n");
           default:
-            return r.l;
+            return local(ctx, r.l);
         }
       })
       .filter((x) => x !== null)
       .join("\n");
     return Object.assign({}, base, { stdout: text + "\n" });
+  };
+  /** A time as --since and --until take it (man systemd.time): "today" and "yesterday" begin at midnight, "09:30" is
+   *  today's, "-1h" and "1 hour ago" count back. */
+  const journalTime = (text, ctx) => {
+    const now = ctx.world.now();
+    const zone = IG.zoneFor(ctx, now);
+    const t = String(text).trim();
+    const midnight = IG.parseDate("midnight", now, zone);
+    const days = { yesterday: -1, today: 0, tomorrow: 1 }[t];
+    if (days !== undefined) return midnight + days * 86400e3;
+    const clock = /^(\d\d?):(\d\d)(?::(\d\d))?$/.exec(t);
+    if (clock) return midnight + ((+clock[1] * 60 + +clock[2]) * 60 + +(clock[3] || 0)) * 1000;
+    const span =
+      /^([-+]?)(\d+) ?(s|sec|seconds?|m|min|minutes?|h|hr|hours?|d|days?|w|weeks?|months?|y|years?)( ago)?$/.exec(t);
+    if (span) {
+      const unit = /^mo/.test(span[3])
+        ? 30 * 86400
+        : { s: 1, m: 60, h: 3600, d: 86400, w: 604800, y: 31536000 }[span[3][0]];
+      return now + (span[1] === "-" || span[4] ? -1 : 1) * Number(span[2]) * unit * 1000;
+    }
+    return IG.parseDate(t, now, zone);
   };
   const journalBase = (argv, ctx) => {
     const h = ctx.host;
@@ -2059,25 +2208,35 @@
         l: `${stamp(h.bootAt)} ${h.hostname} kernel: ${l.replace(/^\[[\d.\s]+\]\s*/, "")}`,
         u: "kernel",
       }));
-    else
-      entries = lines(ctx.vfs.read(h.os === "ubuntu" ? "/var/log/syslog" : "/var/log/messages") || "")
+    else {
+      const file = ctx.vfs.read(h.os === "ubuntu" ? "/var/log/syslog" : "/var/log/messages") || "";
+      // what a service has said since the mission began stands in the file too (Host.log): once is enough
+      const own = Object.entries(h.journal).flatMap(([u, ls]) =>
+        ls.filter((l) => !file.includes(l)).map((l) => ({ l, u })),
+      );
+      entries = lines(file)
         .map((l) => ({ l, u: "" }))
-        .concat(
-          Object.entries(h.journal)
-            .flatMap(([u, ls]) => ls.map((l) => ({ l, u })))
-            .filter((e) => !/^\w{3} \d\d \d\d:\d\d:\d\d/.test(e.l) || true),
-        );
+        .concat(own);
+    }
     // dynamic kubelet eviction messages
     if (units.includes("kubelet") && h.diskPct() >= 85)
       entries.push(
         {
-          l: `${stamp(ctx.world.now() - 30e3)} ${h.hostname} kubelet[1290]: I1024 01:10:02.512 eviction_manager.go:366] "Eviction manager: attempting to reclaim" resourceName="ephemeral-storage"`,
+          l: `${stamp(ctx.world.now() - 30e3)} ${h.hostname} kubelet[1290]: I${IG.strftime("%m%d %T", ctx.world.now() - 30e3)}.512 eviction_manager.go:366] "Eviction manager: attempting to reclaim" resourceName="ephemeral-storage"`,
         },
         {
-          l: `${stamp(ctx.world.now() - 29e3)} ${h.hostname} kubelet[1290]: I1024 01:10:02.513 eviction_manager.go:377] "Eviction manager: must evict pod(s) to reclaim" resourceName="ephemeral-storage" usage="${h.diskPct()}%" threshold="85%"`,
+          l: `${stamp(ctx.world.now() - 29e3)} ${h.hostname} kubelet[1290]: I${IG.strftime("%m%d %T", ctx.world.now() - 29e3)}.513 eviction_manager.go:377] "Eviction manager: must evict pod(s) to reclaim" resourceName="ephemeral-storage" usage="${h.diskPct()}%" threshold="85%"`,
         },
       );
     if (units.length && h.svcState(units[0]) === undefined && !h.knownService(units[0])) return "-- No entries --";
+    if (units.length !== 1) {
+      // several sources: in the order of the clock (a line without a time stays with the line before it)
+      let t = 0;
+      entries = entries
+        .map((e) => ({ e, t: (t = U.stampTime(e.l, ctx.world.now()) || t) }))
+        .sort((a, b) => a.t - b.t)
+        .map((x) => x.e);
+    }
     const prio = f.p || f.priority;
     if (prio)
       entries = entries.filter(
@@ -2088,14 +2247,13 @@
     const grep = argv[argv.indexOf("-g") + 1];
     if (argv.includes("-g") && grep) entries = entries.filter((e) => new RegExp(grep, "i").test(e.l));
     if (f.since || f.S) {
-      const t = IG.parseDate(String(f.since || f.S).replace(/^-/, ""), ctx.world.now());
-      if (!isNaN(t))
-        entries = entries.filter((e) => {
-          const m = e.l.match(/^(\w{3}) +(\d+) (\d\d:\d\d:\d\d)/);
-          if (!m) return true;
-          const d = Date.parse(`${m[1]} ${m[2]} 2026 ${m[3]} UTC`);
-          return isNaN(d) || d >= t;
-        });
+      const since = f.since || f.S;
+      const t = journalTime(since, ctx);
+      if (isNaN(t)) return { stderr: `Failed to parse timestamp: ${since}\n`, code: 1 };
+      entries = entries.filter((e) => {
+        const d = U.stampTime(e.l, ctx.world.now());
+        return isNaN(d) || d >= t;
+      });
     }
     let ls = entries.map((e) => e.l);
     if (f.r || f.reverse) ls.reverse();
@@ -2140,31 +2298,28 @@
     }
     return ` Static hostname: ${h.hostname}\n       Icon name: computer-vm\n         Chassis: vm 🖴\n      Machine ID: ${U.hex("mid" + h.name, 32)}\n         Boot ID: ${U.hex("boot" + h.name, 32)}\n  Virtualization: amazon\nOperating System: ${h.osPretty}\n          Kernel: Linux ${h.kernel}\n    Architecture: x86-64\n Hardware Vendor: Amazon EC2\n  Hardware Model: t3.large\nFirmware Version: 1.0`;
   };
-  const TZ = {
-    "UTC": [0, "UTC"],
-    "Etc/UTC": [0, "UTC"],
-    "Asia/Tokyo": [540, "JST"],
-    "Asia/Seoul": [540, "KST"],
-    "Asia/Shanghai": [480, "CST"],
-    "Asia/Singapore": [480, "+08"],
-    "Europe/London": [60, "BST"],
-    "America/New_York": [-240, "EDT"],
-    "America/Los_Angeles": [-420, "PDT"],
+  C.lsb_release = (argv, ctx) => {
+    const h = ctx.host;
+    const { f } = opts(argv);
+    const release = /24\.04/.test(h.osPretty) ? "24.04" : "22.04";
+    const rows = [
+      ["i", "id", "Distributor ID", "Ubuntu"],
+      ["d", "description", "Description", h.osPretty],
+      ["r", "release", "Release", release],
+      ["c", "codename", "Codename", release === "24.04" ? "noble" : "jammy"],
+    ].filter(([k, long]) => f.a || f.all || f[k] || f[long]);
+    if (f.a || f.all || !rows.length) ctx.err("No LSB modules are available.\n");
+    return join(rows.map(([, , name, value]) => (f.s || f.short ? value : `${name}:\t${value}`)));
   };
   C.timedatectl = (argv, ctx) => {
     const h = ctx.host;
-    const zone = h.tz || "Etc/UTC";
-    if (argv[0] === "list-timezones")
-      return join(
-        Object.keys(TZ)
-          .filter((z) => z.includes("/"))
-          .sort(),
-      );
+    const now = ctx.world.now();
+    if (argv[0] === "list-timezones") return join(IG.zoneNames());
     if (argv[0] === "set-timezone") {
       if (argv.length !== 2)
         return { stdout: "", stderr: `${argv.length < 2 ? "Too few" : "Too many"} arguments.\n`, code: 1 };
       if (!root(ctx)) return { stdout: "", stderr: "Failed to set time zone: Access denied\n", code: 1 };
-      if (!TZ[argv[1]])
+      if (!IG.zone(argv[1], now) || !/^[A-Z]/.test(argv[1]) || /\d$/.test(argv[1]))
         return {
           stdout: "",
           stderr: `Failed to set time zone: Invalid or not installed time zone '${argv[1]}'\n`,
@@ -2177,11 +2332,9 @@
       return "";
     }
     if (argv[0] === "set-ntp") return need(ctx, "Failed to set ntp: Access denied") || "";
-    const [off, abbr] = TZ[zone] || [0, "UTC"];
-    const local = ctx.world.now() + off * 60e3;
-    return `               Local time: ${IG.strftime("%a %F %T", local)} ${abbr}\n           Universal time: ${IG.strftime("%a %F %T", ctx.world.now())} UTC\n                 RTC time: ${IG.strftime("%a %F %T", ctx.world.now())}\n                Time zone: ${zone} (${abbr}, ${off >= 0 ? "+" : "-"}${String(Math.floor(Math.abs(off) / 60)).padStart(2, "0")}${String(Math.abs(off) % 60).padStart(2, "0")})\nSystem clock synchronized: yes\n              NTP service: active\n          RTC in local TZ: no`;
+    const zone = IG.zone(h.tz || "Etc/UTC", now);
+    return `               Local time: ${IG.strftime("%a %F %T %Z", now, zone)}\n           Universal time: ${IG.strftime("%a %F %T", now)} UTC\n                 RTC time: ${IG.strftime("%a %F %T", now)}\n                Time zone: ${h.tz || "Etc/UTC"} (${zone.abbr}, ${IG.zoneOffset(zone.off)})\nSystem clock synchronized: yes\n              NTP service: active\n          RTC in local TZ: no`;
   };
-  IG.TZ = TZ;
   C["systemd-analyze"] = (argv, ctx) =>
     argv[0] === "blame"
       ? "6.214s cloud-init.service\n2.882s snapd.service\n1.204s systemd-networkd-wait-online.service\n 411ms ssh.service"
@@ -3373,7 +3526,8 @@
         return {
           stdout: "",
           stderr: IG.t(
-            '2026/10/24 01:20:11 [warn] 2412#2412: the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:1\nnginx: [alert] could not open error log file: open() "/var/log/nginx/error.log" failed (13: Permission denied)\nnginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n2026/10/24 01:20:11 [emerg] 2412#2412: open() "/run/nginx.pid" failed (13: Permission denied)\nnginx: configuration file /etc/nginx/nginx.conf test failed\nℹ sudo nginx -t で実行してください。\n',
+            '{0} [warn] 2412#2412: the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:1\nnginx: [alert] could not open error log file: open() "/var/log/nginx/error.log" failed (13: Permission denied)\nnginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n{0} [emerg] 2412#2412: open() "/run/nginx.pid" failed (13: Permission denied)\nnginx: configuration file /etc/nginx/nginx.conf test failed\nℹ sudo nginx -t で実行してください。\n',
+            { 0: IG.strftime("%Y/%m/%d %T", ctx.world.now()) },
           ),
           code: 1,
         };

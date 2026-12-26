@@ -82,7 +82,8 @@
       });
       const db = DB(w);
       IG.pg.role(db, "shop", { pw: PW });
-      const day = (d, h) => `2026-12-${d} ${String(h).padStart(2, "0")}:00:00`;
+      // the orders of the last days: 18 is yesterday
+      const day = (d, h) => `${IG.strftime("%F", w.now() - (19 - d) * 86400e3)} ${String(h).padStart(2, "0")}:00:00`;
       IG.pg.seed(db, "shop", {
         tables: {
           customers: {
