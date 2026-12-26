@@ -113,7 +113,7 @@ for (const [start, look, want] of [
   const got = String(s.run(look).res.out);
   if (!want.test(got)) listeners.push(`${start} → ${look}: ${got.slice(0, 200)}`);
   s.run("kill %1");
-  if (!/Couldn't connect/.test(String(s.run(look.replace("-s", "-sS")).res.out)))
+  if (!/Connection refused/.test(String(s.run(look.replace("-s", "-sS")).res.out)))
     listeners.push(`${start}: still there after kill`);
 }
 check("listeners", listeners, "http.server and port-forward answer until they are stopped");

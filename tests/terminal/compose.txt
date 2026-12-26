@@ -1,0 +1,297 @@
+# Docker Compose: several containers from one file
+@ sandbox
+
+## up, change, down
+$ mkdir demo && cd demo
+[operator@bastion:~/demo$]
+$ docker compose up -d
+no configuration file provided: not found
+$ printf 'services:\n  web:\n    image: nginx:1.27\n    ports:\n      - "8080:80"\n    depends_on:\n      - cache\n  cache:\n    image: redis:7\n    volumes:\n      - data:/data\nvolumes:\n  data:\n' > compose.yaml
+$ docker compose up -d
+[+] Running 16/16
+ ✔ cache Pulled                     2.4s
+   ✔ d0a1ec11df6d Pull complete       0.7s
+   ✔ d0c5f2e3e621 Pull complete       0.9s
+   ✔ 21220c4e953f Pull complete       1.2s
+   ✔ 7cda521d3062 Pull complete       1.4s
+ ✔ web Pulled                       3.6s
+   ✔ af3e6b2d668a Pull complete       1.1s
+   ✔ b92310497c37 Pull complete       1.4s
+   ✔ 3c26756918b2 Pull complete       1.8s
+   ✔ 30b03ead1f81 Pull complete       2.2s
+   ✔ 8e2d93c55d71 Pull complete       2.5s
+   ✔ cebc9cf5cc86 Pull complete       2.9s
+ ✔ Network demo_default    Created  0.1s
+ ✔ Volume "demo_data"      Created  0.0s
+ ✔ Container demo-cache-1  Started  0.4s
+ ✔ Container demo-web-1    Started  0.4s
+$ docker compose ps
+NAME           IMAGE        COMMAND                  SERVICE   CREATED                  STATUS                  PORTS
+demo-cache-1   redis:7      "docker-entrypoint.s…"   cache     Less than a second ago   Up Less than a second   6379/tcp
+demo-web-1     nginx:1.27   "/docker-entrypoint.…"   web       Less than a second ago   Up Less than a second   0.0.0.0:8080->80/tcp
+$ docker compose exec cache redis-cli set a 1
+OK
+$ docker compose exec web getent hosts cache
+172.18.0.2      cache
+$ docker compose logs --tail 1
+cache-1  | 1:M 01 Apr 2026 09:00:06.017 * Ready to accept connections tcp
+web-1    | 2026/04/01 09:00:06 [notice] 1#1: start worker process 30
+$ docker compose up -d
+[+] Running 2/2
+ ✔ Container demo-cache-1  Running  0.0s
+ ✔ Container demo-web-1    Running  0.0s
+$ sed -i 's/8080:80/9090:80/' compose.yaml
+$ docker compose up -d
+[+] Running 2/2
+ ✔ Container demo-cache-1  Running  0.0s
+ ✔ Container demo-web-1    Started  0.6s
+$ docker compose port web 80
+0.0.0.0:9090
+$ docker compose stop web
+[+] Stopping 1/1
+ ✔ Container demo-web-1  Stopped  0.2s
+$ docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
+SERVICE   STATUS
+cache     Up 1 second
+web       Exited (0) Less than a second ago
+$ docker compose down
+[+] Running 3/3
+ ✔ Container demo-web-1    Removed  0.0s
+ ✔ Container demo-cache-1  Removed  0.2s
+ ✔ Network demo_default    Removed  0.1s
+$ docker compose up -d --quiet-pull
+[+] Running 3/3
+ ✔ Network demo_default    Created  0.1s
+ ✔ Container demo-cache-1  Started  0.4s
+ ✔ Container demo-web-1    Started  0.4s
+$ docker compose exec cache redis-cli get a
+"1"
+$ docker compose down -v
+[+] Running 4/4
+ ✔ Container demo-web-1    Removed  0.2s
+ ✔ Container demo-cache-1  Removed  0.2s
+ ✔ Network demo_default    Removed  0.1s
+ ✔ Volume demo_data        Removed  0.0s
+$ docker compose ls
+NAME                STATUS              CONFIG FILES
+
+## a page counter that is built here
+$ mkdir hits && cd hits
+[operator@bastion:~/hits$]
+$ cat > app.py <<'END'
+> from flask import Flask
+> import os, redis
+> app = Flask(__name__)
+> r = redis.Redis(host=os.environ["REDIS_HOST"], decode_responses=True)
+>
+> @app.get("/")
+> def index():
+>     return f"Hello! {r.incr('hits')}\n"
+>
+> if __name__ == "__main__":
+>     app.run(host="0.0.0.0", port=8000)
+> END
+$ printf 'flask\nredis\n' > requirements.txt
+$ cat > Dockerfile <<'END'
+> FROM python:3.12-slim
+> WORKDIR /app
+> COPY requirements.txt .
+> RUN pip install -r requirements.txt
+> COPY . .
+> EXPOSE 8000
+> CMD ["python", "app.py"]
+> END
+$ cat > compose.yaml <<'END'
+> services:
+>   api:
+>     build: .
+>     ports: ["${PORT:-8080}:8000"]
+>     environment:
+>       REDIS_HOST: cache
+>     depends_on:
+>       cache:
+>         condition: service_healthy
+>   cache:
+>     image: redis:7-alpine
+>     healthcheck:
+>       test: ["CMD", "redis-cli", "ping"]
+>       interval: 2s
+>       retries: 5
+> END
+$ docker compose up -d --build
+[+] Building 7.5s (10/10) FINISHED                                                    docker:default
+ => [api internal] load build definition from Dockerfile                                        0.0s
+ => => transferring dockerfile: 173B                                                            0.0s
+ => [api internal] load metadata for docker.io/library/python:3.12-slim                         1.3s
+ => [api internal] load .dockerignore                                                           0.0s
+ => => transferring context: 2B                                                                 0.0s
+ => [api 1/5] FROM docker.io/library/python:3.12-slim@sha256:15edc761b26705432807f6f92837da2795 2.8s
+ => => resolve docker.io/library/python:3.12-slim@sha256:15edc761b26705432807f6f92837da27952ae5 0.0s
+ => => extracting sha256:ba3b738efec52dab49f42b62d60a0a821d91a7069b37de74dcaec8eaa8b1a6ab       0.9s
+ => [api 2/5] WORKDIR /app                                                                      0.1s
+ => [api internal] load build context                                                           0.0s
+ => => transferring context: 1.21kB                                                             0.0s
+ => [api 3/5] COPY requirements.txt .                                                           0.0s
+ => [api 4/5] RUN pip install -r requirements.txt                                               2.9s
+ => [api 5/5] COPY . .                                                                          0.0s
+ => [api] exporting to image                                                                    0.4s
+ => => exporting layers                                                                         0.3s
+ => => writing image sha256:5c1859a353fb6b5007b6ba787166321cb1bcddbe43ed26813be068b152c73f48    0.0s
+ => => naming to docker.io/library/hits-api:latest                                              0.0s
+[+] Running 7/7
+ ✔ cache Pulled                     1.1s
+   ✔ fd8a12f41562 Pull complete       0.3s
+   ✔ 66fdd292ef10 Pull complete       0.4s
+ ✔ Service api             Built    7.5s
+ ✔ Network hits_default    Created  0.1s
+ ✔ Container hits-cache-1  Healthy  2.1s
+ ✔ Container hits-api-1    Started  0.4s
+$ curl localhost:8080; curl localhost:8080
+Hello! 1
+Hello! 2
+$ docker compose exec cache redis-cli get hits
+"2"
+$ sed -i 's/Hello/Hi/' app.py
+$ docker compose up -d --build 2>&1 | tail -4
+ Container hits-cache-1  Waiting
+ Container hits-cache-1  Healthy
+ Container hits-api-1  Starting
+ Container hits-api-1  Started
+$ curl localhost:8080
+Hi! 3
+$ docker compose logs api | tail -2
+api-1  | Press CTRL+C to quit
+api-1  | 172.18.0.1 - - [01/Apr/2026 09:00:23] "GET / HTTP/1.1" 200 -
+$ docker compose stop cache
+[+] Stopping 1/1
+ ✔ Container hits-cache-1  Stopped  0.2s
+$ curl -s localhost:8080 | head -3
+<!doctype html>
+<html lang=en>
+<title>500 Internal Server Error</title>
+$ docker compose logs api | grep -m1 redis.exceptions
+api-1  | redis.exceptions.ConnectionError: Error -2 connecting to cache:6379. Name or service not known.
+$ PORT=9000 docker compose config --format json | jq -c '.services.api.ports'
+[{"mode":"ingress","target":8000,"published":"9000","protocol":"tcp"}]
+$ docker compose down
+[+] Running 3/3
+ ✔ Container hits-api-1    Removed  10.0s
+ ✔ Container hits-cache-1  Removed  0.0s
+ ✔ Network hits_default    Removed  0.1s
+
+## files that are wrong
+$ printf 'services:\n  web:\n    image: nginx\n    port: ["80:80"]\n' > compose.yaml
+$ docker compose up -d
+validating /home/operator/compose.yaml: services.web additional properties 'port' not allowed
+ℹ もしかして: ports
+$ printf 'services:\n  web:\n    image: nginx\n   ports: ["80:80"]\n' > compose.yaml
+$ docker compose config
+yaml: line 4: mapping values are not allowed in this context
+$ printf 'services:\n  web:\n    image: nginx\n    depends_on: [db]\n' > compose.yaml
+$ docker compose up -d
+service "web" depends on undefined service "db": invalid compose project
+$ printf 'services:\n  web:\n    image: nginx:${TAG:?set TAG}\n' > compose.yaml
+$ docker compose up -d
+error while interpolating services.web.image: required variable TAG is missing a value: set TAG
+$ TAG=1.27 docker compose config
+name: operator
+services:
+  web:
+    image: nginx:1.27
+    networks:
+      default: null
+networks:
+  default:
+    name: operator_default
+$ docker compose exec web sh
+error while interpolating services.web.image: required variable TAG is missing a value: set TAG
+$ docker compose logs nobody
+error while interpolating services.web.image: required variable TAG is missing a value: set TAG
+
+## a database and what it needs first
+$ cat > init.sql <<'END'
+> create table todos(id serial primary key, title text not null);
+> insert into todos(title) values ('write tests'), ('ship');
+> END
+$ cat > compose.yaml <<'END'
+> services:
+>   db:
+>     image: postgres:16
+>     environment:
+>       POSTGRES_PASSWORD_FILE: /run/secrets/pw
+>       POSTGRES_DB: shop
+>     secrets: [pw]
+>     volumes:
+>       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+>       - db:/var/lib/postgresql/data
+>     healthcheck:
+>       test: ["CMD-SHELL", "pg_isready -U postgres"]
+>       interval: 2s
+>   job:
+>     image: postgres:16
+>     command: psql -h db -U postgres shop -c 'select * from todos'
+>     environment:
+>       PGPASSWORD: s3cret
+>     depends_on:
+>       db:
+>         condition: service_healthy
+> secrets:
+>   pw:
+>     file: ./pw.txt
+> volumes:
+>   db:
+> END
+$ docker compose up -d db
+[+] Running 8/9
+ ✔ db Pulled                           6.4s
+   ✔ 9696ec04fe8e Pull complete          1.9s
+   ✔ 0bef68efa250 Pull complete          2.6s
+   ✔ 97a9d1acf4b4 Pull complete          3.2s
+   ✔ 36fdcb1352ed Pull complete          3.8s
+   ✔ 867b3c8f1714 Pull complete          4.5s
+ ✔ Network operator_default  Created   0.1s
+ ✔ Volume "operator_db"      Created   0.0s
+ ⠋ Container operator-db-1   Creating  0.0s
+Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /home/operator/pw.txt
+$ printf s3cret > pw.txt
+$ docker compose up -d --quiet-pull db
+[+] Running 1/1
+ ✔ Container operator-db-1  Started  0.4s
+$ docker compose run --rm job
+[+] Creating 1/1
+ ✔ Container operator-db-1  Healthy  1.6s
+ id |    title
+----+-------------
+  1 | write tests
+  2 | ship
+(2 rows)
+$ docker compose exec db psql -U postgres shop
+psql (16.4 (Debian 16.4-1.pgdg120+2))
+Type "help" for help.
+[shop=#]
+$ insert into todos(title) values ('rest') returning *;
+ id | title
+----+-------
+  3 | rest
+(1 row)
+
+INSERT 0 1
+$ \d todos
+                            Table "public.todos"
+ Column |  Type   | Collation | Nullable |              Default
+--------+---------+-----------+----------+-----------------------------------
+ id     | integer |           | not null | nextval('todos_id_seq'::regclass)
+ title  | text    |           | not null |
+Indexes:
+    "todos_pkey" PRIMARY KEY, btree (id)
+$ \q
+[operator@bastion:~$]
+$ docker compose down
+[+] Running 2/2
+ ✔ Container operator-db-1   Removed  0.2s
+ ✔ Network operator_default  Removed  0.1s
+$ docker compose run --rm job | tail -2
+[+] Creating 2/2
+ ✔ Network operator_default  Created  0.1s
+ ✔ Container operator-db-1   Healthy  2.1s
+(3 rows)

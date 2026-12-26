@@ -1,0 +1,111 @@
+# Programs that need more memory than they may have
+@ sandbox
+
+## a limit of a container
+$ docker run --name big -m 64m python:3.12-slim python -c 'x = "a" * 10**8; print(len(x))'; echo $?
+Unable to find image 'python:3.12-slim' locally
+3.12-slim: Pulling from library/python
+dfe6e920138b: Pull complete
+c3c0c645a61c: Pull complete
+a02872bf38a0: Pull complete
+2bed9685a423: Pull complete
+3e43cc5baeee: Pull complete
+92f41c720384: Pull complete
+Digest: sha256:15edc761b26705432807f6f92837da27952ae5f992ec1c3e05c8c03ab2927cd6
+Status: Downloaded newer image for python:3.12-slim
+137
+$ docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' big
+137 true
+$ docker start big; docker logs big
+big
+$ docker run --rm python:3.12-slim python -c 'x = "a" * 10**8; print(len(x))'; echo $?
+100000000
+0
+$ printf 'data = []\nwhile True:\n    data.append(" " * 10**7)\n    print(len(data) * 10, "MB", flush=True)\n' > grow.py
+$ docker run --rm -m 64m -v $PWD:/w python:3.12-slim python /w/grow.py; echo $?
+10 MB
+20 MB
+30 MB
+40 MB
+50 MB
+137
+$ printf 'data = []\nfor i in range(20):\n    data = [0] * 10**6\nprint(len(data))\n' > swap.py
+$ docker run --rm -m 64m -v $PWD:/w python:3.12-slim python /w/swap.py
+1000000
+$ docker run --rm -it -m 64m -v $PWD:/w python:3.12-slim bash
+[root@db5a7fd7ab50:/#]
+$ python /w/grow.py; echo $?
+10 MB
+20 MB
+30 MB
+40 MB
+50 MB
+Killed
+137
+$ exit
+exit
+[operator@bastion:~$]
+$ docker run -d --name js -m 128m node:20-alpine node -e 'const all = []; setInterval(() => { all.push(Buffer.alloc(20 * 1024 * 1024)); console.log(all.length * 20, "MB"); }, 1000)'
+Unable to find image 'node:20-alpine' locally
+20-alpine: Pulling from library/node
+80f42b099fa9: Pull complete
+803d21a9f8f1: Pull complete
+Digest: sha256:9f6dc254af2126eb7934255806d7a7f54076129f641e785dc14d11dc52af6d29
+Status: Downloaded newer image for node:20-alpine
+9a0fbc163b625cc60c29ab1a44e910eacafb9de0b0c250f7876a7d8f58a7a7e4
+$ sleep 10
+$ docker ps -a --filter name=js --format '{{.Names}} {{.Status}}'
+js Exited (137) 5 seconds ago
+$ docker logs js
+20 MB
+40 MB
+60 MB
+80 MB
+$ docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' js
+137 true
+$ docker events --since 20s --until 0s --filter container=js --format '{{.Action}}'
+create
+start
+oom
+die
+$ docker run --rm node:20-alpine node -e 'new Array(1e9).fill(0)'; echo $?
+
+<--- Last few GCs --->
+
+
+<--- JS stacktrace --->
+
+FATAL ERROR: invalid table size Allocation failed - JavaScript heap out of memory
+134
+
+## a limit of a pod
+$ printf 'apiVersion: v1\nkind: Pod\nmetadata:\n  name: hungry\nspec:\n  containers:\n    - name: app\n      image: python:3.12-slim\n      command: ["python", "-c", "x = bytearray(200 * 1024 * 1024)"]\n      resources:\n        limits:\n          memory: 100Mi\n' > hungry.yaml
+$ kubectl apply -f hungry.yaml
+pod/hungry created
+$ sleep 5
+$ kubectl get pod hungry
+NAME     READY   STATUS             RESTARTS     AGE
+hungry   0/1     CrashLoopBackOff   1 (2s ago)   5s
+$ kubectl describe pod hungry | grep -A8 'State:'
+    State:          Waiting
+      Reason:       CrashLoopBackOff
+    Last State:     Terminated
+      Reason:       OOMKilled
+      Exit Code:    137
+      Started:      Wed, 01 Apr 2026 09:00:02 +0000
+      Finished:     Wed, 01 Apr 2026 09:00:02 +0000
+    Ready:          False
+    Restart Count:  1
+    Limits:
+      memory:     100Mi
+$ kubectl get pod hungry -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'; echo
+OOMKilled
+$ kubectl delete pod hungry
+pod "hungry" deleted
+$ sed -i 's/100Mi/300Mi/' hungry.yaml
+$ kubectl apply -f hungry.yaml
+pod/hungry created
+$ sleep 5
+$ kubectl get pod hungry
+NAME     READY   STATUS             RESTARTS     AGE
+hungry   0/1     CrashLoopBackOff   1 (2s ago)   5s

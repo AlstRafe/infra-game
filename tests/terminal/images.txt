@@ -1,0 +1,260 @@
+# Images: Dockerfile, layers, tags, a registry
+@ sandbox
+
+## build and build again
+$ mkdir hello && cd hello
+[operator@bastion:~/hello$]
+$ echo 'print("hello")' > app.py
+$ printf 'FROM python:3.12-slim\nWORKDIR /app\nCOPY app.py .\nRUN pip install flask\nCMD ["python", "app.py"]\n' > Dockerfile
+$ docker build -t hello:1.0 .
+[+] Building 7.2s (9/9) FINISHED                                                      docker:default
+ => [internal] load build definition from Dockerfile                                            0.0s
+ => => transferring dockerfile: 128B                                                            0.0s
+ => [internal] load metadata for docker.io/library/python:3.12-slim                             1.3s
+ => [internal] load .dockerignore                                                               0.0s
+ => => transferring context: 2B                                                                 0.0s
+ => [1/4] FROM docker.io/library/python:3.12-slim@sha256:15edc761b26705432807f6f92837da27952ae5 2.8s
+ => => resolve docker.io/library/python:3.12-slim@sha256:15edc761b26705432807f6f92837da27952ae5 0.0s
+ => => extracting sha256:ba3b738efec52dab49f42b62d60a0a821d91a7069b37de74dcaec8eaa8b1a6ab       0.9s
+ => [2/4] WORKDIR /app                                                                          0.1s
+ => [internal] load build context                                                               0.0s
+ => => transferring context: 135B                                                               0.0s
+ => [3/4] COPY app.py .                                                                         0.0s
+ => [4/4] RUN pip install flask                                                                 2.6s
+ => exporting to image                                                                          0.4s
+ => => exporting layers                                                                         0.3s
+ => => writing image sha256:ba1dff143c1f94c88db23d7859349f3379efe34fef7536c2ffe1226e85d4a49e    0.0s
+ => => naming to docker.io/library/hello:1.0                                                    0.0s
+$ docker run --rm hello:1.0
+hello
+$ docker build -q -t hello:1.0 .
+sha256:ba1dff143c1f94c88db23d7859349f3379efe34fef7536c2ffe1226e85d4a49e
+$ echo 'print("hi")' > app.py
+$ docker build -t hello:1.1 . 2>&1 | grep -c CACHED
+2
+$ docker run --rm hello:1.1
+hi
+$ docker images hello
+REPOSITORY   TAG       IMAGE ID       CREATED          SIZE
+hello        1.1       78d574c57fcb   4 seconds ago    126MB
+hello        1.0       ba1dff143c1f   12 seconds ago   126MB
+$ docker history --format '{{.CreatedBy}}' hello:1.1 | head -5
+CMD ["python" "app.py"]
+RUN /bin/sh -c pip install flask # buildkit
+COPY app.py . # buildkit
+WORKDIR /app
+/bin/sh -c #(nop) FROM python:3.12-slim
+$ docker tag hello:1.1 hello:latest
+$ docker rmi hello:1.0
+Untagged: hello:1.0
+Deleted: sha256:ba1dff143c1f94c88db23d7859349f3379efe34fef7536c2ffe1226e85d4a49e
+$ docker save hello:latest -o hello.tar; ls hello.tar
+hello.tar
+$ docker rmi hello:1.1 hello:latest
+Untagged: hello:1.1
+Untagged: hello:latest
+Deleted: sha256:78d574c57fcb98a6dac3923c7529e293be8c08bf3d4f61590d3abf4fe8407265
+$ docker load -i hello.tar
+Loaded image: hello:latest
+$ docker inspect -f '{{.Config.Cmd}} {{.Config.WorkingDir}}' hello:latest
+[python app.py] /app
+
+## several stages, arguments, a user
+$ cat > Dockerfile <<'END'
+> # the big image builds, the small one runs
+> ARG BASE=alpine:3.20
+> FROM golang:1.23-alpine AS build
+> WORKDIR /src
+> COPY go.mod *.go ./
+> RUN CGO_ENABLED=0 go build -o /out/hello .
+>
+> FROM ${BASE}
+> LABEL org.opencontainers.image.title="hello"
+> RUN adduser -D -u 1001 app
+> COPY --from=build /out/hello /usr/local/bin/hello
+> USER app
+> ENV NAME=lab
+> ENTRYPOINT ["hello"]
+> END
+$ printf 'module hello\n\ngo 1.23\n' > go.mod
+$ cat > main.go <<'END'
+> package main
+>
+> import (
+> 	"fmt"
+> 	"os"
+> )
+>
+> func main() {
+> 	who := os.Getenv("NAME")
+> 	if len(os.Args) > 1 {
+> 		who = os.Args[1]
+> 	}
+> 	fmt.Printf("hello, %s\n", who)
+> }
+> END
+$ docker build -q -t hello .
+sha256:7d1fe5417080c03c9aa3443add88642ee3088bec3b81c2d25108074e4050f51a
+$ docker run --rm hello
+hello, lab
+$ docker run --rm hello you
+hello, you
+$ docker run --rm -e NAME=env hello
+hello, env
+$ docker run --rm --entrypoint id hello
+uid=1001(app) gid=1001(app) groups=1001(app)
+$ docker images --format '{{.Repository}} {{.Size}}' hello
+hello 9.9MB
+$ docker build --build-arg BASE=scratch -q -t tiny .
+------
+ > [stage-1 2/3] RUN adduser -D -u 1001 app:
+0.200 runc run failed: unable to start container process: exec: "/bin/sh": stat /bin/sh: no such file or directory
+------
+Dockerfile:10
+--------------------
+   8 |     FROM ${BASE}
+   9 |     LABEL org.opencontainers.image.title="hello"
+  10 | >>> RUN adduser -D -u 1001 app
+  11 |     COPY --from=build /out/hello /usr/local/bin/hello
+  12 |     USER app
+--------------------
+ERROR: failed to solve: process "/bin/sh -c adduser -D -u 1001 app" did not complete successfully: exit code: 127
+$ sed -i 's/who := /who = /' main.go; docker build -t hello . 2>&1 | grep -A12 '^ > \|ERROR'
+#9 ERROR: process "/bin/sh -c CGO_ENABLED=0 go build -o /out/hello ." did not complete successfully: exit code: 1
+------
+ > [build 4/4] RUN CGO_ENABLED=0 go build -o /out/hello .:
+0.200 # hello
+0.200 ./main.go:9:2: undefined: who
+0.200 ./main.go:11:3: undefined: who
+0.200 ./main.go:13:28: undefined: who
+------
+Dockerfile:6
+--------------------
+   4 |     WORKDIR /src
+   5 |     COPY go.mod *.go ./
+   6 | >>> RUN CGO_ENABLED=0 go build -o /out/hello .
+   7 |
+   8 |     FROM ${BASE}
+--
+ERROR: failed to solve: process "/bin/sh -c CGO_ENABLED=0 go build -o /out/hello ." did not complete successfully: exit code: 1
+
+## what goes wrong
+$ printf 'FROM python:3.12-slim\nCOPY requirements.txt .\n' > Dockerfile
+$ docker build -t a1 .
+[+] Building 4.1s (5/6)                                                               docker:default
+ => [internal] load build definition from Dockerfile                                            0.0s
+ => => transferring dockerfile: 78B                                                             0.0s
+ => [internal] load metadata for docker.io/library/python:3.12-slim                             1.3s
+ => [internal] load .dockerignore                                                               0.0s
+ => => transferring context: 2B                                                                 0.0s
+ => [1/2] FROM docker.io/library/python:3.12-slim@sha256:15edc761b26705432807f6f92837da27952ae5 2.8s
+ => => resolve docker.io/library/python:3.12-slim@sha256:15edc761b26705432807f6f92837da27952ae5 0.0s
+ => => extracting sha256:ba3b738efec52dab49f42b62d60a0a821d91a7069b37de74dcaec8eaa8b1a6ab       0.9s
+ => [internal] load build context                                                               0.0s
+ => => transferring context: 0B                                                                 0.0s
+ => ERROR [2/2] COPY requirements.txt .                                                         0.0s
+------
+ > [2/2] COPY requirements.txt .:
+------
+Dockerfile:2
+--------------------
+   1 |     FROM python:3.12-slim
+   2 | >>> COPY requirements.txt .
+   3 |
+--------------------
+ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref 3eea25ea-2a96-1d46::150c2fad3dc690c6c7a20b5f8: "/requirements.txt": not found
+$ printf 'FROM alpine\nRUN apt-get update\n' > Dockerfile
+$ docker build -t a1 . 2>&1 | tail -14
+#5 0.200 ℹ このイメージは Alpine です。apt-get ではなく apk add <package> を使います。
+#5 ERROR: process "/bin/sh -c apt-get update" did not complete successfully: exit code: 127
+------
+ > [2/2] RUN apt-get update:
+0.200 sh: apt-get: not found
+0.200 ℹ このイメージは Alpine です。apt-get ではなく apk add <package> を使います。
+------
+Dockerfile:2
+--------------------
+   1 |     FROM alpine
+   2 | >>> RUN apt-get update
+   3 |
+--------------------
+ERROR: failed to solve: process "/bin/sh -c apt-get update" did not complete successfully: exit code: 127
+$ printf 'FROM alpine\nRUNN echo hi\n' > Dockerfile
+$ docker build -t a1 . 2>&1 | tail -8
+#1 DONE 0.0s
+Dockerfile:2
+--------------------
+   1 |     FROM alpine
+   2 | >>> RUNN echo hi
+   3 |
+--------------------
+ERROR: failed to solve: dockerfile parse error on line 2: unknown instruction: RUNN (did you mean RUN?)
+$ printf 'FROM nope:1.0\n' > Dockerfile
+$ docker build -t a1 . 2>&1 | tail -6
+Dockerfile:1
+--------------------
+   1 | >>> FROM nope:1.0
+   2 |
+--------------------
+ERROR: failed to solve: nope:1.0: failed to resolve source metadata for docker.io/library/nope:1.0: pull access denied, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed
+$ docker build -t a1 -f nope .
+[+] Building 0.0s (1/1)                                                               docker:default
+ => [internal] load build definition from nope                                                  0.0s
+ => => transferring dockerfile: 2B                                                              0.0s
+ERROR: failed to solve: failed to read dockerfile: open nope: no such file or directory
+$ docker build -t A1 .
+ERROR: invalid tag "A1": repository name must be lowercase
+$ printf '#!/bin/bash\necho hi\n' > run.sh; printf 'FROM alpine\nCOPY run.sh /run.sh\nCMD ["/run.sh"]\n' > Dockerfile
+$ docker build -q -t a1 . && docker run --rm a1
+sha256:f4392186bfd9657c2a328491219cbe3d8681f3839ee4f9cf145014491f09bf5a
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "/run.sh": permission denied: unknown.
+$ chmod +x run.sh; docker build -q -t a1 . && docker run --rm a1
+sha256:98f2d33b9d1cf68fb4c9c04ba1c31ed39f5e7f69c530bbb9e5aebd92e572ef74
+exec /run.sh: no such file or directory
+ℹ /run.sh の 1 行目にある /bin/bash が、このイメージにありません。#!/bin/sh に変えるか、/bin/bash を入れます。
+$ docker run --rm a1 sh -c /run.sh
+sh: /run.sh: not found
+$ printf '#!/bin/sh\r\necho hi\r\n' > run.sh; docker build -q -t a1 . && docker run --rm a1
+sha256:825b9c42156c8d27e61595dff2eff64a23cc49766e6eb1fb6aaadb5572a566e1
+exec /run.sh: no such file or directory
+ℹ /run.sh の改行が Windows の形式（CRLF）です。sed -i 's/\r$//' で直して、イメージを作り直します。
+
+## a registry
+$ docker run -d --name registry -p 5000:5000 registry:2
+Unable to find image 'registry:2' locally
+2: Pulling from library/registry
+4862afa04d45: Pull complete
+990f3f3abc57: Pull complete
+b548ebe71c15: Pull complete
+679163f3ddce: Pull complete
+Digest: sha256:a1bced17016260249294cb94a3d0d068023a90720715499794cd822e9f2f2b46
+Status: Downloaded newer image for registry:2
+3040d8d9df0b2551b71c1477a147f3d52cb3dd3a5fbcb68a99dbc2e6a531b303
+$ docker pull -q alpine:3.20
+docker.io/library/alpine:3.20
+$ docker tag alpine:3.20 localhost:5000/base/alpine:3.20
+$ docker push localhost:5000/base/alpine:3.20
+The push refers to repository [localhost:5000/base/alpine]
+48e716d979fc: Pushed
+3.20: digest: sha256:9efc119a6a37010761c9982dc45f1a175e7af3a7c613a077b07779563cdf95ed size: 939
+$ curl -s localhost:5000/v2/_catalog
+{"repositories":["base/alpine"]}
+$ curl -s localhost:5000/v2/base/alpine/tags/list
+{"name":"base/alpine","tags":["3.20"]}
+$ docker rmi localhost:5000/base/alpine:3.20
+Untagged: localhost:5000/base/alpine:3.20
+$ docker run --rm localhost:5000/base/alpine:3.20 cat /etc/alpine-release
+Unable to find image 'localhost:5000/base/alpine:3.20' locally
+3.20: Pulling from base/alpine
+Digest: sha256:9efc119a6a37010761c9982dc45f1a175e7af3a7c613a077b07779563cdf95ed
+Status: Downloaded newer image for localhost:5000/base/alpine:3.20
+3.20.3
+$ docker push alpine:3.20
+The push refers to repository [docker.io/library/alpine]
+48e716d979fc: Preparing
+denied: requested access to the resource is denied
+
+ℹ Docker Hub ではなく社内レジストリに push するには、先に docker tag で <registry>/<project>/<repo>:<tag> 形式の名前を付けます。
+$ docker pull localhost:5000/base/nope
+Using default tag: latest
+Error response from daemon: manifest for localhost:5000/base/nope:latest not found: manifest unknown: manifest unknown

@@ -3,6 +3,60 @@
     {
       "day": "2026-12-26",
       "kind": "new",
+      "pr": [53],
+      "ja": "コンテナの中で、自分のアプリが本当に動きます。Python（Flask・FastAPI）、Node.js（Express）、Go のアプリを書いて `docker build` し、`docker run -p 8080:8080` で起動して `curl` で確かめられます。`docker run -it ubuntu bash` で入って `apt-get install` することもできます。",
+      "ko": "컨테이너 안에서 직접 만든 앱이 실제로 동작합니다. Python(Flask, FastAPI), Node.js(Express), Go로 앱을 작성해 `docker build`하고, `docker run -p 8080:8080`으로 띄워 `curl`로 확인할 수 있습니다. `docker run -it ubuntu bash`로 들어가 `apt-get install`을 할 수도 있습니다.",
+      "en-GB": "Your own apps really run in the containers. Write one in Python (Flask, FastAPI), Node.js (Express) or Go, build it with `docker build`, start it with `docker run -p 8080:8080` and check it with `curl`. You can also go in with `docker run -it ubuntu bash` and use `apt-get install`.",
+      "zh-TW": "自己寫的應用程式真的能在容器裡執行。可以用 Python（Flask、FastAPI）、Node.js（Express）或 Go 撰寫，用 `docker build` 建置，再以 `docker run -p 8080:8080` 啟動，並用 `curl` 確認。也能用 `docker run -it ubuntu bash` 進入容器，執行 `apt-get install`。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "new",
+      "pr": [53],
+      "ja": "入力を待つプログラムに文字を打てます。`cat > memo.txt`、`read -p`、`python3`、`node`、`docker exec -it db psql` のほか、終わりを伝える Ctrl+D も使えます（スマホのターミナルにはキーがあります）。パスワードは画面に出ません。複数行のコマンドやファイルも、まとめて貼り付けられます。",
+      "ko": "입력을 기다리는 프로그램에 글자를 입력할 수 있습니다. `cat > memo.txt`, `read -p`, `python3`, `node`, `docker exec -it db psql`은 물론, 끝을 알리는 Ctrl+D도 쓸 수 있습니다(스마트폰 터미널에는 키가 있습니다). 비밀번호는 화면에 나타나지 않습니다. 여러 줄의 명령이나 파일도 한꺼번에 붙여 넣을 수 있습니다.",
+      "en-GB": "You can type into programs that wait for input: `cat > memo.txt`, `read -p`, `python3`, `node`, `docker exec -it db psql`, and Ctrl+D to say that you have finished (the terminal on a phone has a key for it). Passwords are not shown. Commands and files of several lines can be pasted in one go.",
+      "zh-TW": "可以對等待輸入的程式打字：`cat > memo.txt`、`read -p`、`python3`、`node`、`docker exec -it db psql`，也能用 Ctrl+D 表示輸入結束（手機的終端機有這個按鍵）。密碼不會顯示在畫面上。多行的指令或檔案也能一次貼上。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "better",
+      "pr": [53],
+      "ja": "`docker` と `docker compose` を、本物と見比べながら作り直しました。ボリューム、ネットワーク、ヘルスチェック、再起動の方針、メモリの上限、ビルドのキャッシュまで本物どおりに動き、起動に失敗したときは本物と同じ文と、直し方のヒントが出ます。",
+      "ko": "`docker`와 `docker compose`를 실제와 비교해 가며 다시 만들었습니다. 볼륨, 네트워크, 상태 확인, 재시작 정책, 메모리 제한, 빌드 캐시까지 실제처럼 동작하고, 시작에 실패하면 실제와 같은 문구와 고치는 방법의 힌트가 나옵니다.",
+      "en-GB": "`docker` and `docker compose` have been rebuilt, compared with the real ones line by line. Volumes, networks, health checks, restart policies, memory limits and the build cache behave as they really do, and a container that fails to start gives the real message and a hint on how to fix it.",
+      "zh-TW": "對照真正的工具重新製作了 `docker` 與 `docker compose`。磁碟區、網路、健康檢查、重新啟動原則、記憶體上限與建置快取都比照實際運作；啟動失敗時，會顯示與實際相同的訊息，以及修正的提示。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "better",
+      "pr": [53],
+      "ja": "Pod の中にも入れます。`kubectl exec`、`cp`、`debug`、`run -it`、`oc debug` で見えるファイルやプロセスはコンテナごとに別々です。`CrashLoopBackOff` の再起動の回数と間隔、メモリ不足の `OOMKilled`、`describe` の表示も本物どおりです。",
+      "ko": "Pod 안에도 들어갈 수 있습니다. `kubectl exec`, `cp`, `debug`, `run -it`, `oc debug`로 보이는 파일과 프로세스는 컨테이너마다 따로입니다. `CrashLoopBackOff`의 재시작 횟수와 간격, 메모리 부족일 때의 `OOMKilled`, `describe`의 표시도 실제와 같습니다.",
+      "en-GB": "You can go into pods too: what `kubectl exec`, `cp`, `debug`, `run -it` and `oc debug` show belongs to that container alone. The number and the timing of restarts in `CrashLoopBackOff`, `OOMKilled` when the memory runs out, and `describe` follow the real cluster.",
+      "zh-TW": "也能進入 Pod。用 `kubectl exec`、`cp`、`debug`、`run -it`、`oc debug` 看到的檔案與程序，每個容器各自獨立。`CrashLoopBackOff` 的重新啟動次數與間隔、記憶體不足時的 `OOMKilled`，以及 `describe` 的顯示，都與實際的叢集相同。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "better",
+      "pr": [53],
+      "ja": "`apt install`、`dnf install`、`apk add` で入るパッケージを 150 個ほど増やし、コマンド辞典にも `pip`、`npm`、`go`、`adduser` など 30 項目を足しました。存在しないオプションを付けると、本物と同じ文で間違いを知らせます。",
+      "ko": "`apt install`, `dnf install`, `apk add`로 설치할 수 있는 패키지를 150개쯤 늘리고, 명령어 사전에도 `pip`, `npm`, `go`, `adduser` 등 30개 항목을 더했습니다. 없는 옵션을 붙이면 실제와 같은 문구로 잘못을 알려 줍니다.",
+      "en-GB": "About 150 more packages can be installed with `apt install`, `dnf install` and `apk add`, and the command dictionary has 30 more entries, among them `pip`, `npm`, `go` and `adduser`. An option that does not exist is refused in the words of the real command.",
+      "zh-TW": "`apt install`、`dnf install`、`apk add` 能安裝的套件增加了約 150 個，指令辭典也新增了 `pip`、`npm`、`go`、`adduser` 等 30 個項目。加上不存在的選項時，會以與實際相同的訊息指出錯誤。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "fix",
+      "pr": [53],
+      "ja": "貼り付けたファイルの中に `!` があると「event not found」と言われて保存されないのを直しました。「巻き戻し」をすると時計が先へ進み、コンテナの ID が変わってしまうのも直しました。",
+      "ko": "붙여 넣은 파일에 `!`가 있으면 'event not found'라고 나오며 저장되지 않던 문제를 고쳤습니다. '되돌리기'를 하면 시계가 앞으로 가고 컨테이너 ID가 바뀌던 문제도 고쳤습니다.",
+      "en-GB": "A pasted file with a `!` in it is saved: it used to end in “event not found”. Undoing a command no longer moves the clock forward or gives containers other IDs.",
+      "zh-TW": "修正了貼上的檔案含有 `!` 時，顯示「event not found」而無法儲存的問題。也修正了「倒轉」後時鐘往前跳、容器的 ID 改變的問題。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "new",
       "pr": [52],
       "ja": "待ち受けるプログラムとトンネルを試せます。`python3 -m http.server 8000 &`、`nc -l 9000 &`、`kubectl port-forward svc/web 8080:80 &`、`ssh -fN -L 8080:localhost:80 web01` を動かして、`curl` や `ss` で確かめられます。`cal`、`locate`、`uuidgen`、`python3 -m json.tool` も使えます。",
       "ko": "접속을 기다리는 프로그램과 터널을 써 볼 수 있습니다. `python3 -m http.server 8000 &`, `nc -l 9000 &`, `kubectl port-forward svc/web 8080:80 &`, `ssh -fN -L 8080:localhost:80 web01`을 실행하고 `curl`이나 `ss`로 확인할 수 있습니다. `cal`, `locate`, `uuidgen`, `python3 -m json.tool`도 쓸 수 있습니다.",

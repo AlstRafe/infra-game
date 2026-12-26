@@ -1,0 +1,380 @@
+# Docker: containers from start to removal, as on a real host
+@ sandbox
+
+## a first container
+$ docker run --rm hello-world
+Unable to find image 'hello-world:latest' locally
+latest: Pulling from library/hello-world
+9da6ce149786: Pull complete
+Digest: sha256:ce16096e81b8ea7d976d107e3a545fa45946ec4641320c17a12bf0ac426f27c9
+Status: Downloaded newer image for hello-world:latest
+
+Hello from Docker!
+This message shows that your installation appears to be working correctly.
+
+To generate this message, Docker took the following steps:
+ 1. The Docker client contacted the Docker daemon.
+ 2. The Docker daemon pulled the "hello-world" image from the Docker Hub.
+    (amd64)
+ 3. The Docker daemon created a new container from that image which runs the
+    executable that produces the output you are currently reading.
+ 4. The Docker daemon streamed that output to the Docker client, which sent it
+    to your terminal.
+
+To try something more ambitious, you can run an Ubuntu container with:
+ $ docker run -it ubuntu bash
+
+Share images, automate workflows, and more with a free Docker ID:
+ https://hub.docker.com/
+
+For more examples and ideas, visit:
+ https://docs.docker.com/get-started/
+$ docker run -it --name box ubuntu bash
+Unable to find image 'ubuntu:latest' locally
+latest: Pulling from library/ubuntu
+320135e9cdb5: Pull complete
+Digest: sha256:91867fcf760f6f754e5e484324221e49d1673750dcc7da2ff8044aea2d8bf08e
+Status: Downloaded newer image for ubuntu:latest
+[root@9bd82076c024:/#]
+$ cat /etc/os-release | head -1
+PRETTY_NAME="Ubuntu 24.04.1 LTS"
+$ echo $HOSTNAME
+9bd82076c024
+$ exit
+exit
+[operator@bastion:~$]
+$ docker ps -a
+CONTAINER ID   IMAGE     COMMAND   CREATED                  STATUS                              PORTS     NAMES
+9bd82076c024   ubuntu    "bash"    Less than a second ago   Exited (0) Less than a second ago             box
+$ docker start -ai box
+[root@9bd82076c024:/#]
+$ ls /
+bin   dev  home  lib64  mnt  proc  run   srv  tmp  var
+boot  etc  lib   media  opt  root  sbin  sys  usr
+$ exit 5
+exit
+[operator@bastion:~$]
+$ docker ps -a --format '{{.Names}} {{.Status}}'
+box Exited (5) Less than a second ago
+$ docker rm box
+box
+$ docker rm box
+Error response from daemon: No such container: box
+
+## a web server and its files
+$ docker run -d --name web -p 8080:80 nginx
+Unable to find image 'nginx:latest' locally
+latest: Pulling from library/nginx
+3b93f57bc3e9: Pull complete
+16071403b5c0: Pull complete
+a951efef315f: Pull complete
+8952aefff19c: Pull complete
+9ef702157391: Pull complete
+Digest: sha256:0ab18d477f7b51fdf6938081e0b7b7bad58183a724ca9b51b97d71aca0a5b81d
+Status: Downloaded newer image for nginx:latest
+dc8d2a2da541ba244acfa63a60bf5bd84b0585729d8c8a38613b7a4b95a79ed1
+$ curl -s localhost:8080 | grep title
+<title>Welcome to nginx!</title>
+$ curl -sI localhost:8080
+HTTP/1.1 200 OK
+Server: nginx/1.27.2
+Date: Wed, 01 Apr 2026 09:00:03 GMT
+Content-Type: text/html
+Content-Length: 615
+Last-Modified: Fri, 20 Mar 2026 09:00:00 GMT
+Connection: keep-alive
+ETag: "69bd0c90-267"
+Accept-Ranges: bytes
+$ docker ps
+CONTAINER ID   IMAGE     COMMAND                  CREATED                  STATUS                  PORTS                  NAMES
+dc8d2a2da541   nginx     "/docker-entrypoint.…"   Less than a second ago   Up Less than a second   0.0.0.0:8080->80/tcp   web
+$ docker port web
+80/tcp -> 0.0.0.0:8080
+$ docker logs web | tail -2
+2026/04/01 09:00:03 [notice] 1#1: using the "epoll" event method
+2026/04/01 09:00:03 [notice] 1#1: nginx/1.27.2
+2026/04/01 09:00:03 [notice] 1#1: OS: Linux 5.15.0-1066-aws
+2026/04/01 09:00:03 [notice] 1#1: start worker processes
+2026/04/01 09:00:03 [notice] 1#1: start worker process 29
+2026/04/01 09:00:03 [notice] 1#1: start worker process 30
+172.17.0.1 - - [01/Apr/2026:09:00:03 +0000] "GET / HTTP/1.1" 200 615 "-" "curl/7.81.0" "-"
+172.17.0.1 - - [01/Apr/2026:09:00:03 +0000] "HEAD / HTTP/1.1" 200 0 "-" "curl/7.81.0" "-"
+$ docker exec web ls -l /usr/share/nginx/html
+total 8
+-rw-r--r-- 1 root root 358 Mar 20 09:00 50x.html
+-rw-r--r-- 1 root root 615 Mar 20 09:00 index.html
+$ echo '<h1>shop</h1>' > index.html
+$ docker cp index.html web:/usr/share/nginx/html/
+Successfully copied 2.05kB to web:/usr/share/nginx/html/
+$ curl localhost:8080
+<h1>shop</h1>
+$ docker diff web
+C /usr
+C /usr/share
+C /usr/share/nginx
+C /usr/share/nginx/html
+C /usr/share/nginx/html/index.html
+$ docker top web
+UID                 PID                 PPID                C                   STIME               TTY                 TIME                CMD
+root                19000               18978               0                   09:00               ?                   00:00:00            nginx: master process nginx -g daemon off;
+systemd-resolve     19028               19000               0                   09:00               ?                   00:00:00            nginx: worker process
+systemd-resolve     19029               19000               0                   09:00               ?                   00:00:00            nginx: worker process
+$ docker exec -it web bash
+[root@dc8d2a2da541:/#]
+$ cd /etc/nginx
+[root@dc8d2a2da541:/etc/nginx#]
+$ nginx -t
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+$ sed -i 's/listen       80;/listen 81;/' conf.d/default.conf
+$ nginx -s reload
+2026/04/01 09:00:03 [notice] 44#44: signal process started
+$ exit
+exit
+[operator@bastion:~$]
+$ curl localhost:8080
+curl: (56) Recv failure: Connection reset by peer
+$ docker restart web
+web
+$ docker inspect -f '{{.State.Status}} {{.RestartCount}} {{.HostConfig.RestartPolicy.Name}}' web
+running 0 no
+$ docker stop web
+web
+$ docker ps
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+$ docker rm web
+web
+$ curl localhost:8080
+curl: (7) Failed to connect to localhost port 8080 after 0 ms: Connection refused
+
+## ports, names and options that are wrong
+$ docker run -d --name a1 -p 8080:80 nginx
+Unable to find image 'nginx:latest' locally
+latest: Pulling from library/nginx
+3b93f57bc3e9: Pull complete
+16071403b5c0: Pull complete
+a951efef315f: Pull complete
+8952aefff19c: Pull complete
+9ef702157391: Pull complete
+Digest: sha256:0ab18d477f7b51fdf6938081e0b7b7bad58183a724ca9b51b97d71aca0a5b81d
+Status: Downloaded newer image for nginx:latest
+10ec290c36be77ef4e48e21e83ffadbb8c6febe26b12ee0c1ee18c886d091c4b
+$ docker run -d --name a1 nginx
+docker: Error response from daemon: Conflict. The container name "/a1" is already in use by container "10ec290c36be77ef4e48e21e83ffadbb8c6febe26b12ee0c1ee18c886d091c4b". You have to remove (or rename) that container to be able to reuse that name.
+See 'docker run --help'.
+$ docker run -d --name b1 -p 8080:80 nginx
+260b30fd038b389984d18da0fcbb13ff69be128b0cc2d020628b5e65c7f526c6
+docker: Error response from daemon: driver failed programming external connectivity on endpoint b1 (949de084e9e295054d591093a40e499cc5d75f40e677dea54e2261c79e911d44): Bind for 0.0.0.0:8080 failed: port is already allocated.
+$ docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+NAMES     STATUS                  PORTS
+b1        Created
+a1        Up Less than a second   0.0.0.0:8080->80/tcp
+$ docker run -d --name x nginx
+docker: Error response from daemon: Invalid container name (x), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed.
+See 'docker run --help'.
+ℹ コンテナの名前は 2 文字以上にします。
+$ docker run --rm nope/nope
+Unable to find image 'nope/nope:latest' locally
+docker: Error response from daemon: pull access denied for nope/nope, repository does not exist or may require 'docker login': denied: requested access to the resource is denied.
+See 'docker run --help'.
+$ docker run --rm alpine nope
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "nope": executable file not found in $PATH: unknown.
+$ docker exec a1 nope
+OCI runtime exec failed: exec failed: unable to start container process: exec: "nope": executable file not found in $PATH: unknown
+$ docker exec nobody ls
+Error response from daemon: No such container: nobody
+$ docker rm a1
+Error response from daemon: cannot remove container "/a1": container is running: stop the container before removing or force remove
+$ docker rm -f a1 b1
+a1
+b1
+$ docker run --rm --nmae web nginx
+unknown flag: --nmae
+See 'docker run --help'.
+$ docker pss
+docker: 'pss' is not a docker command.
+See 'docker --help'
+ℹ もしかして: docker ps
+
+## programs that end
+$ docker run --name bad alpine sh -c 'echo out; echo err >&2; exit 3'; echo $?
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+out
+err
+3
+$ docker ps -a --filter name=bad --format '{{.Status}}'
+Exited (3) Less than a second ago
+$ docker logs bad
+out
+err
+$ docker wait bad
+3
+$ docker run -d --name loop --restart=always alpine sh -c 'echo tick; exit 1'
+2207269519720de45216611200335fc5c34b479e96fb5e6c8a50e41b2b7e06c1
+$ sleep 5
+$ docker ps --format '{{.Status}}'
+Restarting (1) 2 seconds ago
+$ docker logs loop | sort | uniq -c
+      6 tick
+$ docker rm -f loop bad
+loop
+bad
+$ docker run -d --name slow alpine sleep 1000
+1a474868ffd65533b972eb5b12e8dc9b789e17b91098af52a052b400d11a73f4
+$ time docker stop slow
+slow
+
+real	0m10.011s
+user	0m0.000s
+sys	0m0.003s
+$ docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' slow
+137 false
+$ docker run --name big -m 64m python:3.12-slim python -c 'x = "a" * 10**9'
+Unable to find image 'python:3.12-slim' locally
+3.12-slim: Pulling from library/python
+dfe6e920138b: Pull complete
+c3c0c645a61c: Pull complete
+a02872bf38a0: Pull complete
+2bed9685a423: Pull complete
+3e43cc5baeee: Pull complete
+92f41c720384: Pull complete
+Digest: sha256:15edc761b26705432807f6f92837da27952ae5f992ec1c3e05c8c03ab2927cd6
+Status: Downloaded newer image for python:3.12-slim
+$ docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' big
+137 true
+
+## volumes outlive containers
+$ docker volume create notes
+notes
+$ docker run --rm -v notes:/data alpine sh -c 'date -u +%F > /data/day; ls /data'
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+day
+$ docker run --rm -v notes:/data:ro alpine sh -c 'cat /data/day; touch /data/x'
+2026-04-01
+touch: /data/x: Read-only file system
+$ docker volume ls
+DRIVER    VOLUME NAME
+local     notes
+$ docker volume inspect -f '{{.Mountpoint}}' notes
+/var/lib/docker/volumes/notes/_data
+$ sudo cat /var/lib/docker/volumes/notes/_data/day
+2026-04-01
+$ docker run -d --name keep -v notes:/data alpine sleep 100
+9ef514a47f7c74af6b530bf72b614ba8725b20f2258187438130b68578b9efed
+$ docker volume rm notes
+Error response from daemon: remove notes: volume is in use - [9ef514a47f7c74af6b530bf72b614ba8725b20f2258187438130b68578b9efed]
+$ docker rm -f keep
+keep
+$ docker volume rm notes
+notes
+$ mkdir site; echo hello > site/index.html
+$ docker run -d --name s1 -p 8081:80 -v $PWD/site:/usr/share/nginx/html:ro nginx:alpine
+Unable to find image 'nginx:alpine' locally
+alpine: Pulling from library/nginx
+53be334b55f0: Pull complete
+87b8c76407ef: Pull complete
+8f94245432c1: Pull complete
+345762d43771: Pull complete
+db2151d67b05: Pull complete
+82fff5f97525: Pull complete
+Digest: sha256:743831aa354f0631dc4cf9f703d4058eeed4b3c24c48a959d3e80bdb74b9ace7
+Status: Downloaded newer image for nginx:alpine
+8427fb95ec99e9616925fa9ab5b2a5f63ff916bbaac9a379707d93ed203500c2
+$ curl localhost:8081
+hello
+$ echo changed > site/index.html; curl localhost:8081
+changed
+$ docker run --rm --mount type=bind,src=/nope,dst=/x alpine ls
+docker: Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /nope.
+See 'docker run --help'.
+
+## networks find names
+$ docker network create app
+d82a61bb7e8af57d0c2f7bba8882e4941bfbbef6198df067289bfe4de4eca80f
+$ docker run -d --name cache --network app redis:7
+Unable to find image 'redis:7' locally
+7: Pulling from library/redis
+d0a1ec11df6d: Pull complete
+d0c5f2e3e621: Pull complete
+21220c4e953f: Pull complete
+7cda521d3062: Pull complete
+Digest: sha256:0994875ed86fb1c413433a9d9ef2462ee8f97607f22b9a150840e34eae438bd6
+Status: Downloaded newer image for redis:7
+060e689cb90993cfb5a23db9e9e6498cfd3729bdd8a8b804d3c44de6708720b9
+$ docker run --rm --network app alpine ping -c 2 cache
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+2e50af4dc54c: Pull complete
+Digest: sha256:e7eb7d67805fd695f6a480e8b944b13bc79de9c7cf9466ef51b86ba1396b6d8f
+Status: Downloaded newer image for alpine:latest
+PING cache (172.18.0.2): 56 data bytes
+64 bytes from 172.18.0.2: seq=0 ttl=64 time=0.065 ms
+64 bytes from 172.18.0.2: seq=1 ttl=64 time=0.070 ms
+
+--- cache ping statistics ---
+2 packets transmitted, 2 packets received, 0% packet loss
+round-trip min/avg/max = 0.065/0.068/0.070 ms
+$ docker run --rm alpine ping -c1 cache
+ping: bad address 'cache'
+$ docker run -it --rm --network app redis:7 redis-cli -h cache
+[cache:6379> ]
+$ set visits 41
+OK
+$ incr visits
+(integer) 42
+$ get nothing
+(nil)
+$ exit
+[operator@bastion:~$]
+$ docker network inspect -f '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{end}}' app
+cache 172.18.0.2/16
+$ docker network rm app
+Error response from daemon: error while removing network: network app id d82a61bb7e8af57d0c2f7bba8882e4941bfbbef6198df067289bfe4de4eca80f has active endpoints
+$ docker network disconnect app cache
+$ docker network rm app
+app
+$ docker network ls
+NETWORK ID     NAME      DRIVER    SCOPE
+958e4b423bc1   bridge    bridge    local
+8ee3bf9933ad   host      host      local
+10b89a1f805c   none      null      local
+
+## what takes up space
+$ docker pull -q alpine:3.20
+docker.io/library/alpine:3.20
+$ docker run --name old alpine:3.20 true
+$ docker system df
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          1         1         7.8MB     0B (0%)
+Containers      1         0         0B        0B
+Local Volumes   0         0         0B        0B
+Build Cache     0         0         0B        0B
+$ docker rmi alpine:3.20
+Error response from daemon: conflict: unable to remove repository reference "alpine:3.20" (must force) - container 70485c7ec61c is using its referenced image 3d6bc0f6b24d
+$ docker container prune -f
+Deleted Containers:
+70485c7ec61cb5273cf032858d925baec500219500b116ccf6881a684d00ce7f
+
+Total reclaimed space: 0B
+$ docker image prune -a -f
+Deleted Images:
+untagged: alpine:3.20
+untagged: alpine@sha256:d6ef8efd2fb4adddf4da519d229c45e044203b03b282caee1a9c7e1fd127a99c
+deleted: sha256:3d6bc0f6b24d4af2fced5afc513b0a2e94955dc1039d890a32930ad47a662e01
+
+Total reclaimed space: 7.8MB
+$ docker images
+REPOSITORY   TAG       IMAGE ID   CREATED   SIZE

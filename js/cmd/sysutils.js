@@ -28,7 +28,6 @@
   C.sudo = (argv, ctx) => {
     const sh = ctx.shell,
       h = ctx.host;
-    if (ctx.pod || ctx.container) return { stdout: "", stderr: "sh: sudo: not found\n", code: 127 };
     let i = 0,
       target = "root",
       login = false,
@@ -79,7 +78,8 @@
     if (login || shellMode) {
       if (rest.length) return runAs(ctx, target, rest);
       const home = h.users[target].home;
-      sh.stack.push({ host: h.name, user: target, cwd: login ? home : ctx.cwd, prev: ctx.cwd, via: "sudo" });
+      if (login) sh.enter({ inside: sh.inside, user: target, cwd: home, via: "sudo" });
+      else sh.enterChild({ user: target, cwd: ctx.cwd, via: "sudo", shell: "bash" });
       h.authLog(`sudo: ${me} : TTY=pts/0 ; PWD=${ctx.cwd} ; USER=${target} ; COMMAND=/bin/bash`);
       return "";
     }
@@ -155,8 +155,11 @@
       };
     if (/nologin|false/.test(u.shell))
       return { stdout: "", stderr: "This account is currently not available.\n", code: 1 };
-    if (cmd) return runAs(ctx, target, ["bash", "-c", cmd]);
-    sh.stack.push({ host: h.name, user: target, cwd: login ? u.home : ctx.cwd, prev: ctx.cwd, via: "su" });
+    const kind = /\/(ba|a)?sh$/.test(u.shell) ? VFS.base(u.shell).replace("ash", "sh") : "bash";
+    if (cmd) return runAs(ctx, target, [kind === "bash" ? "bash" : "sh", "-c", cmd]);
+    if (login)
+      sh.enter({ inside: sh.inside, user: target, cwd: u.home, via: "su", shell: kind === "sh" ? "sh" : undefined });
+    else sh.enterChild({ user: target, cwd: ctx.cwd, via: "su", shell: kind });
     return "";
   };
   C.sudoedit = (argv, ctx) => runAs(ctx, "root", ["vi", ...argv]);
@@ -209,43 +212,47 @@
     const groups = String(f.G || f.groups || "")
       .split(",")
       .filter(Boolean);
-    const bad = groups.find((g) => !h.groups[g]);
+    const main = f.g ?? f.gid;
+    const group = (g) => (Object.hasOwn(h.groups, g) ? g : /^\d+$/.test(g) && h.groupName(Number(g)));
+    const bad = groups.concat(main === undefined ? [] : String(main)).find((g) => !group(g));
     if (bad) return { stdout: "", stderr: `useradd: group '${bad}' does not exist\n`, code: 6 };
-    const createHome = h.os === "rhel" ? !f.M : !!(f.m || f["create-home"]);
+    const system = !!(f.r || f.system);
+    const taken = (id) => Object.values(h.users).some((u) => u.uid === id);
+    let uid = f.u ?? f.uid;
+    if (uid !== undefined && taken(Number(uid)) && !f.o && !f["non-unique"])
+      return { stdout: "", stderr: `useradd: UID ${uid} is not unique\n`, code: 4 };
+    // accounts of the system get the highest free number below 1000
+    if (uid === undefined && system) for (uid = 999; taken(uid);) uid--;
+    if (main === undefined && !(f.N || f["no-user-group"]) && Object.hasOwn(h.groups, name))
+      return {
+        stdout: "",
+        stderr: `useradd: group ${name} exists - if you want to add this user to that group, use -g.\n`,
+        code: 9,
+      };
+    let gid = main !== undefined ? h.groups[group(main)].gid : f.N || f["no-user-group"] ? 100 : undefined;
+    if (gid === undefined && system) {
+      // … and their groups too
+      const used = Object.values(h.groups).map((g) => g.gid);
+      gid = Number(uid);
+      if (used.includes(gid)) for (gid = 999; used.includes(gid);) gid--;
+      h.groups[name] = { gid, members: new Set() };
+    }
+    const createHome = h.os === "rhel" ? !f.M && (!system || !!f.m) : !!(f.m || f["create-home"]);
     h.addUser(name, {
       shell: f.s || f.shell || (h.os === "rhel" ? "/bin/bash" : "/bin/sh"),
       home: f.d || f["home-dir"],
       groups,
-      uid: f.u || f.uid ? Number(f.u || f.uid) : undefined,
+      uid: uid === undefined ? undefined : Number(uid),
+      gid,
       gecos: f.c || f.comment || "",
       createHome,
     });
-    if (f.g || f.gid) {
-      const g = h.groups[f.g || f.gid];
-      if (g) h.users[name].gid = g.gid;
-    }
     if (until !== undefined) h.aging(name).expire = accountDay(until);
     h.syncAccounts();
     h.authLog(
       `useradd[${4000 + (U.hash(name) % 900)}]: new user: name=${name}, UID=${h.users[name].uid}, GID=${h.users[name].gid}, home=${h.users[name].home}, shell=${h.users[name].shell}, from=/dev/pts/0`,
     );
     return "";
-  };
-  C.adduser = (argv, ctx) => {
-    if (ctx.host.os === "rhel") return C.useradd(["-m"].concat(argv), ctx);
-    if (!root(ctx)) return { stdout: "", stderr: "fatal: Only root may add a user or group to the system.\n", code: 1 };
-    const name = argv.filter((a) => !a.startsWith("-"))[0];
-    if (argv.filter((a) => !a.startsWith("-")).length === 2)
-      return C.usermod(["-aG", argv.filter((a) => !a.startsWith("-"))[1], name], ctx).code
-        ? { stdout: "", stderr: "adduser: failed\n", code: 1 }
-        : `Adding user \`${name}' to group \`${argv.filter((a) => !a.startsWith("-"))[1]}' ...\nDone.`;
-    const r = C.useradd(["-m", "-s", "/bin/bash", name], ctx);
-    if (r && r.code) return r;
-    const u = ctx.host.users[name];
-    return IG.t(
-      `Adding user \`{0}' ...\nAdding new group \`{1}' ({2}) ...\nAdding new user \`{3}' ({4}) with group \`{5}' ...\nCreating home directory \`{6}' ...\nCopying files from \`/etc/skel' ...\nℹ パスワード入力は再現できないため未設定のままです（echo '{7}:password' | sudo chpasswd で設定できます）。`,
-      { 0: name, 1: name, 2: u.gid, 3: name, 4: u.uid, 5: name, 6: u.home, 7: name },
-    );
   };
   C.usermod = (argv, ctx) => {
     if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("usermod") + "\n", code: 1 };
@@ -312,15 +319,19 @@
     const h = ctx.host;
     if (!pos[0]) return USAGE("groupadd", "GROUP");
     if (h.groups[pos[0]]) return { stdout: "", stderr: `groupadd: group '${pos[0]}' already exists\n`, code: 9 };
-    const gid =
-      f.g || f.gid
-        ? Number(f.g || f.gid)
-        : Math.max(
-            999,
-            ...Object.values(h.groups)
-              .filter((g) => g.gid < 60000)
-              .map((g) => g.gid),
-          ) + 1;
+    const taken = (id) => Object.values(h.groups).some((g) => g.gid === id);
+    let gid = Number(f.g ?? f.gid);
+    if (gid >= 0) {
+      if (taken(gid) && !f.o) return { stdout: "", stderr: `groupadd: GID '${gid}' already exists\n`, code: 4 };
+    } else if (f.r || f.system) for (gid = 999; taken(gid);) gid--;
+    else
+      gid =
+        Math.max(
+          999,
+          ...Object.values(h.groups)
+            .filter((g) => g.gid < 60000)
+            .map((g) => g.gid),
+        ) + 1;
     h.groups[pos[0]] = { gid, members: new Set() };
     h.syncAccounts();
     return "";
@@ -604,6 +615,21 @@
     const h = ctx.host;
     const res = [];
     const now = ctx.world.now();
+    if (ctx.inside) {
+      // docker exec -it web sh: a process beside the container's own; with docker run -it the shell is process 1
+      ctx.shell.stack.forEach((s, i) => {
+        if (s.inside === h && s.shell && !s.main)
+          res.push({
+            pid: 30 + i * 7,
+            ppid: 0,
+            user: s.user,
+            cmd: s.shell,
+            tty: "pts/0",
+            stat: "Ss",
+            start: IG.strftime("%R", now),
+          });
+      });
+    }
     ctx.shell.stack.forEach((s, i) => {
       if (s.host !== h.name) return;
       const base = 4200 + i * 11;
@@ -650,7 +676,7 @@
     for (const j of ctx.shell.jobs.filter((x) => !x.done && x.host === h.name))
       res.push({
         pid: j.pid,
-        ppid: 4202 + (j.depth - 1) * 11,
+        ppid: ctx.inside ? 1 : 4202 + (j.depth - 1) * 11,
         user: j.user,
         cmd: j.proc,
         tty: `pts/${j.depth - 1}`,
@@ -659,51 +685,26 @@
       });
     return res;
   }
+  // the terminal of the shell: pts/0, pts/1 … a container has its own, and none without docker exec -t
+  const terminal = (ctx) =>
+    ctx.inside
+      ? ctx.shell.stack.some((s) => s.inside === ctx.inside && s.tty)
+        ? "pts/0"
+        : "?"
+      : `pts/${ctx.shell.stack.length - 1}`;
   function allProcs(ctx, self = "ps") {
-    if (ctx.pod || ctx.container) {
-      const img = (ctx.pod ? ctx.pod.image : ctx.container && ctx.container.name) || "";
-      return [
-        {
-          pid: 1,
-          ppid: 0,
-          user: ctx.pod && ctx.pod.openshift ? "1000680000" : "root",
-          cmd: /nginx/.test(img) ? "nginx: master process nginx -g daemon off;" : "python app.py",
-          tty: "?",
-          stat: "Ss",
-          start: "09:41",
-          cpu: 0.1,
-          mem: 0.4,
-          vsz: 11000,
-          rss: 7000,
-          time: "0:00",
-        },
-        {
-          pid: 31,
-          ppid: 0,
-          user: "root",
-          cmd: self,
-          tty: "pts/0",
-          stat: "Rs+",
-          start: "09:58",
-          cpu: 0,
-          mem: 0,
-          vsz: 2500,
-          rss: 1300,
-          time: "0:00",
-        },
-      ];
-    }
     const sp = sessionProcs(ctx).map((p) => Object.assign({ cpu: 0, mem: 0.1, vsz: 8900, rss: 5400, time: "0:00" }, p));
-    const me = Math.max(...sp.map((p) => p.pid)) + 40;
+    const me =
+      Math.max(36, ...sp.map((p) => p.pid)) + (ctx.inside ? 1 + (Math.floor(ctx.world.now() / 1000) % 40) : 40);
     return ctx.host.processes(
       sp.concat([
         {
           pid: me,
-          ppid: sp[sp.length - 1] ? sp[sp.length - 1].pid : 1,
+          ppid: sp[sp.length - 1] ? sp[sp.length - 1].pid : ctx.inside ? 0 : 1,
           user: ctx.user,
           cmd: self,
-          tty: "pts/" + (ctx.shell.stack.length - 1),
-          stat: "R+",
+          tty: terminal(ctx),
+          stat: terminal(ctx) === "?" ? "Rs" : "R+",
           start: IG.strftime("%R", ctx.world.now()),
           cpu: 0,
           mem: 0,
@@ -752,6 +753,32 @@
       ).split(""),
     );
     let procs = allProcs(ctx);
+    if (ctx.inside && ctx.inside.system.applets && !ctx.inside.pkgs.has("procps")) {
+      // busybox: all processes, and only -o
+      const no = (text) => ({ stdout: "", stderr: `ps: ${text}\n`, code: 1 });
+      const size = (kb) => (kb >= 10000 ? `${Math.round(kb / 1024)}m` : String(kb));
+      const wrong = argv.find((x) => /^-/.test(x) && !/^-[oTef]+$/.test(x) && x !== "aux");
+      if (wrong) return no(`unrecognized option: ${wrong.replace(/^-+/, "")}`);
+      const at = argv.indexOf("-o");
+      const COL = {
+        pid: ["PID", (p) => String(p.pid).padStart(5)],
+        ppid: ["PPID", (p) => String(p.ppid).padStart(5)],
+        user: ["USER", (p) => p.user.padEnd(8)],
+        time: ["TIME", () => " 0:00"],
+        vsz: ["VSZ", (p) => size(p.vsz).padStart(4)],
+        rss: ["RSS", (p) => size(p.rss).padStart(4)],
+        stat: ["STAT", (p) => p.stat.replace("+", "").padEnd(4)],
+        comm: ["COMMAND", (p) => p.cmd.split(" ")[0].split("/").pop()],
+        args: ["COMMAND", (p) => p.cmd],
+      };
+      const cols = (at < 0 ? "pid,user,time,args" : argv[at + 1] || "").split(",");
+      const bad = cols.find((c) => !COL[c]);
+      if (bad !== undefined) return no(`bad -o argument '${bad}', supported arguments: ${Object.keys(COL).join(",")}`);
+      const head = { pid: "PID  ", ppid: "PPID ", user: "USER    ", time: "TIME " };
+      return [cols.map((c) => head[c] || COL[c][0]).join(" ")]
+        .concat(procs.map((p) => cols.map((c) => COL[c][1](p)).join(" ")))
+        .join("\n");
+    }
     const valOf = (flag) => {
       const i = argv.indexOf(flag);
       return i >= 0 ? argv[i + 1] : (argv.find((x) => x.startsWith(flag + "=")) || "").split("=")[1];
@@ -765,9 +792,7 @@
     else if (userSel) procs = procs.filter((p) => userSel.split(",").includes(p.user));
     else if (!all)
       procs = procs.filter(
-        (p) =>
-          (p.tty === "pts/" + (ctx.shell.stack.length - 1) && p.user === ctx.user) ||
-          (p.cmd === "ps" && p.user === ctx.user),
+        (p) => (p.tty === terminal(ctx) && p.user === ctx.user) || (p.cmd === "ps" && p.user === ctx.user),
       );
     const sort = valOf("--sort");
     if (sort) {
@@ -828,13 +853,7 @@
         ["CMD", (p) => p.cmd.replace(/^-/, "").split(" ")[0].split("/").pop(), 0],
       ];
     // -Z / --context: each process's SELinux domain first (RHEL hosts)
-    if (
-      (f.has("Z") || /(^|\s)--context\b/.test(a)) &&
-      IG.selinux &&
-      IG.selinux.on(ctx.host) &&
-      !ctx.pod &&
-      !ctx.container
-    )
+    if ((f.has("Z") || /(^|\s)--context\b/.test(a)) && IG.selinux && IG.selinux.on(ctx.host))
       cols.unshift(["LABEL", (p) => IG.selinux.procLabel(p), -40]);
     if (/--no-headers?/.test(a))
       return join(
@@ -930,6 +949,20 @@
     const p = allProcs(ctx).find((x) => x.pid === pid);
     if (!p) return `(${pid}) - No such process`;
     if (ctx.user !== "root" && p.user !== ctx.user) return `(${pid}) - Operation not permitted`;
+    if (pid === 1 && ctx.inside) {
+      // process 1 of a container only gets the signals that it is made for, and never SIGKILL from inside
+      const { server } = ctx.inside.inside.job() || {};
+      const code = !/^(TERM|INT|QUIT)$/.test(sig) || !server ? null : server.ask ? server.ask(sig) : server.stops;
+      if (code !== null && code !== undefined) ctx.inside.inside.end(code);
+      if (sig === "HUP" && IG.servers.up(ctx.inside, "nginx")) IG.servers.nginxReload(ctx.inside);
+      return null;
+    }
+    if (p.daemon) {
+      const l = ctx.inside.listen.find((x) => x.job === p.daemon);
+      if (sig === "HUP" && l && l.svc === "nginx") IG.servers.nginxReload(ctx.inside);
+      else if (l && pid === p.daemon.pid && /^(TERM|INT|QUIT|KILL|HUP)$/.test(sig)) IG.servers.stop(ctx.inside, l.svc);
+      return null;
+    }
     if (pid === 1) return null;
     if (sig === 0 || sig === "CONT" || sig === "STOP" || sig === "WINCH" || sig === "USR1" || sig === "USR2")
       return null;
@@ -983,6 +1016,30 @@
     if (/^\d+$/.test(s)) return Number(s) === 0 ? 0 : SIGS[Number(s) - 1] || null;
     return SIGS.includes(s) ? s : null;
   }
+  // chroot /host in the container of `oc debug node/…` and `kubectl debug node/…`: a shell on the node itself
+  C.chroot = (argv, ctx) => {
+    const say = (text, code) => ({ stdout: "", stderr: `chroot: ${text}\n`, code });
+    const [dir, ...words] = argv.filter(
+      (a, i) => !(a[0] === "-" && i < argv.length - 1 && !argv[i + 1].startsWith("/")),
+    );
+    if (!dir) return say("missing operand\nTry 'chroot --help' for more information.", 125);
+    if (!ctx.root) return say(`cannot change root directory to '${dir}': Operation not permitted`, 125);
+    const at = ctx.resolve(dir);
+    if (!ctx.vfs.isDir(at)) return say(`cannot change root directory to '${dir}': No such file or directory`, 125);
+    const m = ctx.inside && ctx.inside.vfs.nodes.on(ctx.vfs.real(at) || at);
+    if (!m || !m.host || m.src !== "/") {
+      const shell = words[0] || "/bin/bash";
+      return say(`failed to run command '${shell}': No such file or directory`, 127);
+    }
+    const sh = ctx.shell;
+    sh.enter({ host: m.host.name, machine: m.host, user: "root", cwd: "/", prev: undefined, via: "chroot" });
+    if (!words.length || IG.inside.isShell(words)) return "";
+    try {
+      return { stdout: "", stderr: "", code: sh.invoke(words, ctx.io) };
+    } finally {
+      sh.leave();
+    }
+  };
   C.kill = (argv, ctx) => {
     const o = out();
     if (argv[0] === "-l" || argv[0] === "-L")
@@ -1243,7 +1300,7 @@
     const n = Math.max(0.1, every).toFixed(1);
     const cmd = argv.slice(i).join(" ");
     if (!cmd) return { stdout: "", stderr: "Usage:\n watch [options] command\n", code: 1 };
-    const r = ctx.shell.exec(cmd, ctx.pod ? { pod: ctx.pod } : null);
+    const r = ctx.shell.runLine(cmd);
     return {
       stdout:
         (title
@@ -1377,7 +1434,7 @@
       ["Swap:", fmt(sw), fmt(0), fmt(sw)],
     ];
     if (/-t/.test(k)) rows.push(["Total:", fmt(m.total), fmt(m.used), fmt(m.free)]);
-    const w = [8, 12, 12, 12, 12, 12, 12];
+    const w = [IG.isBusybox(ctx) ? 7 : 8, 12, 12, 12, 12, 12, 12];
     return join(
       rows.map((r) =>
         r
@@ -1616,11 +1673,7 @@
       : null;
   }
   function nginxCheck(h) {
-    const files = [
-      "/etc/nginx/nginx.conf",
-      ...h.vfs.walk("/etc/nginx/sites-enabled"),
-      ...h.vfs.walk("/etc/nginx/conf.d"),
-    ].filter((p) => h.vfs.isFile(p));
+    const files = IG.nginx.files(h).filter((p) => !p.endsWith("mime.types"));
     for (const p of files) {
       // statement tokenizer: words up to ';' '{' or '}', tracking line numbers and block nesting
       const txt = h.vfs.read(p).replace(/#[^\n]*/g, "");
@@ -1667,6 +1720,7 @@
     }
     return null;
   }
+  IG.nginx.check = nginxCheck;
   const NGINX_DIRECTIVES = new Set(
     "user worker_processes pid include events worker_connections http sendfile tcp_nopush types_hash_max_size default_type access_log error_log gzip server listen server_name root index location try_files return proxy_pass proxy_set_header add_header types upstream keepalive_timeout client_max_body_size ssl_certificate ssl_certificate_key ssl_protocols rewrite alias autoindex deny allow expires charset log_format server_tokens limit_req proxy_read_timeout fastcgi_pass error_page if set ssl_ciphers proxy_http_version".split(
       " ",
@@ -1752,7 +1806,11 @@
           `        CPU: ${main.time.replace(":", "min ")}s`,
           `     CGroup: /system.slice/${s}.service`,
         );
-        procs.forEach((p, i) => lines2.push(`             ${i === procs.length - 1 ? "└─" : "├─"}${p.pid} "${p.cmd}"`));
+        // a program that has written its own title (nginx: master process …) is shown in quotes
+        const title = (cmd) => (/^[\w.-]+: /.test(cmd) ? `"${cmd}"` : cmd);
+        procs.forEach((p, i) =>
+          lines2.push(`             ${i === procs.length - 1 ? "└─" : "├─"}${p.pid} ${title(p.cmd)}`),
+        );
       }
     }
     const j = unitLines(h, s).slice(-10);
@@ -1766,7 +1824,7 @@
     return { text: lines2.join("\n") + "\n", code: st === "active" ? 0 : 3 };
   }
   C.systemctl = (argv, ctx) => {
-    if (ctx.pod || ctx.container)
+    if (ctx.inside)
       return {
         stdout: "",
         stderr:
@@ -2049,6 +2107,7 @@
     return o.r();
   };
   C.service = (argv, ctx) => {
+    if (ctx.inside) return IG.initScript(argv, ctx);
     if (argv[0] === "--status-all")
       return join(
         Object.keys(ctx.host.services)
@@ -2608,12 +2667,17 @@
     "htop": ["libnl-3-200"],
     "sysstat": [],
     "nmap": ["nmap-common", "liblinear4"],
+    "nodejs": ["libc-ares2", "libnode72", "nodejs-doc"],
+    "golang-go": ["golang-1.18-go", "golang-1.18-src", "golang-src"],
   };
-  function aptInstall(ctx, names, yes, rhel) {
+  function aptInstall(ctx, list, yes, rhel) {
+    // npm needs the program that runs it; some names stand for others
+    const names = [
+      ...new Set(list.flatMap((n) => (L.BRINGS[n] && ctx.host.os !== "rhel" ? L.BRINGS[n].concat(n) : [n]))),
+    ];
     const h = ctx.host;
     const o = out();
-    const PKG = L.PKG;
-    const unknown = names.find((n) => !(n in PKG) && !L.SERVICE_OF_PKG[n]);
+    const unknown = names.find((n) => !L.knows(n, h.os) && !L.SERVICE_OF_PKG[n]);
     if (unknown) {
       if (rhel)
         o.e(
@@ -2631,13 +2695,13 @@
     if (rhel) {
       if (!fresh.length) {
         o.o(
-          `Last metadata expiration check: 0:12:44 ago.\n${already.map((n) => `Package ${n}-${L.PKG_VER[n] || "1.0-1.el9"}.x86_64 is already installed.`).join("\n")}\nDependencies resolved.\nNothing to do.\nComplete!\n`,
+          `Last metadata expiration check: 0:12:44 ago.\n${already.map((n) => `Package ${n}-${L.versionOf(n, h.os)}.x86_64 is already installed.`).join("\n")}\nDependencies resolved.\nNothing to do.\nComplete!\n`,
         );
         return o.r();
       }
       const deps = fresh.flatMap((n) => DEPS[n] || []);
       o.o(
-        `Last metadata expiration check: 0:12:44 ago on ${IG.strftime("%a %d %b %Y %T %p UTC", ctx.world.now())}.\nDependencies resolved.\n${"=".repeat(80)}\n Package          Architecture   Version              Repository                Size\n${"=".repeat(80)}\nInstalling:\n${fresh.map((n) => ` ${n.padEnd(16)} x86_64         ${(L.PKG_VER[n] || "1.0-1.el9").slice(0, 20).padEnd(20)} rhel-9-for-x86_64-appstream-rpms  412 k`).join("\n")}\n${deps.length ? "Installing dependencies:\n" + deps.map((n) => ` ${n.padEnd(16)} x86_64         1.0-1.el9            rhel-9-for-x86_64-appstream-rpms   88 k`).join("\n") + "\n" : ""}\nTransaction Summary\n${"=".repeat(80)}\nInstall  ${fresh.length + deps.length} Package${fresh.length + deps.length > 1 ? "s" : ""}\n\nTotal download size: 1.2 M\nInstalled size: 3.4 M\n`,
+        `Last metadata expiration check: 0:12:44 ago on ${IG.strftime("%a %d %b %Y %T %p UTC", ctx.world.now())}.\nDependencies resolved.\n${"=".repeat(80)}\n Package          Architecture   Version              Repository                Size\n${"=".repeat(80)}\nInstalling:\n${fresh.map((n) => ` ${n.padEnd(16)} x86_64         ${L.versionOf(n, h.os).slice(0, 20).padEnd(20)} rhel-9-for-x86_64-appstream-rpms  412 k`).join("\n")}\n${deps.length ? "Installing dependencies:\n" + deps.map((n) => ` ${n.padEnd(16)} x86_64         1.0-1.el9            rhel-9-for-x86_64-appstream-rpms   88 k`).join("\n") + "\n" : ""}\nTransaction Summary\n${"=".repeat(80)}\nInstall  ${fresh.length + deps.length} Package${fresh.length + deps.length > 1 ? "s" : ""}\n\nTotal download size: 1.2 M\nInstalled size: 3.4 M\n`,
       );
       if (!yes) {
         o.o("Is this ok [y/N]: ");
@@ -2653,7 +2717,7 @@
     } else {
       if (!fresh.length) {
         o.o(
-          `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n${already.map((n) => `${n} is already the newest version (${L.PKG_VER[n] || "1.0-1ubuntu1"}).`).join("\n")}\n0 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.\n`,
+          `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n${already.map((n) => `${n} is already the newest version (${L.versionOf(n, h.os)}).`).join("\n")}\n0 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.\n`,
         );
         return o.r();
       }
@@ -2677,21 +2741,21 @@
         all
           .map(
             (n, i) =>
-              `Get:${i + 1} http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 ${n} amd64 ${L.PKG_VER[n] || "1.0-1ubuntu1"} [${100 + (U.hash(n) % 900)} kB]`,
+              `Get:${i + 1} http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 ${n} amd64 ${L.versionOf(n, h.os)} [${100 + (U.hash(n) % 900)} kB]`,
           )
           .join("\n") +
           `\nFetched ${(all.reduce((t, n) => t + 100 + (U.hash(n) % 900), 0) / 1000).toFixed(1)} MB in 1s (2,418 kB/s)\n` +
           all
             .map(
               (n) =>
-                `Selecting previously unselected package ${n}.\nPreparing to unpack .../${n}_${L.PKG_VER[n] || "1.0-1ubuntu1"}_amd64.deb ...\nUnpacking ${n} (${L.PKG_VER[n] || "1.0-1ubuntu1"}) ...`,
+                `Selecting previously unselected package ${n}.\nPreparing to unpack .../${n}_${L.versionOf(n, h.os)}_amd64.deb ...\nUnpacking ${n} (${L.versionOf(n, h.os)}) ...`,
             )
             .join("\n") +
           "\n" +
           all
             .map(
               (n) =>
-                `Setting up ${n} (${L.PKG_VER[n] || "1.0-1ubuntu1"}) ...` +
+                `Setting up ${n} (${L.versionOf(n, h.os)}) ...` +
                 (n === "plocate" ? "\nInitializing plocate database; this may take some time... done" : ""),
             )
             .join("\n") +
@@ -2702,24 +2766,19 @@
       h.pkgs.add(n);
       const svc = L.SERVICE_OF_PKG[n];
       if (svc) {
-        const name = rhel && svc === "ssh" ? "sshd" : svc;
+        const name = rhel && /^(ssh|mysql)$/.test(svc) ? svc + "d" : svc;
         h.services[name] = rhel ? "inactive" : "active";
+        if (!rhel) (h.since = h.since || {})[name] = ctx.world.now();
         h.enabled[name] = !rhel;
         h.pids[name] = 3500 + (U.hash(name) % 400);
         h.addServiceUser(name);
         h.writeUnit(name);
         if (name === "nginx") h.installNginxFiles();
         if (name === "postgresql" && IG.pg && h.os === "ubuntu") IG.pg.install(h);
-        if (name === "apache2" || name === "httpd") {
-          ctx.vfs.write(
-            name === "httpd" ? "/var/www/html/index.html" : "/var/www/html/index.html",
-            name === "httpd"
-              ? ""
-              : "<!DOCTYPE html>\n<html><head><title>Apache2 Ubuntu Default Page: It works</title></head><body><h1>It works!</h1></body></html>\n",
-            { mkdirs: true },
-          );
-          ctx.vfs.mkdirp(name === "httpd" ? "/var/log/httpd" : "/var/log/apache2");
-          ctx.vfs.write(name === "httpd" ? "/var/log/httpd/access_log" : "/var/log/apache2/access.log", "", {});
+        if (name === "apache2") h.installApacheFiles();
+        if (name === "httpd") {
+          h.vfs.write("/var/www/html/index.html", "", { mkdirs: true });
+          h.vfs.write("/var/log/httpd/access_log", "", { mkdirs: true });
         }
         if (!rhel) {
           h.log(name, `systemd[1]: Starting ${name}.service - ${(L.SVC[name] || {}).desc || name}...`);
@@ -2728,7 +2787,7 @@
       }
       ctx.vfs.write(
         "/var/log/dpkg.log",
-        `${IG.strftime("%F %T", ctx.world.now())} install ${n}:amd64 <none> ${L.PKG_VER[n] || "1.0-1ubuntu1"}\n`,
+        `${IG.strftime("%F %T", ctx.world.now())} install ${n}:amd64 <none> ${L.versionOf(n, h.os)}\n`,
         { append: true },
       );
     }
@@ -2786,7 +2845,7 @@
     o.o(
       rhel
         ? `Dependencies resolved.\nRemoving:\n ${present.join("\n ")}\n\nRemoved:\n  ${present.join(" ")}\n\nComplete!\n`
-        : `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nThe following packages will be REMOVED:\n  ${present.map((n) => n + (purge ? "*" : "")).join(" ")}\n0 upgraded, 0 newly installed, ${present.length} to remove and 14 not upgraded.\n${present.map((n) => `Removing ${n} (${L.PKG_VER[n] || "1.0-1ubuntu1"}) ...`).join("\n")}\n${purge ? present.map((n) => `Purging configuration files for ${n} (${L.PKG_VER[n] || "1.0-1ubuntu1"}) ...`).join("\n") + "\n" : ""}`,
+        : `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nThe following packages will be REMOVED:\n  ${present.map((n) => n + (purge ? "*" : "")).join(" ")}\n0 upgraded, 0 newly installed, ${present.length} to remove and 14 not upgraded.\n${present.map((n) => `Removing ${n} (${L.versionOf(n, h.os)}) ...`).join("\n")}\n${purge ? present.map((n) => `Purging configuration files for ${n} (${L.versionOf(n, h.os)}) ...`).join("\n") + "\n" : ""}`,
     );
     for (const n of present) {
       h.pkgs.delete(n);
@@ -2819,6 +2878,8 @@
       code: 100,
     };
     const yes = f.y || f.yes || f["assume-yes"];
+    const inside = ctx.inside && IG.aptInside(ctx, verb || "", pkgs, yes);
+    if (inside) return inside;
     if (ctx.name === "apt" && !(ctx.io.fd[1] && ctx.io.fd[1].term) && /^(list|search|show|policy)$/.test(verb))
       ctx.err("\nWARNING: apt does not have a stable CLI interface. Use with caution in scripts.\n\n");
     switch (verb) {
@@ -2857,7 +2918,11 @@
       case "list": {
         if (f.upgradable)
           return "Listing... Done\ncurl/jammy-updates 7.81.0-1ubuntu1.18 amd64 [upgradable from: 7.81.0-1ubuntu1.17]\nopenssl/jammy-updates 3.0.2-0ubuntu1.18 amd64 [upgradable from: 3.0.2-0ubuntu1.17]";
-        const names = f.installed ? [...h.pkgs].sort() : Object.keys(L.PKG).sort();
+        const names = f.installed
+          ? [...h.pkgs].sort()
+          : Object.keys(L.PKG)
+              .filter((n) => L.knows(n, h.os))
+              .sort();
         const pat = pkgs[0] ? IG.bash.globRe(pkgs[0]) : null;
         return (
           "Listing... Done\n" +
@@ -2866,7 +2931,7 @@
               .filter((n) => !pat || pat.test(n))
               .map(
                 (n) =>
-                  `${n}/jammy-updates${h.pkgs.has(n) ? ",now" : ""} ${L.PKG_VER[n] || "1.0-1ubuntu1"} amd64${h.pkgs.has(n) ? " [installed]" : ""}`,
+                  `${n}/jammy-updates${h.pkgs.has(n) ? ",now" : ""} ${L.versionOf(n, h.os)} amd64${h.pkgs.has(n) ? " [installed]" : ""}`,
               ),
           )
         );
@@ -2881,8 +2946,9 @@
         return (
           "Sorting... Done\nFull Text Search... Done\n" +
           Object.keys(L.PKG)
+            .filter((n) => L.knows(n, h.os))
             .filter((n) => re.test(n) || re.test(L.PKG[n]))
-            .map((n) => `${n}/jammy ${L.PKG_VER[n] || "1.0-1ubuntu1"} amd64\n  provides: ${L.PKG[n]}\n`)
+            .map((n) => `${n}/jammy ${L.versionOf(n, h.os)} amd64\n  provides: ${L.PKG[n]}\n`)
             .join("\n")
         );
       }
@@ -2890,11 +2956,11 @@
       case "policy": {
         const n = pkgs[0];
         if (!n) return { stdout: "", stderr: "E: No packages found\n", code: 100 };
-        if (!(n in L.PKG))
+        if (!L.knows(n, h.os))
           return { stdout: "", stderr: `N: Unable to locate package ${n}\nE: No packages found\n`, code: 100 };
         if (verb === "policy")
-          return `${n}:\n  Installed: ${h.pkgs.has(n) ? L.PKG_VER[n] || "1.0-1ubuntu1" : "(none)"}\n  Candidate: ${L.PKG_VER[n] || "1.0-1ubuntu1"}\n  Version table:\n     ${L.PKG_VER[n] || "1.0-1ubuntu1"} 500\n        500 http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages`;
-        return `Package: ${n}\nVersion: ${L.PKG_VER[n] || "1.0-1ubuntu1"}\nPriority: optional\nSection: utils\nOrigin: Ubuntu\nMaintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>\nInstalled-Size: ${200 + (U.hash(n) % 3000)} kB\nDescription: provides ${L.PKG[n]}`;
+          return `${n}:\n  Installed: ${h.pkgs.has(n) ? L.versionOf(n, h.os) : "(none)"}\n  Candidate: ${L.versionOf(n, h.os)}\n  Version table:\n     ${L.versionOf(n, h.os)} 500\n        500 http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages`;
+        return `Package: ${n}\nVersion: ${L.versionOf(n, h.os)}\nPriority: optional\nSection: utils\nOrigin: Ubuntu\nMaintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>\nInstalled-Size: ${200 + (U.hash(n) % 3000)} kB\nDescription: provides ${L.PKG[n]}`;
       }
       default:
         return { stdout: "", stderr: `E: Invalid operation ${verb || ""}\n`, code: 100 };
@@ -2926,7 +2992,7 @@
         join(
           rows.map(
             (n) =>
-              `ii  ${n.padEnd(20)} ${(L.PKG_VER[n] || "1.0-1ubuntu1").padEnd(24)} amd64        provides ${(L.PKG[n] || n).split(" ").slice(0, 3).join(" ")}`,
+              `ii  ${n.padEnd(20)} ${L.versionOf(n, h.os).padEnd(24)} amd64        provides ${(L.PKG[n] || n).split(" ").slice(0, 3).join(" ")}`,
           ),
         )
       );
@@ -2951,7 +3017,7 @@
     if (a === "-s" || a === "--status") {
       const n = argv[1];
       return h.pkgs.has(n)
-        ? `Package: ${n}\nStatus: install ok installed\nVersion: ${L.PKG_VER[n] || "1.0-1ubuntu1"}`
+        ? `Package: ${n}\nStatus: install ok installed\nVersion: ${L.versionOf(n, h.os)}`
         : {
             stdout: "",
             stderr: `dpkg-query: package '${n}' is not installed and no information is available\n`,
@@ -3018,7 +3084,7 @@
               .filter((n) => !pkgs[0] || IG.bash.globRe(pkgs[0]).test(n))
               .map(
                 (n) =>
-                  `${(n + ".x86_64").padEnd(40)} ${(L.PKG_VER[n] || "1.0-1.el9").padEnd(28)} @rhel-9-for-x86_64-baseos-rpms`,
+                  `${(n + ".x86_64").padEnd(40)} ${L.versionOf(n, h.os).padEnd(28)} @rhel-9-for-x86_64-baseos-rpms`,
               ),
           )
         );
@@ -3028,13 +3094,14 @@
           (pkgs[0] || "") +
           " =========================\n" +
           Object.keys(L.PKG)
+            .filter((n) => L.knows(n, h.os))
             .filter((n) => n.includes(pkgs[0] || ""))
             .map((n) => `${n}.x86_64 : provides ${L.PKG[n]}`)
             .join("\n")
         );
       case "info":
-        return pkgs[0] in L.PKG
-          ? `Name         : ${pkgs[0]}\nVersion      : ${L.PKG_VER[pkgs[0]] || "1.0"}\nRelease      : 1.el9\nArchitecture : x86_64\nRepository   : ${h.pkgs.has(pkgs[0]) ? "@System" : "rhel-9-for-x86_64-appstream-rpms"}\nSummary      : provides ${L.PKG[pkgs[0]]}`
+        return L.knows(pkgs[0] || "", h.os)
+          ? `Name         : ${pkgs[0]}\nVersion      : ${L.versionOf(pkgs[0], h.os).replace("-", "\nRelease      : ")}\nArchitecture : x86_64\nRepository   : ${h.pkgs.has(pkgs[0]) ? "@System" : "rhel-9-for-x86_64-appstream-rpms"}\nSummary      : provides ${L.PKG[pkgs[0]]}`
           : { stdout: "", stderr: "Error: No matching Packages to list\n", code: 1 };
       case "provides":
       case "whatprovides": {
@@ -3052,10 +3119,10 @@
   C.rpm = (argv, ctx) => {
     const h = ctx.host;
     const a = argv[0];
-    if (a === "-qa") return join([...h.pkgs].sort().map((n) => `${n}-${L.PKG_VER[n] || "1.0"}-1.el9.x86_64`));
+    if (a === "-qa") return join([...h.pkgs].sort().map((n) => `${n}-${L.versionOf(n, h.os)}.x86_64`));
     if (a === "-q")
       return h.pkgs.has(argv[1])
-        ? `${argv[1]}-${L.PKG_VER[argv[1]] || "1.0"}-1.el9.x86_64`
+        ? `${argv[1]}-${L.versionOf(argv[1], h.os)}.x86_64`
         : { stdout: `package ${argv[1]} is not installed\n`, stderr: "", code: 1 };
     if (a === "-qf") {
       const p = L.packageOf(VFS.base(argv[1] || ""), h.os);
@@ -3069,7 +3136,7 @@
         : { stdout: `package ${argv[1]} is not installed\n`, stderr: "", code: 1 };
     if (a === "-qi")
       return h.pkgs.has(argv[1])
-        ? `Name        : ${argv[1]}\nVersion     : ${L.PKG_VER[argv[1]] || "1.0"}\nRelease     : 1.el9\nArchitecture: x86_64\nInstall Date: ${IG.strftime("%a %d %b %Y %T %p UTC", h.bootAt)}\nSummary     : provides ${L.PKG[argv[1]]}`
+        ? `Name        : ${argv[1]}\nVersion     : ${L.versionOf(argv[1], h.os).replace("-", "\nRelease     : ")}\nArchitecture: x86_64\nInstall Date: ${IG.strftime("%a %d %b %Y %T %p UTC", h.bootAt)}\nSummary     : provides ${L.PKG[argv[1]]}`
         : { stdout: `package ${argv[1]} is not installed\n`, stderr: "", code: 1 };
     return {
       stdout: "",
@@ -3093,6 +3160,17 @@
     zstd: { ext: ".zst", mark: ZS, ratio: 0.24 },
   };
   IG.compressMarks = { gzip: GZ, xz: XZ, bzip2: BZ };
+  /** What a tar archive holds, for docker (ADD, cp, load, import): a list of {path, type, content, mode, …}, or null. */
+  IG.archives = {
+    read(content) {
+      let raw = String(content || "");
+      const mark = Object.values(ZK).find((k) => raw.startsWith(k.mark));
+      if (mark) raw = raw.slice(mark.mark.length);
+      return raw.startsWith(TAR) ? JSON.parse(raw.slice(TAR.length)) : null;
+    },
+    write: (entries) => TAR + JSON.stringify(entries),
+    size: (entries) => Math.round(sizeOfEntries(entries) * 1.02) + 10240,
+  };
   function pack(ctx, paths, opt = {}) {
     const fs = ctx.vfs;
     const entries = [];
@@ -3501,14 +3579,6 @@
   };
 
   /* ================================================================ misc tools / honest stubs */
-  C.python = (argv, ctx) => ({
-    stdout: "",
-    stderr:
-      ctx.host.os === "ubuntu"
-        ? "Command 'python' not found, did you mean:\n  command 'python3' from deb python3\n  command 'python' from deb python-is-python3\n"
-        : "bash: python: command not found\n",
-    code: 127,
-  });
   C.perl = (argv) =>
     argv[0] === "-v" || argv[0] === "--version"
       ? "\nThis is perl 5, version 34, subversion 0 (v5.34.0) built for x86_64-linux-gnu-thread-multi\n"
@@ -3519,11 +3589,6 @@
           ),
           code: 1,
         };
-  C.node = (argv) =>
-    argv[0] === "-v" || argv[0] === "--version"
-      ? "v18.19.1\n"
-      : { stdout: "", stderr: IG.t("ℹ Node.js の実行はこのシミュレータでは未対応です。\n"), code: 1 };
-  C.nodejs = C.node;
   C.git = (argv) =>
     argv[0] === "--version"
       ? "git version 2.34.1"
@@ -3537,62 +3602,169 @@
   C.strace = () => ({ stdout: "", stderr: IG.t("ℹ strace（システムコールのトレース）は未対応です。\n"), code: 1 });
   C.crictl = (argv, ctx) => {
     const h = ctx.host;
-    const cl = Object.values(ctx.world.clusters).find((c) => c.nodes.some((n) => n.host === h.name));
-    if (!cl)
+    const w = ctx.world;
+    const { oops, tabbed, Stop } = IG.dockerCli;
+    const [cl, node] = Object.values(w.clusters)
+      .flatMap((c) => c.nodes.map((n) => [c, n]))
+      .find(([c, n]) => n.host === h.name || (c.machines || {})[n.name] === h) || [null, null];
+    const crio = h.svcState("crio") !== "unknown" && h.pkgs.has("cri-o");
+    const socket = crio ? "unix:///var/run/crio/crio.sock" : "unix:///run/containerd/containerd.sock";
+    const flat = argv.filter((a) => !/^(-r|--runtime-endpoint|unix:.*)$/.test(a));
+    const verb = flat.find((a) => !a.startsWith("-"));
+    const words = flat.slice(flat.indexOf(verb) + 1);
+    const names = words.filter((a) => !a.startsWith("-"));
+    const has = (...o) => words.some((a) => o.includes(a));
+    // sudo is needed, and a node of a cluster: elsewhere nothing answers at the socket
+    if (!/^(--?(version|v|help|h))$/.test(argv[0] || "") && (!cl || !root(ctx)))
       return {
         stdout: "",
-        stderr:
-          'FATA[0000] validate service connection: validate CRI v1 runtime API for endpoint "unix:///run/containerd/containerd.sock": rpc error: code = Unavailable desc = connection error\n',
+        stderr: `FATA[0000] validate service connection: validate CRI v1 runtime API for endpoint "${socket}": rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix ${socket.slice(7)}: connect: ${cl ? "permission denied" : "no such file or directory"}"\n`,
         code: 1,
       };
-    if (!root(ctx))
-      return {
-        stdout: "",
-        stderr:
-          'FATA[0000] validate service connection: validate CRI v1 runtime API for endpoint "unix:///run/containerd/containerd.sock": rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix /run/containerd/containerd.sock: connect: permission denied"\n',
-        code: 1,
-      };
-    const node = cl.nodes.find((n) => n.host === h.name);
-    const pods = cl.pods.filter((p) => p.node === node.name);
-    if (argv[0] === "pods")
-      return join(
-        [
-          "POD ID              CREATED        STATE   NAME                                   NAMESPACE   ATTEMPT   RUNTIME",
-        ].concat(
-          pods.map(
-            (p) =>
-              `${U.hex(p.name, 13)}       2 days ago     Ready   ${p.name.padEnd(38)} ${p.ns.padEnd(11)} 0         (default)`,
-          ),
-        ),
-      );
-    if (argv[0] === "images")
-      return join(
-        ["IMAGE                                       TAG                 IMAGE ID            SIZE"].concat(
-          [...new Set(pods.map((p) => p.spec.containers[0].image))].map((i) => {
-            const x = IG.images.parse(i);
-            return (
-              `${(x.host ? x.host + "/" : "docker.io/library/") + x.name}`.padEnd(43) +
-              " " +
-              x.tag.padEnd(19) +
-              " " +
-              U.hex(i, 13) +
-              "       84.1MB"
-            );
-          }),
-        ),
-      );
-    return join(
-      [
-        "CONTAINER           IMAGE               CREATED        STATE     NAME           ATTEMPT   POD ID          POD",
-      ].concat(
-        pods.map((p) => {
-          const st = cl.podStatus(p);
-          return `${U.hex(p.name + "c", 13)}       ${U.hex(p.spec.containers[0].image, 13)}       2 days ago     ${st.display === "Running" ? "Running" : "Exited "}   ${p.spec.containers[0].name.padEnd(14)} ${st.restarts}         ${U.hex(p.name, 13)}   ${p.name}`;
-        }),
-      ),
+    if (/^--?v(ersion)?$/.test(argv[0] || "")) return "crictl version v1.31.1";
+    const pods = cl ? cl.pods.filter((p) => p.node === node.name) : [];
+    const id = (text) => U.hex(text, 13);
+    const ago = (t) => {
+      const s = Math.max(0, Math.floor((w.now() - t) / 1000));
+      const [n, unit] =
+        s < 60
+          ? [s, "second"]
+          : s < 3600
+            ? [Math.floor(s / 60), "minute"]
+            : s < 172800
+              ? [Math.floor(s / 3600), "hour"]
+              : [Math.floor(s / 86400), "day"];
+      return n === 1
+        ? unit === "hour"
+          ? "About an hour ago"
+          : unit === "minute"
+            ? "About a minute ago"
+            : "1 second ago"
+        : `${n} ${unit}s ago`;
+    };
+    const running = pods.flatMap((p) =>
+      p.spec.containers.map((c) => {
+        const v = cl.containerVerdict(p).containers.find((x) => x.name === c.name) || {};
+        return { p, c, id: id(p.name + c.name), on: v.state === "running", image: id(c.image) };
+      }),
     );
+    try {
+      switch (verb) {
+        case "ps":
+          return tabbed(
+            [["CONTAINER", "IMAGE", "CREATED", "STATE", "NAME", "ATTEMPT", "POD ID", "POD"]].concat(
+              running
+                .filter((x) => x.on || has("-a", "--all"))
+                .map((x) => [
+                  x.id,
+                  x.image,
+                  ago(x.p.createdAt),
+                  x.on ? "Running" : "Exited",
+                  x.c.name,
+                  String(cl.podStatus(x.p).restarts || 0),
+                  id(x.p.name),
+                  x.p.name,
+                ]),
+            ),
+          ).replace(/\n$/, "");
+        case "pods":
+          return tabbed(
+            [["POD ID", "CREATED", "STATE", "NAME", "NAMESPACE", "ATTEMPT", "RUNTIME"]].concat(
+              pods.map((p) => [id(p.name), ago(p.createdAt), "Ready", p.name, p.ns, "0", "(default)"]),
+            ),
+          ).replace(/\n$/, "");
+        case "images":
+        case "image":
+          return tabbed(
+            [["IMAGE", "TAG", "IMAGE ID", "SIZE"]].concat(
+              [...new Set(running.map((x) => x.c.image))].map((ref) => {
+                const x = IG.images.parse(ref);
+                const { meta } = w.lookupImage(ref);
+                return [
+                  x.host ? `${x.host}/${x.name}` : `docker.io/${x.name.includes("/") ? "" : "library/"}${x.name}`,
+                  x.tag,
+                  id(ref),
+                  (meta && meta.size) || "84.1MB",
+                ];
+              }),
+            ),
+          ).replace(/\n$/, "");
+        case "logs": {
+          const [wanted] = names;
+          if (!wanted) oops("FATA[0000] ID cannot be empty");
+          const x = running.find((y) => y.id.startsWith(wanted));
+          if (!x)
+            return oops(
+              `FATA[0000] rpc error: code = NotFound desc = an error occurred when try to find container "${wanted}": not found`,
+            );
+          const { lines = [] } = cl.podLogs(x.p, x.c.name);
+          return lines.map((l) => (typeof l === "string" ? l : l.text)).join("\n");
+        }
+        case undefined:
+          return "NAME:\n   crictl - client for CRI\n\nUSAGE:\n   crictl [global options] command [command options] [arguments...]\n\nCOMMANDS:\n   images, image, img  List images\n   logs                Fetch the logs of a container\n   pods                List pods\n   ps                  List containers\n   version             Display runtime version information";
+        case "version":
+          return `Version:  0.1.0\nRuntimeName:  ${crio ? "cri-o" : "containerd"}\nRuntimeVersion:  ${crio ? "1.29.8" : "1.7.22"}\nRuntimeApiVersion:  v1`;
+        default:
+          return oops(IG.t("ℹ crictl {0} はこのシミュレータでは未対応です。", { 0: verb }));
+      }
+    } catch (e) {
+      if (!(e instanceof Stop)) throw e;
+      return { stdout: "", stderr: e.message + "\n", code: e.code || 1 };
+    }
   };
+  /* nginx as the images have it: no systemd, the errors of a test also go to its log (/dev/stderr) */
+  function nginxInside(argv, ctx) {
+    const h = ctx.host;
+    const say = (stderr, code = 0) => ({ stdout: "", stderr, code });
+    const own = !h.system.applets && IG.inside.programName(h.inside.image.meta) !== "nginx"; // installed with apt-get
+    const build = own
+      ? IG.servers.isUbuntu(h)
+        ? "1.24.0 (Ubuntu)"
+        : "1.22.1"
+      : h.inside.image.meta.version || "1.27.3";
+    const version = `nginx version: nginx/${build}\n`;
+    if (argv.includes("-v")) return say(version);
+    if (argv.includes("-V"))
+      return say(
+        `${version}built by gcc 12.2.0 (Debian 12.2.0-14)\nbuilt with OpenSSL 3.0.15 3 Sep 2024\nTLS SNI support enabled\nconfigure arguments: --prefix=/etc/nginx --sbin-path=/usr/sbin/nginx --modules-path=/usr/lib/nginx/modules --conf-path=/etc/nginx/nginx.conf --error-log-path=/var/log/nginx/error.log --http-log-path=/var/log/nginx/access.log --pid-path=/var/run/nginx.pid --lock-path=/var/run/nginx.lock --user=nginx --group=nginx --with-compat --with-file-aio --with-threads --with-http_ssl_module --with-http_v2_module --with-http_v3_module\n`,
+      );
+    const pid = `${41 + (Math.floor(ctx.world.now() / 1000) % 50)}`;
+    const why = IG.servers.nginxProblem(h);
+    const bad = why && `${IG.servers.nginxStamp(h)} ${why.replace("] ", `] ${pid}#${pid}: `)}\nnginx: ${why}\n`;
+    if (argv.includes("-t") || argv.includes("-T")) {
+      if (bad) return say(`${bad}nginx: configuration file /etc/nginx/nginx.conf test failed\n`, 1);
+      return {
+        stdout: argv.includes("-T")
+          ? IG.nginx
+              .files(h)
+              .map((p) => `# configuration file ${p}:\n${h.vfs.read(p)}\n`)
+              .join("")
+          : "",
+        stderr:
+          "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\n",
+        code: 0,
+      };
+    }
+    const running = !!IG.servers.up(h, "nginx");
+    if (argv.includes("-s")) {
+      const sig = argv[argv.indexOf("-s") + 1];
+      if (!/^(stop|quit|reopen|reload)$/.test(sig || ""))
+        return say(sig ? `nginx: invalid option: "-s ${sig}"\n` : 'nginx: option "-s" requires parameter\n', 1);
+      if (bad) return say(bad, 1);
+      if (!running) return say('nginx: [error] invalid PID number "" in "/var/run/nginx.pid"\n', 1);
+      if (sig === "reload") IG.servers.nginxReload(h);
+      if (sig === "stop" || sig === "quit") IG.servers.stop(h, "nginx");
+      return say(`${IG.servers.nginxStamp(h)} [notice] ${pid}#${pid}: signal process started\n`);
+    }
+    const [port] = IG.nginx.ports(h);
+    const taken = `nginx: [emerg] bind() to 0.0.0.0:${port} failed (98: Address already in use)\n`;
+    return say(
+      bad || (running ? `${taken.repeat(5)}nginx: [emerg] still could not bind()\n` : ""),
+      bad || running ? 1 : 0,
+    );
+  }
   C.nginx = (argv, ctx) => {
+    if (ctx.inside) return nginxInside(argv, ctx);
     const h = ctx.host;
     if (argv.includes("-v")) return { stdout: "", stderr: "nginx version: nginx/1.24.0 (Ubuntu)\n", code: 0 };
     if (argv.includes("-V"))
@@ -3620,8 +3792,8 @@
           code: 1,
         };
       const dump = argv.includes("-T")
-        ? ["/etc/nginx/nginx.conf", ...ctx.vfs.walk("/etc/nginx/sites-enabled"), ...ctx.vfs.walk("/etc/nginx/conf.d")]
-            .filter((p) => ctx.vfs.isFile(p))
+        ? IG.nginx
+            .files(ctx.host)
             .map((p) => `# configuration file ${p}:\n${ctx.vfs.read(p)}`)
             .join("\n")
         : "";
@@ -3790,14 +3962,18 @@
       if (argv[i].includes("n")) noexec = true;
       i++;
     }
-    if (argv[i] === "-c") {
-      const src = argv[i + 1] || "";
-      return {
-        stdout: "",
-        stderr: "",
-        code: sh.runScript(src, [argv[i + 2] || ctx.name, ...argv.slice(i + 3)], ctx.io, { xtrace, noexec }),
-      };
-    }
+    // what goes wrong in a script is said in the words of the shell that reads it
+    const run = (text, words) => {
+      const { frame } = sh;
+      const was = frame.shell;
+      frame.shell = ctx.name === "sh" ? "sh" : "bash";
+      try {
+        return { stdout: "", stderr: "", code: sh.runScript(text, words, ctx.io, { xtrace, noexec }) };
+      } finally {
+        frame.shell = was;
+      }
+    };
+    if (argv[i] === "-c") return run(argv[i + 1] || "", [argv[i + 2] || ctx.name, ...argv.slice(i + 3)]);
     if (argv[i] === "--version")
       return "GNU bash, version 5.1.16(1)-release (x86_64-pc-linux-gnu)\nCopyright (C) 2020 Free Software Foundation, Inc.";
     if (argv[i]) {
@@ -3807,20 +3983,18 @@
       if (n.type === "d") return { stdout: "", stderr: `${ctx.name}: ${argv[i]}: Is a directory\n`, code: 126 };
       if (!ctx.shell.canRead(p))
         return { stdout: "", stderr: `${ctx.name}: ${argv[i]}: Permission denied\n`, code: 126 };
-      return {
-        stdout: "",
-        stderr: "",
-        code: sh.runScript(n.content, [argv[i], ...argv.slice(i + 1)], ctx.io, { xtrace, noexec }),
-      };
+      return run(n.content, [argv[i], ...argv.slice(i + 1)]);
     }
-    if (ctx.hasStdin) return { stdout: "", stderr: "", code: sh.runScript(ctx.stdin, [ctx.name], ctx.io, { xtrace }) };
-    return {
-      stdout: "",
-      stderr: IG.t(
-        'ℹ 入れ子の対話シェルは開けません。bash -c "コマンド" か bash スクリプト.sh の形で使ってください。\n',
-      ),
-      code: 1,
-    };
+    if (ctx.hasStdin) return run(ctx.stdin, [ctx.name]);
+    // nothing to read: a shell in the shell, until `exit` (without a terminal it ends at once)
+    if (ctx.io.stdin && ctx.io.stdin.tty)
+      sh.enterChild({
+        user: ctx.user,
+        cwd: ctx.cwd,
+        via: ctx.inside ? undefined : "bash",
+        shell: ctx.name === "bash" ? "bash" : "sh",
+      });
+    return "";
   };
   C.sh = C.bash;
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

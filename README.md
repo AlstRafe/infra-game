@@ -90,7 +90,7 @@ AI・機械学習や言語フレームワークなど、このゲームの範囲
 - **Linux（Ubuntu 22.04/24.04・RHEL 9）**: bash 互換シェル（変数展開・`$(...)`・ヒアドキュメント・関数・ループ・`[[ ]]`・リダイレクト・履歴・Tab 補完）、権限（所有者・umask・sudo・ACL・chattr）、ユーザー管理、systemd/journalctl、apt/dnf、ネットワーク（ip/ss/ufw/firewalld/nmcli/netplan）、ストレージ（parted・LVM・mkfs・fstab・スワップ・オンライン拡張）など約 300 コマンド。対応範囲と再現できないものは [docs/LINUX-COVERAGE.md](docs/LINUX-COVERAGE.md) を参照
 - **kubectl / oc**: get（-o wide/yaml/json/name/jsonpath, -l, -A, --show-labels）・describe・logs・apply/create/delete/edit/patch・scale・set image/env・rollout status/history/undo/restart・exec・run --rm・expose・top・cordon/drain・config。OpenShift は login・new-project・new-app・expose（Route）・SCC
 - **Kubernetes の挙動**: スケジューラ（requests・taint・DiskPressure）、イメージ pull（存在しないタグ・401・Harbor ポリシー）、ConfigMap/Secret 参照、RollingUpdate（失敗時に旧 Pod を残す）、Service/Endpoints（selector・targetPort）、readinessProbe
-- **docker**: run/ps/logs/exec/build（Dockerfile 解析・BuildKit 風出力）/tag/push/pull/login、`docker compose up/ps/logs/down`（サービス名 DNS）
+- **docker / docker compose**: 実際のサブコマンドとオプションの大半（run・exec・cp・commit・build・volume・network・inspect・stats・events、compose の up・logs・exec・run・--build など）。コンテナの中は 1 台の小さなホストで、`docker run -it ubuntu bash` で入って `apt-get install` でき、Python（Flask・FastAPI）・Node.js（Express）・Go のアプリ、nginx・PostgreSQL・Redis が動きます。メモリの上限（137）、読み取り専用、ヘルスチェック、再起動の方針にも対応
 - **harbor**: プロジェクト・自動スキャン・脆弱性一覧・脆弱性ブロック・robot アカウント
 - **aws**: sts・ec2（インスタンス・SG の追加/削除）・s3/s3api（Block Public Access）・eks update-kubeconfig、`--query`（JMESPath サブセット）/`--output text`
 
@@ -108,14 +108,23 @@ js/i18n/<言語>/*.js   翻訳（ko / en-GB / zh-TW。ui・sim・missions・lear
 js/sim/               シミュレーションモデル（DOM 非依存）
   images.js           イメージカタログとコンテナ起動判定
   world.js            1 ミッション分の世界（ホスト・クラスタ・HTTP 経路解決）
-  k8s.js              Kubernetes/OpenShift クラスタ（reconcile・Pod 状態計算）
-  docker.js harbor.js aws.js   各サービスのモデル + CLI
+  linux.js            ホスト（ファイル・アカウント・サービス・パッケージ）
+  inside.js           イメージとコンテナの中（小さなホスト。どのコマンドがあり、何のプログラムが動くか）
+  servers.js nginx.js redis.js pg.js   コンテナやホストで動くサーバー（nginx の設定、Redis、PostgreSQL の SQL など）
+  python.js pylib.js pytools.js pyweb.js   小さな Python とそのライブラリ（Flask・FastAPI・gunicorn・uvicorn）
+  jslang.js node.js   小さな JavaScript と Node.js のライブラリ（Express など）
+  k8s.js pods.js      Kubernetes/OpenShift クラスタ（reconcile・Pod 状態計算）と、Pod のコンテナの中
+  docker.js dockerfile.js registry.js   Docker エンジン・docker build（BuildKit の手順とキャッシュ）・レジストリ
+  harbor.js aws.js monitor.js selinux.js   ほかのサービスのモデル（harbor と aws は CLI も）
 js/cmd/bash.js        bash の字句解析・構文木・展開・実行
 js/cmd/shell.js       シェル本体（コマンド実行・権限・ssh/sudo のスタック・Tab 補完）
 js/cmd/dates.js         日付の読み書き（date、strftime、「next monday」などの言い方）とタイムゾーン。サーバーの時計とログは UTC
-js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js   Linux コマンド群
+js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js accounts.js curl.js   Linux コマンド群
+js/cmd/options.js     存在しないオプションの文面（どのオプションがあるかは本物の coreutils と grep に尋ねた表）
+js/cmd/docker.js compose.js   docker と docker compose（オプションの一覧は --help の文面そのもの）
+js/cmd/python.js node.js go.js pkginside.js   python3・pip・venv、node・npm、go、コンテナの中の apt-get と apk
 js/cmd/listen.js      待ち受けるもの（python3 -m http.server、nc -l、kubectl port-forward、ssh -L / -R のトンネル）と python3 -m json.tool
-js/cmd/kubectl.js     kubectl / oc
+js/cmd/kubectl.js     kubectl / oc（中に入る logs・exec・run・cp・debug・rsh は podcmd.js）
 js/cmd/jqwasm.js      本物の jq（下の wasm/corelab-jq.wasm）を読み込んで呼ぶ。読み込み前は textproc.js の JS 版 jq が答える
 wasm/jq/              jq の Rust 側（jaq を WebAssembly に。時間 2 秒・メモリ 256 MB・出力 1 MB で止める）
 wasm/corelab-jq.wasm  その成果物（コミットする。VM ではビルドしない）
@@ -139,6 +148,8 @@ app/                  ホーム画面に追加したとき（Android、PC の Ch
 og.png                リンクを貼ったときのプレビュー画像（1200×630。index.html の og:image）/ apple-touch-icon.png ホーム画面のアイコン
 tests/run-solutions.js 全ミッションの模範解答を自動プレイして解けることを検証（portal.json のミッションも確認）
 tests/run-linux.js    Linux シミュレータの回帰テスト（実機の出力・エラー・終了コードと照合）
+tests/run-programs.js tests/programs/ の Python と JavaScript を動かし、本物の Python 3.10 と Node.js 22 の出力と比べる
+tests/run-terminal.js tests/terminal/ の操作（打った行と画面）をもう一度たどり、同じ画面になるか比べる
 tests/run-learn.js    学習問題・資格カタログの検証（出典・配点・採点・模擬試験・進捗）
 tests/run-ref.js      コマンド辞典の検証（全コマンドの収録・リンク・全使用例の実行・検索品質・man/apropos）
 tests/run-i18n.js     翻訳の検証（訳のない文・{名前} の欠け・各言語で全ミッションが解けるか・portal.json・用語集どおりの訳語・ターミナル出力に日本語が残らないか）
@@ -155,8 +166,11 @@ tests/run-ui.js       実際のブラウザで全画面を操作（4 言語）: 
 node tests/run-solutions.js          # 全ミッション
 node tests/run-solutions.js k8s-03 -v # 1 本を出力付きで
 node tests/run-jq.js                 # jq（WebAssembly 版と JS 版）
-node tests/run-linux.js              # Linux の回帰テスト（約 450 件）
+node tests/run-linux.js              # Linux の回帰テスト（約 570 件）
 node tests/run-linux.js lvm -v       # 名前に lvm を含むケースだけ
+node tests/run-terminal.js docker    # 端末の操作の記録（1 ファイルだけ）
+node tests/run-terminal.js --record  # 今の画面を記録し直す（git diff を読んで、違いが意図どおりか確かめる）
+node tests/run-programs.js --record <python3.10> <node 22>   # 本物の出力を取り直す
 node tests/run-learn.js              # 学習問題と資格カタログ
 node tests/run-learn.js -v           # 資格ごとのカバー率つき
 node tests/run-ref.js                # コマンド辞典（約 1,150 の使用例をシミュレータで実行）

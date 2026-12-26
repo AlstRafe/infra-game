@@ -1,0 +1,1482 @@
+=== basics
+print("hello", "world", sep=", ", end="!\n")
+a, b = 7, 2
+print(a + b, a - b, a * b, a / b, a // b, a % b, a ** b, -a // b, -a % b)
+print(1.0, 1e20, 1e16, 1.5e-7, 0.1 + 0.2, 100000000000000000000, 2 ** 64, 3.0 * 2)
+print(True + 1, not True, True and "x", 0 or "y", None is None)
+print(10 / 5, 7 // 2.0, 7 % 2.5, divmod(17, 5), abs(-3), round(2.5), round(3.5), round(2.675, 2), round(1234.5, -2))
+print(int("42") + 1, float("3.5"), str(5) + "5", int(3.9), int("ff", 16), bin(10), hex(255), oct(8))
+x = 5
+x += 3; x *= 2; x -= 1; x //= 2
+print(x, x > 3, 1 < x < 10, x == 7, x != 7)
+print("a" * 3, [0] * 3, (1, 2) + (3,), [1, 2] + [3])
+print(max(1, 5, 3), min([4, 2, 8]), sum([1, 2, 3]), sum([0.1] * 3), len("abc"))
+---
+hello, world!
+9 5 14 3.5 3 1 49 -4 1
+1.0 1e+20 1e+16 1.5e-07 0.30000000000000004 100000000000000000000 18446744073709551616 6.0
+2 False x y True
+2.0 3.0 2.0 (3, 2) 3 2 4 2.67 1200.0
+43 3.5 55 3 255 0b1010 0xff 0o10
+7 True True True False
+aaa [0, 0, 0] (1, 2, 3) [1, 2, 3]
+5 2 6 0.30000000000000004 3
+[0]
+
+=== strings
+s = "Hello, World"
+print(s.upper(), s.lower(), s.title(), s.swapcase(), s.replace("l", "L"), s.split(", "), s.find("World"), s.count("l"))
+print(s[0], s[-1], s[0:5], s[::-1], s[7:], s[:-1], s[::2])
+print("  x ".strip() + "|", "  x ".lstrip() + "|", "  x ".rstrip() + "|", "xxabcxx".strip("x"))
+print("a,b,,c".split(","), "a b  c".split(), "a b c".split(" ", 1), "a-b-c".rsplit("-", 1), "l1\nl2\n".splitlines())
+print("-".join(["a", "b"]), "abc".startswith("ab"), "abc".endswith(("bc", "x")), "abc".isalpha(), "123".isdigit(), "a1".isalnum())
+print("x".center(7, "*"), "x".ljust(3) + "|", "x".rjust(3), "42".zfill(5), "-42".zfill(5))
+print("%s is %d years and %.2f %%" % ("Bob", 30, 1.5), "%05d|%-5s|%5s|%x" % (42, "a", "b", 255), "%r" % "q")
+print("{} {}".format(1, 2), "{1} {0}".format("a", "b"), "{name:>10}|{v:.3f}".format(name="n", v=3.14159))
+n = 1234567.891
+print(f"{n:,.2f} {n:.0f} {n:e} {n:>15.1f}| {42:05d} {42:b} {255:#x} {0.256:.1%} {'x':^5}| {'abc':.2} {5!r} {'q'!r}")
+name = "x"
+print(f"{name=} {1+1=} {{literal}} {'nested ' + name}")
+print(repr("it's"), repr('say "hi"'), repr("both ' and \""), repr("tab\t nl\n \\ \x00 é あ"))
+print("""multi
+line""", 'con' 'cat', r"raw\n", "a\tb")
+print("abc" < "abd", "a" in "abc", ord("a"), chr(98), "ß".upper(), "あいう"[1], len("あいう"))
+print("k=v=w".partition("="), "k=v=w".rpartition("="), "abc".index("c"), "a.b".isidentifier(), "Ab".islower())
+print("{:<8}{:>8}".format("ab", "cd") + "|", "{0:{1}}".format(3, 5) + "|", "{:+d} {:+d}".format(3, -3))
+print("x=%(x)s" % {"x": 1}, "abc".encode(), b"abc".decode(), "é".encode("utf-8"), "abcabc".replace("a", "x", 1))
+print("Line1\\n", "tab".expandtabs(), "a\tb".expandtabs(4), "HELLO".casefold(), "hello world".capitalize())
+print("remove".removeprefix("re"), "file.txt".removesuffix(".txt"), "a".translate(str.maketrans("a", "b")))
+---
+HELLO, WORLD hello, world Hello, World hELLO, wORLD HeLLo, WorLd ['Hello', 'World'] 7 3
+H d Hello dlroW ,olleH World Hello, Worl Hlo ol
+x| x |   x| abc
+['a', 'b', '', 'c'] ['a', 'b', 'c'] ['a', 'b c'] ['a-b', 'c'] ['l1', 'l2']
+a-b True True True True True
+***x*** x  |   x 00042 -0042
+Bob is 30 years and 1.50 % 00042|a    |    b|ff 'q'
+1 2 b a          n|3.142
+1,234,567.89 1234568 1.234568e+06       1234567.9| 00042 101010 0xff 25.6%   x  | ab 5 'q'
+name='x' 1+1=2 {literal} nested x
+"it's" 'say "hi"' 'both \' and "' 'tab\t nl\n \\ \x00 é あ'
+multi
+line concat raw\n a	b
+True True 97 b SS い 3
+('k', '=', 'v=w') ('k=v', '=', 'w') 2 False False
+ab            cd|     3| +3 -3
+x=1 b'abc' abc b'\xc3\xa9' xbcabc
+Line1\n tab a   b hello Hello world
+move file b
+[0]
+
+=== lists
+l = [3, 1, 2]
+l.append(4); l.insert(0, 9); l.extend([7, 8]); print(l, len(l), l.index(2), l.count(3), 4 in l, 99 not in l)
+l.sort(); print(l); l.sort(reverse=True); print(l); l.reverse(); print(l, l.pop(), l.pop(0), l)
+l.remove(3); del l[0]; print(l, l[-1], l[1:3], l[::-1])
+print(sorted(["b", "A", "c"]), sorted(["b", "A", "c"], key=str.lower), sorted([(2, "a"), (1, "b")], key=lambda t: t[1], reverse=True))
+print([x * x for x in range(5) if x % 2 == 0], [(x, y) for x in range(2) for y in "ab"], {x: x * 2 for x in range(3)}, {x % 2 for x in range(5)})
+a = [1, 2, 3]; b = a; c = a[:]; b.append(4); print(a, c, a is b, a == c, a[1:] + [0])
+a[1:3] = [20, 30, 40]; print(a); a[0] = "s"; print(a, a.copy())
+m = [[0] * 2 for _ in range(2)]; m[0][1] = 5; print(m, [1, [2, [3]]], [None, True, 1.5, "s"])
+first, *rest = [1, 2, 3]; print(first, rest); *init, last = "abc"; print(init, last)
+print(list(range(10, 0, -3)), list("abc"), list(enumerate("ab", 1)), list(zip([1, 2, 3], "ab")), list(reversed([1, 2])), list(map(str, [1, 2])), list(filter(None, [0, 1, "", "a"])))
+print(any([0, 1]), all([1, 0]), all([]), [1, 2] < [1, 3], (1,), (), tuple([1, 2]), [*range(3), *"ab"])
+t = (1, "a", 2.5); x, y, z = t; print(x, y, z, t[1], t.index("a"), len(t))
+for i, (k, v) in enumerate({"a": 1, "b": 2}.items()): print(i, k, v)
+print([1, 2, 3][5:], [i for i in [3, 1] if i > 1], sum(x for x in range(4)), min("banana"), max(["aa", "b"], key=len))
+l = [1, 2, 3, 4]; l.clear(); print(l, bool(l), bool([0]))
+---
+[9, 3, 1, 2, 4, 7, 8] 7 3 1 True True
+[1, 2, 3, 4, 7, 8, 9]
+[9, 8, 7, 4, 3, 2, 1]
+[2, 3, 4, 7, 8] 9 1 [2, 3, 4, 7, 8]
+[4, 7, 8] 8 [7, 8] [8, 7, 4]
+['A', 'b', 'c'] ['A', 'b', 'c'] [(1, 'b'), (2, 'a')]
+[0, 4, 16] [(0, 'a'), (0, 'b'), (1, 'a'), (1, 'b')] {0: 0, 1: 2, 2: 4} {0, 1}
+[1, 2, 3, 4] [1, 2, 3] True False [2, 3, 4, 0]
+[1, 20, 30, 40, 4]
+['s', 20, 30, 40, 4] ['s', 20, 30, 40, 4]
+[[0, 5], [0, 0]] [1, [2, [3]]] [None, True, 1.5, 's']
+1 [2, 3]
+['a', 'b'] c
+[10, 7, 4, 1] ['a', 'b', 'c'] [(1, 'a'), (2, 'b')] [(1, 'a'), (2, 'b')] [2, 1] ['1', '2'] [1, 'a']
+True False True True (1,) () (1, 2) [0, 1, 2, 'a', 'b']
+1 a 2.5 a 1 3
+0 a 1
+1 b 2
+[] [3] 6 a aa
+[] False True
+[0]
+
+=== dicts
+d = {"b": 1, "a": 2, 3: [1]}
+print(d, d["b"], d.get("z"), d.get("z", 0), "a" in d, len(d), list(d), list(d.keys()), list(d.values()), list(d.items()))
+d["c"] = None; d.update({"b": 9}, x=1); del d[3]; print(d, d.pop("x"), d.pop("nope", "dflt"), d)
+print(d.setdefault("n", []), d.setdefault("b", 0), sorted(d, key=str), d.keys(), d.values(), d.items())
+for k in d: print(k, end=" ")
+print()
+print({**{"a": 1}, "b": 2}, {"a": 1} | {"a": 2}, dict(a=1, b=2), dict([("x", 1)]), dict(zip("ab", [1, 2])), {}, {"a": {"b": [1, {"c": 2}]}})
+print({"a": 1, "b": 2} == {"b": 2, "a": 1}, max({"a": 1, "b": 5}, key={"a": 1, "b": 5}.get))
+s = {3, 1}; s.add(2); s.discard(9); print(len(s), 1 in s, sorted(s | {7}), s & {1}, sorted(s - {1}), sorted(s ^ {1, 8}), {1} <= s, set(), frozenset([1]))
+print(d.popitem(), list(d), {(1, 2): "t"}[(1, 2)], {1: "a", 1.0: "b", True: "c"})
+from collections import Counter, defaultdict, namedtuple, OrderedDict, deque
+c = Counter("abracadabra"); print(c, c.most_common(2), c["z"], sum(c.values()))
+dd = defaultdict(list); dd["a"].append(1); print(dd, dict(dd)); di = defaultdict(int); di["x"] += 1; print(di)
+P = namedtuple("P", ["x", "y"]); p = P(1, y=2); print(p, p.x, p[1], p._asdict(), p._replace(x=5))
+q = deque([1, 2], maxlen=3); q.append(3); q.append(4); q.appendleft(0); print(q, q.popleft(), len(q), list(q))
+print(OrderedDict([("a", 1)]))
+---
+{'b': 1, 'a': 2, 3: [1]} 1 None 0 True 3 ['b', 'a', 3] ['b', 'a', 3] [1, 2, [1]] [('b', 1), ('a', 2), (3, [1])]
+{'b': 9, 'a': 2, 'c': None} 1 dflt {'b': 9, 'a': 2, 'c': None}
+[] 9 ['a', 'b', 'c', 'n'] dict_keys(['b', 'a', 'c', 'n']) dict_values([9, 2, None, []]) dict_items([('b', 9), ('a', 2), ('c', None), ('n', [])])
+b a c n 
+{'a': 1, 'b': 2} {'a': 2} {'a': 1, 'b': 2} {'x': 1} {'a': 1, 'b': 2} {} {'a': {'b': [1, {'c': 2}]}}
+True b
+3 True [1, 2, 3, 7] {1} [2, 3] [2, 3, 8] True set() frozenset({1})
+('n', []) ['b', 'a', 'c'] t {1: 'c'}
+Counter({'a': 5, 'b': 2, 'r': 2, 'c': 1, 'd': 1}) [('a', 5), ('b', 2)] 0 11
+defaultdict(<class 'list'>, {'a': [1]}) {'a': [1]}
+defaultdict(<class 'int'>, {'x': 1})
+P(x=1, y=2) 1 2 {'x': 1, 'y': 2} P(x=5, y=2)
+deque([2, 3], maxlen=3) 0 2 [2, 3]
+OrderedDict([('a', 1)])
+[0]
+
+=== flow
+for i in range(3):
+    if i == 1:
+        continue
+    print(i)
+else:
+    print("done")
+n = 0
+while True:
+    n += 1
+    if n > 3: break
+print(n)
+while n: n -= 1
+else: print("zero")
+x = 5
+print("big" if x > 3 else "small")
+if x > 10: print("a")
+elif x > 4: print("b")
+else: print("c")
+for x in []: pass
+else: print("empty")
+match x:
+    case 5: print("five")
+    case _: print("other")
+def f(cmd):
+    match cmd.split():
+        case ["go", direction]: return f"going {direction}"
+        case ["stop" | "halt"]: return "stopping"
+        case [first, *rest]: return f"{first}:{rest}"
+        case []: return "nothing"
+print(f("go north"), f("halt"), f("a b c"), f(""))
+def g(d):
+    match d:
+        case {"type": "a", "v": v} if v > 1: return ("a", v)
+        case {"type": t}: return t
+        case int() | float(): return "num"
+        case str(s): return s
+        case None: return "none"
+print(g({"type": "a", "v": 5}), g({"type": "b"}), g(3), g("q"), g(None))
+if (y := 10) > 5: print(y)
+assert x == 5, "no"
+try:
+    assert x == 6, "six"
+except AssertionError as e:
+    print("caught", e)
+---
+0
+2
+done
+4
+zero
+big
+b
+empty
+five
+going north stopping a:['b', 'c'] nothing
+('a', 5) b num q none
+10
+caught six
+[0]
+
+=== functions
+def greet(name, greeting="Hello", *args, punct="!", **kw):
+    """Doc."""
+    return f"{greeting}, {name}{punct} {args} {kw}"
+print(greet("A"), greet("B", "Hi", 1, 2, punct="?", z=3), greet(name="C"), greet.__doc__, greet.__name__)
+def counter():
+    n = 0
+    def inc():
+        nonlocal n
+        n += 1
+        return n
+    return inc
+c = counter(); c(); print(c(), c())
+total = 0
+def add(x):
+    global total
+    total += x
+add(5); print(total)
+def gen(n):
+    for i in range(n):
+        got = yield i
+        if got: print("got", got)
+    return "end"
+g = gen(3); print(next(g), g.send("hey"), list(g))
+print(sum(i * i for i in range(4)), (lambda a, b=2: a * b)(4))
+def deco(f):
+    def w(*a, **k):
+        print("before", f.__name__)
+        r = f(*a, **k)
+        print("after")
+        return r
+    return w
+@deco
+def hello(x): print("hello", x); return x * 2
+print(hello(4))
+def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+print([fib(i) for i in range(12)])
+def kwonly(a, /, b, *, c): return a, b, c
+print(kwonly(1, 2, c=3), kwonly(*[1, 2], **{"c": 4}))
+def dflt(x, l=[]): l.append(x); return l
+dflt(1); print(dflt(2))
+from functools import reduce, partial, lru_cache, wraps
+print(reduce(lambda a, b: a + b, [1, 2, 3], 10), partial(int, base=2)("101"))
+@lru_cache(maxsize=None)
+def sq(x): print("calc"); return x * x
+print(sq(3), sq(3))
+def early(x):
+    if x: return
+    print("never")
+print(early(1))
+def yy():
+    yield from [1, 2]
+    yield 3
+print(list(yy()), type(yy()).__name__)
+import itertools as it
+print(list(it.chain([1], [2, 3])), list(it.islice(it.count(5), 3)), list(it.product("ab", repeat=2))[:3], list(it.combinations([1, 2, 3], 2)), list(it.permutations([1, 2])), [(k, list(g)) for k, g in it.groupby("aabb")], list(it.zip_longest([1], [2, 3])), list(it.accumulate([1, 2, 3])))
+---
+Hello, A! () {} Hi, B? (1, 2) {'z': 3} Hello, C! () {} Doc. greet
+2 3
+5
+got hey
+0 1 [2]
+14 8
+before hello
+hello 4
+after
+8
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+(1, 2, 3) (1, 2, 4)
+[1, 2]
+16 5
+calc
+9 9
+None
+[1, 2, 3] generator
+[1, 2, 3] [5, 6, 7] [('a', 'a'), ('a', 'b'), ('b', 'a')] [(1, 2), (1, 3), (2, 3)] [(1, 2), (2, 1)] [('a', ['a', 'a']), ('b', ['b', 'b'])] [(1, 2), (None, 3)] [1, 3, 6]
+[0]
+
+=== classes
+class Animal:
+    count = 0
+    def __init__(self, name):
+        self.name = name
+        Animal.count += 1
+    def speak(self): return "..."
+    def __repr__(self): return f"{type(self).__name__}({self.name!r})"
+    def __eq__(self, o): return isinstance(o, Animal) and self.name == o.name
+    def __lt__(self, o): return self.name < o.name
+    @property
+    def loud(self): return self.speak().upper()
+    @staticmethod
+    def make(n): return Animal(n)
+    @classmethod
+    def named(cls, n): return cls(n)
+class Dog(Animal):
+    def __init__(self, name, age=1):
+        super().__init__(name)
+        self.age = age
+    def speak(self): return "woof"
+d = Dog("Rex", 3)
+print(d, d.speak(), d.loud, d.age, Animal.count, isinstance(d, Animal), issubclass(Dog, Animal), type(d) is Dog, Dog.named("Y"), Animal.make("Z"))
+print([Dog("b"), Dog("a")], sorted([Dog("b"), Dog("a")]), Dog("a") == Dog("a"), Dog("a") != Dog("b"), hasattr(d, "age"), getattr(d, "nope", 5), d.__dict__, Dog.__mro__[1].__name__)
+setattr(d, "x", 1); print(d.x, vars(d)); del d.x; print(hasattr(d, "x"))
+class V:
+    def __init__(s, x, y): s.x, s.y = x, y
+    def __add__(s, o): return V(s.x + o.x, s.y + o.y)
+    def __mul__(s, k): return V(s.x * k, s.y * k)
+    __rmul__ = __mul__
+    def __str__(s): return f"<{s.x},{s.y}>"
+    def __len__(s): return 2
+    def __getitem__(s, i): return (s.x, s.y)[i]
+    def __iter__(s): yield s.x; yield s.y
+    def __contains__(s, v): return v in (s.x, s.y)
+    def __call__(s, n): return n + s.x
+    def __bool__(s): return s.x != 0
+    def __neg__(s): return V(-s.x, -s.y)
+    def __hash__(s): return 1
+v = V(1, 2)
+print(v + V(3, 4), v * 3, 2 * v, len(v), v[1], list(v), 2 in v, v(10), bool(V(0, 0)), -v, f"{v}", {v: 1}[v])
+class T:
+    def __init__(self): self._t = 0
+    @property
+    def t(self): return self._t
+    @t.setter
+    def t(self, v):
+        if v < 0: raise ValueError("neg")
+        self._t = v
+t = T(); t.t = 5; print(t.t)
+try: t.t = -1
+except ValueError as e: print("err", e)
+from dataclasses import dataclass, field, asdict
+@dataclass
+class Item:
+    name: str
+    price: float = 1.5
+    tags: list = field(default_factory=list)
+    def total(self, n): return self.price * n
+i = Item("a", tags=["x"]); print(i, i.total(2), i == Item("a", 1.5, ["x"]), asdict(i))
+@dataclass(frozen=True, order=True)
+class Pt: x: int; y: int = 0
+print(Pt(1), Pt(1) < Pt(2), {Pt(1): 2}[Pt(1)])
+from enum import Enum, auto
+class Color(Enum):
+    RED = 1
+    GREEN = 2
+print(Color.RED, Color.RED.name, Color.RED.value, Color(2), Color["GREEN"], list(Color), Color.RED == Color.RED, repr(Color.RED))
+class S(str, Enum): A = "a"
+print(S.A == "a", S.A.value)
+class Ctx:
+    def __enter__(self): print("in"); return self
+    def __exit__(self, t, v, tb): print("out", t and t.__name__); return True
+with Ctx() as c: print("body"); raise KeyError("x")
+from contextlib import contextmanager
+@contextmanager
+def tag(n):
+    print(f"<{n}>")
+    try: yield n
+    finally: print(f"</{n}>")
+with tag("b") as q: print(q)
+class A:
+    def __getattr__(self, n): return n + "?"
+print(A().foo)
+from abc import ABC, abstractmethod
+class Sh(ABC):
+    @abstractmethod
+    def area(self): ...
+try: Sh()
+except TypeError as e: print(e)
+---
+Dog('Rex') woof WOOF 3 1 True True True Dog('Y') Animal('Z')
+[Dog('b'), Dog('a')] [Dog('a'), Dog('b')] True True True 5 {'name': 'Rex', 'age': 3} Animal
+1 {'name': 'Rex', 'age': 3, 'x': 1}
+False
+<4,6> <3,6> <2,4> 2 2 [1, 2] True 11 False <-1,-2> <1,2> 1
+5
+err neg
+Item(name='a', price=1.5, tags=['x']) 3.0 True {'name': 'a', 'price': 1.5, 'tags': ['x']}
+Pt(x=1, y=0) True 2
+Color.RED RED 1 Color.GREEN Color.GREEN [<Color.RED: 1>, <Color.GREEN: 2>] True <Color.RED: 1>
+True a
+in
+body
+out KeyError
+<b>
+b
+</b>
+foo?
+Can't instantiate abstract class Sh with abstract method area
+[0]
+
+=== errors
+def t(f):
+    try: print(f())
+    except Exception as e: print(type(e).__name__, "|", e, "|", repr(e))
+t(lambda: 1 / 0); t(lambda: 1 // 0); t(lambda: 1.0 / 0); t(lambda: 1 % 0)
+t(lambda: int("x")); t(lambda: int("")); t(lambda: float("a b")); t(lambda: [1][5]); t(lambda: {}["k"]); t(lambda: {}[3])
+t(lambda: "a" + 1); t(lambda: 1 + "a"); t(lambda: [1] + (2,)); t(lambda: "a" - 1); t(lambda: None + 1); t(lambda: "a" * "b")
+t(lambda: None.x); t(lambda: "a".foo); t(lambda: [].foo()); t(lambda: (1).x); t(lambda: undefined_name); t(lambda: len(5)); five = 5; t(lambda: five())
+t(lambda: "abc".index("z")); t(lambda: [1].index(3)); t(lambda: [].pop()); t(lambda: {}.pop("a")); t(lambda: [1].remove(2))
+t(lambda: 1 < "a"); t(lambda: [1, "a"].sort()); t(lambda: sorted([1, None])); t(lambda: max([])); t(lambda: next(iter([])))
+t(lambda: (lambda a: a)()); t(lambda: (lambda a: a)(1, 2)); t(lambda: (lambda a: a)(b=1)); t(lambda: print(foo=1)); t(lambda: int([]))
+t(lambda: {[]: 1}); t(lambda: {[1]}); a1, l1 = "a", [1]; t(lambda: a1[0.5]); t(lambda: l1["a"]); t(lambda: iter(5)); t(lambda: open("/nope/x"))
+def two(a, b): pass
+t(lambda: two(1)); t(lambda: two()); t(lambda: two(1, 2, 3)); t(lambda: two(1, 2, c=3)); t(lambda: two(1, a=2))
+def bad():
+    a, b = [1, 2, 3]
+t(bad)
+def bad2():
+    a, b, c = 1, 2
+t(bad2)
+def bad3():
+    a = 5
+    a[0] = 1
+t(bad3)
+def bad4():
+    x = (1, 2); x[0] = 5
+t(bad4)
+def bad5():
+    print(zz)
+    zz = 1
+t(bad5)
+def bad6(): "abc"[0] = "x"
+t(lambda: __import__("nope_mod"))
+t(lambda: "%d" % "a"); t(lambda: "%s %s" % 1); t(lambda: "{} {}".format(1)); t(lambda: "{x}".format()); t(lambda: f"{'a':d}")
+class MyErr(Exception): pass
+class E2(MyErr):
+    def __init__(self, code): super().__init__(f"code {code}"); self.code = code
+try: raise E2(5)
+except MyErr as e: print(e, e.code, e.args, isinstance(e, E2))
+try:
+    try: raise ValueError("inner")
+    finally: print("fin")
+except (KeyError, ValueError) as e: print("outer", e)
+else: print("no")
+def r():
+    try: return "try"
+    finally: print("cleanup")
+print(r())
+try: raise MyErr
+except MyErr as e: print(repr(e), str(e) == "")
+try: raise "x"
+except TypeError as e: print(e)
+try: exit(3)
+except SystemExit as e: print("exit", e.code)
+---
+ZeroDivisionError | division by zero | ZeroDivisionError('division by zero')
+ZeroDivisionError | integer division or modulo by zero | ZeroDivisionError('integer division or modulo by zero')
+ZeroDivisionError | float division by zero | ZeroDivisionError('float division by zero')
+ZeroDivisionError | integer division or modulo by zero | ZeroDivisionError('integer division or modulo by zero')
+ValueError | invalid literal for int() with base 10: 'x' | ValueError("invalid literal for int() with base 10: 'x'")
+ValueError | invalid literal for int() with base 10: '' | ValueError("invalid literal for int() with base 10: ''")
+ValueError | could not convert string to float: 'a b' | ValueError("could not convert string to float: 'a b'")
+IndexError | list index out of range | IndexError('list index out of range')
+KeyError | 'k' | KeyError('k')
+KeyError | 3 | KeyError(3)
+TypeError | can only concatenate str (not "int") to str | TypeError('can only concatenate str (not "int") to str')
+TypeError | unsupported operand type(s) for +: 'int' and 'str' | TypeError("unsupported operand type(s) for +: 'int' and 'str'")
+TypeError | can only concatenate list (not "tuple") to list | TypeError('can only concatenate list (not "tuple") to list')
+TypeError | unsupported operand type(s) for -: 'str' and 'int' | TypeError("unsupported operand type(s) for -: 'str' and 'int'")
+TypeError | unsupported operand type(s) for +: 'NoneType' and 'int' | TypeError("unsupported operand type(s) for +: 'NoneType' and 'int'")
+TypeError | can't multiply sequence by non-int of type 'str' | TypeError("can't multiply sequence by non-int of type 'str'")
+AttributeError | 'NoneType' object has no attribute 'x' | AttributeError("'NoneType' object has no attribute 'x'")
+AttributeError | 'str' object has no attribute 'foo' | AttributeError("'str' object has no attribute 'foo'")
+AttributeError | 'list' object has no attribute 'foo' | AttributeError("'list' object has no attribute 'foo'")
+AttributeError | 'int' object has no attribute 'x' | AttributeError("'int' object has no attribute 'x'")
+NameError | name 'undefined_name' is not defined | NameError("name 'undefined_name' is not defined")
+TypeError | object of type 'int' has no len() | TypeError("object of type 'int' has no len()")
+TypeError | 'int' object is not callable | TypeError("'int' object is not callable")
+ValueError | substring not found | ValueError('substring not found')
+ValueError | 3 is not in list | ValueError('3 is not in list')
+IndexError | pop from empty list | IndexError('pop from empty list')
+KeyError | 'a' | KeyError('a')
+ValueError | list.remove(x): x not in list | ValueError('list.remove(x): x not in list')
+TypeError | '<' not supported between instances of 'int' and 'str' | TypeError("'<' not supported between instances of 'int' and 'str'")
+TypeError | '<' not supported between instances of 'str' and 'int' | TypeError("'<' not supported between instances of 'str' and 'int'")
+TypeError | '<' not supported between instances of 'NoneType' and 'int' | TypeError("'<' not supported between instances of 'NoneType' and 'int'")
+ValueError | max() arg is an empty sequence | ValueError('max() arg is an empty sequence')
+StopIteration |  | StopIteration()
+TypeError | <lambda>.<locals>.<lambda>() missing 1 required positional argument: 'a' | TypeError("<lambda>.<locals>.<lambda>() missing 1 required positional argument: 'a'")
+TypeError | <lambda>.<locals>.<lambda>() takes 1 positional argument but 2 were given | TypeError('<lambda>.<locals>.<lambda>() takes 1 positional argument but 2 were given')
+TypeError | <lambda>.<locals>.<lambda>() got an unexpected keyword argument 'b' | TypeError("<lambda>.<locals>.<lambda>() got an unexpected keyword argument 'b'")
+TypeError | 'foo' is an invalid keyword argument for print() | TypeError("'foo' is an invalid keyword argument for print()")
+TypeError | int() argument must be a string, a bytes-like object or a real number, not 'list' | TypeError("int() argument must be a string, a bytes-like object or a real number, not 'list'")
+TypeError | unhashable type: 'list' | TypeError("unhashable type: 'list'")
+TypeError | unhashable type: 'list' | TypeError("unhashable type: 'list'")
+TypeError | string indices must be integers | TypeError('string indices must be integers')
+TypeError | list indices must be integers or slices, not str | TypeError('list indices must be integers or slices, not str')
+TypeError | 'int' object is not iterable | TypeError("'int' object is not iterable")
+FileNotFoundError | [Errno 2] No such file or directory: '/nope/x' | FileNotFoundError(2, 'No such file or directory')
+TypeError | two() missing 1 required positional argument: 'b' | TypeError("two() missing 1 required positional argument: 'b'")
+TypeError | two() missing 2 required positional arguments: 'a' and 'b' | TypeError("two() missing 2 required positional arguments: 'a' and 'b'")
+TypeError | two() takes 2 positional arguments but 3 were given | TypeError('two() takes 2 positional arguments but 3 were given')
+TypeError | two() got an unexpected keyword argument 'c' | TypeError("two() got an unexpected keyword argument 'c'")
+TypeError | two() got multiple values for argument 'a' | TypeError("two() got multiple values for argument 'a'")
+ValueError | too many values to unpack (expected 2) | ValueError('too many values to unpack (expected 2)')
+ValueError | not enough values to unpack (expected 3, got 2) | ValueError('not enough values to unpack (expected 3, got 2)')
+TypeError | 'int' object does not support item assignment | TypeError("'int' object does not support item assignment")
+TypeError | 'tuple' object does not support item assignment | TypeError("'tuple' object does not support item assignment")
+UnboundLocalError | local variable 'zz' referenced before assignment | UnboundLocalError("local variable 'zz' referenced before assignment")
+ModuleNotFoundError | No module named 'nope_mod' | ModuleNotFoundError("No module named 'nope_mod'")
+TypeError | %d format: a real number is required, not str | TypeError('%d format: a real number is required, not str')
+TypeError | not enough arguments for format string | TypeError('not enough arguments for format string')
+IndexError | Replacement index 1 out of range for positional args tuple | IndexError('Replacement index 1 out of range for positional args tuple')
+KeyError | 'x' | KeyError('x')
+ValueError | Unknown format code 'd' for object of type 'str' | ValueError("Unknown format code 'd' for object of type 'str'")
+code 5 5 ('code 5',) True
+fin
+outer inner
+cleanup
+try
+MyErr() True
+exceptions must derive from BaseException
+exit 3
+[0]
+
+=== trace1
+import json
+def load(s):
+    return json.loads(s)
+print(load('{"a": [1, 2.5, null, true], "b": {"c": "é"}}'))
+load("{bad}")
+---
+{'a': [1, 2.5, None, True], 'b': {'c': 'é'}}
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 5, in <module>
+    load("{bad}")
+  File "/tmp/programs/prog.py", line 3, in load
+    return json.loads(s)
+  File "/usr/local/lib/python3.10/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+  File "/usr/local/lib/python3.10/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/local/lib/python3.10/json/decoder.py", line 353, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+[1]
+
+=== trace2
+def a(x):
+    return b(x - 1)
+
+def b(x):
+    y = 10 / x
+    return y
+
+print("start")
+a(1)
+---
+start
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 9, in <module>
+    a(1)
+  File "/tmp/programs/prog.py", line 2, in a
+    return b(x - 1)
+  File "/tmp/programs/prog.py", line 5, in b
+    y = 10 / x
+ZeroDivisionError: division by zero
+[1]
+
+=== trace3
+class ConfigError(Exception):
+    pass
+
+def read(d):
+    try:
+        return d["port"]
+    except KeyError as e:
+        raise ConfigError("port is missing") from e
+
+read({})
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 6, in read
+    return d["port"]
+KeyError: 'port'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 10, in <module>
+    read({})
+  File "/tmp/programs/prog.py", line 8, in read
+    raise ConfigError("port is missing") from e
+__main__.ConfigError: port is missing
+[1]
+
+=== trace4
+def f():
+    try:
+        int("a")
+    except ValueError:
+        raise RuntimeError("second")
+f()
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 3, in f
+    int("a")
+ValueError: invalid literal for int() with base 10: 'a'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 6, in <module>
+    f()
+  File "/tmp/programs/prog.py", line 5, in f
+    raise RuntimeError("second")
+RuntimeError: second
+[1]
+
+=== trace5
+x = 1
+if x == 1
+    print("a")
+---
+  File "/tmp/programs/prog.py", line 2
+    if x == 1
+             ^
+SyntaxError: expected ':'
+[1]
+
+=== trace6
+def f():
+print("a")
+---
+  File "/tmp/programs/prog.py", line 2
+    print("a")
+    ^
+IndentationError: expected an indented block after function definition on line 1
+[1]
+
+=== trace7
+print("a"
+x = 5
+---
+  File "/tmp/programs/prog.py", line 1
+    print("a"
+         ^
+SyntaxError: '(' was never closed
+[1]
+
+=== trace8
+x = 5
+  y = 6
+---
+  File "/tmp/programs/prog.py", line 2
+    y = 6
+IndentationError: unexpected indent
+[1]
+
+=== trace9
+print(undefined)
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 1, in <module>
+    print(undefined)
+NameError: name 'undefined' is not defined
+[1]
+
+=== trace10
+import os
+print(os.environ["NOPE"])
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 2, in <module>
+    print(os.environ["NOPE"])
+  File "/usr/local/lib/python3.10/os.py", line 680, in __getitem__
+    raise KeyError(key) from None
+KeyError: 'NOPE'
+[1]
+
+=== trace11
+s = "abc
+---
+  File "/tmp/programs/prog.py", line 1
+    s = "abc
+        ^
+SyntaxError: unterminated string literal (detected at line 1)
+[1]
+
+=== trace12
+import nosuchmodule
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 1, in <module>
+    import nosuchmodule
+ModuleNotFoundError: No module named 'nosuchmodule'
+[1]
+
+=== trace13
+raise SystemExit("bye")
+---
+bye
+[1]
+
+=== trace14
+import sys
+print("x", file=sys.stderr)
+sys.exit(4)
+---
+x
+[4]
+
+=== trace15
+for i in range(3):
+    print(i)
+   print("bad")
+---
+  File "/tmp/programs/prog.py", line 3
+    print("bad")
+                ^
+IndentationError: unindent does not match any outer indentation level
+[1]
+
+=== trace16
+value = [1, 2, 3]
+print(value[10] + 1)
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 2, in <module>
+    print(value[10] + 1)
+IndexError: list index out of range
+[1]
+
+=== trace17
+def f(:
+    pass
+---
+  File "/tmp/programs/prog.py", line 1
+    def f(:
+          ^
+SyntaxError: invalid syntax
+[1]
+
+=== trace18
+print "hello"
+---
+  File "/tmp/programs/prog.py", line 1
+    print "hello"
+    ^^^^^^^^^^^^^
+SyntaxError: Missing parentheses in call to 'print'. Did you mean print(...)?
+[1]
+
+=== trace19
+if True:
+    x = 1
+	y = 2
+---
+  File "/tmp/programs/prog.py", line 3
+    y = 2
+TabError: inconsistent use of tabs and spaces in indentation
+[1]
+
+=== trace20
+x = {"a": 1, "b": 2
+y = 3
+---
+  File "/tmp/programs/prog.py", line 1
+    x = {"a": 1, "b": 2
+        ^
+SyntaxError: '{' was never closed
+[1]
+
+=== json
+import json
+d = {"name": "a", "n": [1, 2.0, None, True], "nested": {"k": "あ\n\"q\""}, "e": [], "o": {}, 5: 6}
+print(json.dumps(d)); print(json.dumps(d, indent=2)); print(json.dumps(d, ensure_ascii=False, sort_keys=False, separators=(",", ":")))
+print(json.dumps([1, "a"], indent=4), json.dumps("x"), json.dumps(None), json.dumps(1.5), json.dumps({"b": 1, "a": 2}, sort_keys=True))
+print(json.loads("[1, 2.5, \"x\", {\"a\": null}]"), json.loads("5"), type(json.loads("1.0")))
+for bad in ["", "{", "[1,]", "{'a': 1}", "nope", "[1 2]", '{"a" 1}', '"abc']:
+    try: json.loads(bad)
+    except json.JSONDecodeError as e: print(e, e.lineno, e.colno)
+try: json.dumps({1, 2})
+except TypeError as e: print(e)
+try: json.dumps(object)
+except TypeError as e: print(e)
+---
+{"name": "a", "n": [1, 2.0, null, true], "nested": {"k": "\u3042\n\"q\""}, "e": [], "o": {}, "5": 6}
+{
+  "name": "a",
+  "n": [
+    1,
+    2.0,
+    null,
+    true
+  ],
+  "nested": {
+    "k": "\u3042\n\"q\""
+  },
+  "e": [],
+  "o": {},
+  "5": 6
+}
+{"name":"a","n":[1,2.0,null,true],"nested":{"k":"あ\n\"q\""},"e":[],"o":{},"5":6}
+[
+    1,
+    "a"
+] "x" null 1.5 {"a": 2, "b": 1}
+[1, 2.5, 'x', {'a': None}] 5 <class 'float'>
+Expecting value: line 1 column 1 (char 0) 1 1
+Expecting property name enclosed in double quotes: line 1 column 2 (char 1) 1 2
+Expecting value: line 1 column 4 (char 3) 1 4
+Expecting property name enclosed in double quotes: line 1 column 2 (char 1) 1 2
+Expecting value: line 1 column 1 (char 0) 1 1
+Expecting ',' delimiter: line 1 column 4 (char 3) 1 4
+Expecting ':' delimiter: line 1 column 6 (char 5) 1 6
+Unterminated string starting at: line 1 column 1 (char 0) 1 1
+Object of type set is not JSON serializable
+Object of type type is not JSON serializable
+[0]
+
+=== files
+import os, tempfile
+os.makedirs("/tmp/pyt/a/b", exist_ok=True); os.chdir("/tmp/pyt")
+with open("f.txt", "w") as f: print(f.write("line1\nline2\n")); f.writelines(["x\n", "y"])
+with open("f.txt") as f: print(f.read())
+with open("f.txt") as f:
+    for i, line in enumerate(f, 1): print(i, line.rstrip())
+with open("f.txt") as f: print(f.readline(), f.readlines(), f.read() == "")
+with open("f.txt", "a") as f: f.write("\nmore")
+print(open("f.txt").read().split("\n"), os.path.exists("f.txt"), os.path.isfile("a"), os.path.isdir("a"), os.path.getsize("f.txt"))
+print(os.path.join("a", "b", "/c"), os.path.join("a", "b"), os.path.basename("/x/y.txt"), os.path.dirname("/x/y.txt"), os.path.splitext("y.tar.gz"), os.path.abspath("f.txt"), os.path.split("/a/b"))
+print(sorted(os.listdir(".")), os.getcwd())
+open("a/b/z.log", "w").close()
+for root, dirs, files in os.walk("."): print(root, sorted(dirs), sorted(files))
+from pathlib import Path
+p = Path("a") / "b" / "z.log"
+print(p, p.name, p.stem, p.suffix, p.parent, p.exists(), p.is_file(), Path("f.txt").read_text()[:5], p.parts, repr(p))
+Path("w.txt").write_text("hi"); print(sorted(str(x) for x in Path(".").iterdir()), [str(x) for x in Path(".").glob("*.txt")] != [], [str(x) for x in Path(".").rglob("*.log")])
+os.rename("w.txt", "v.txt"); os.remove("v.txt"); print(os.path.exists("v.txt"))
+import shutil, glob
+shutil.copy("f.txt", "g.txt"); print(sorted(glob.glob("*.txt"))); shutil.rmtree("a"); print(os.path.exists("a"))
+import csv
+with open("t.csv", "w", newline="") as f:
+    w = csv.writer(f); w.writerow(["n", "v"]); w.writerows([["a", 1], ['b,"q"', 2]])
+print(open("t.csv").read())
+with open("t.csv") as f:
+    for r in csv.DictReader(f): print(r)
+with open("t.csv") as f: print(list(csv.reader(f)))
+for bad in [lambda: open("nope.txt"), lambda: open("/tmp/pyt"), lambda: os.remove("nope"), lambda: os.mkdir("/tmp/pyt"), lambda: os.listdir("nope"), lambda: Path("nope").read_text()]:
+    try: bad()
+    except OSError as e: print(type(e).__name__, e, e.errno, e.filename)
+shutil.rmtree("/tmp/pyt")
+---
+12
+line1
+line2
+x
+y
+1 line1
+2 line2
+3 x
+4 y
+line1
+ ['line2\n', 'x\n', 'y'] True
+['line1', 'line2', 'x', 'y', 'more'] True False True 20
+/c a/b y.txt /x ('y.tar', '.gz') /tmp/pyt/f.txt ('/a', 'b')
+['a', 'f.txt'] /tmp/pyt
+. ['a'] ['f.txt']
+./a ['b'] []
+./a/b [] ['z.log']
+a/b/z.log z.log z .log a/b True True line1 ('a', 'b', 'z.log') PosixPath('a/b/z.log')
+['a', 'f.txt', 'w.txt'] True ['a/b/z.log']
+False
+['f.txt', 'g.txt']
+False
+n,v
+a,1
+"b,""q""",2
+
+{'n': 'a', 'v': '1'}
+{'n': 'b,"q"', 'v': '2'}
+[['n', 'v'], ['a', '1'], ['b,"q"', '2']]
+FileNotFoundError [Errno 2] No such file or directory: 'nope.txt' 2 nope.txt
+IsADirectoryError [Errno 21] Is a directory: '/tmp/pyt' 21 /tmp/pyt
+FileNotFoundError [Errno 2] No such file or directory: 'nope' 2 nope
+FileExistsError [Errno 17] File exists: '/tmp/pyt' 17 /tmp/pyt
+FileNotFoundError [Errno 2] No such file or directory: 'nope' 2 nope
+FileNotFoundError [Errno 2] No such file or directory: 'nope' 2 nope
+[0]
+
+=== dates
+from datetime import datetime, date, timedelta, timezone
+d = datetime(2026, 12, 26, 9, 5, 7)
+print(d, repr(d), d.isoformat(), d.strftime("%Y/%m/%d %H:%M:%S %a %b %j %A %B %d %y %I %p %%"), d.date(), d.time(), d.weekday(), d.isoweekday(), d.year)
+print(d + timedelta(days=5, hours=1), d - datetime(2026, 1, 1), (d - datetime(2026, 1, 1)).days, (d - datetime(2026, 1, 1)).total_seconds(), timedelta(seconds=3661), repr(timedelta(days=1, seconds=5)), timedelta(days=-1, hours=2))
+print(date(2026, 1, 31) + timedelta(days=1), date(2026, 3, 1) - date(2026, 2, 1), date(2024, 2, 29).isoformat(), date(2026, 5, 5) > date(2026, 5, 4))
+print(datetime.strptime("2026-01-02 03:04", "%Y-%m-%d %H:%M"), datetime.fromisoformat("2026-01-02T03:04:05"), datetime.fromtimestamp(0, tz=timezone.utc), d.replace(day=1, hour=0), datetime(2026, 1, 1, tzinfo=timezone.utc).isoformat())
+try: datetime.strptime("x", "%Y")
+except ValueError as e: print(e)
+try: datetime(2026, 13, 1)
+except ValueError as e: print(e)
+import time
+print(time.strftime("%Y-%m-%d", time.gmtime(0)), type(time.time()).__name__, time.gmtime(86400).tm_mday)
+---
+2026-12-26 09:05:07 datetime.datetime(2026, 12, 26, 9, 5, 7) 2026-12-26T09:05:07 2026/12/26 09:05:07 Sat Dec 360 Saturday December 26 26 09 AM % 2026-12-26 09:05:07 5 6 2026
+2026-12-31 10:05:07 359 days, 9:05:07 359 31050307.0 1:01:01 datetime.timedelta(days=1, seconds=5) -1 day, 2:00:00
+2026-02-01 28 days, 0:00:00 2024-02-29 True
+2026-01-02 03:04:00 2026-01-02 03:04:05 1970-01-01 00:00:00+00:00 2026-12-01 00:05:07 2026-01-01T00:00:00+00:00
+time data 'x' does not match format '%Y'
+month must be in 1..12
+1970-01-01 float 2
+[0]
+
+=== regex
+import re
+print(re.findall(r"\d+", "a1b22c333"), re.sub(r"(\w)(\d)", r"\2\1", "a1b2"), re.split(r"[,;]\s*", "a, b;c"), re.match(r"(\w+)@(\w+)\.com", "bob@x.com").groups(), re.search(r"(?P<n>\d+)", "ab12").group("n"))
+m = re.search(r"b(.)", "abcd"); print(m, m.group(), m.group(1), m.start(), m.end(), m.span(), re.match("x", "abc"), bool(re.fullmatch(r"\d{3}", "123")))
+print(re.compile(r"^(\w+)\s*=\s*(.*)$", re.M).findall("a = 1\nb=2"), re.sub("a", lambda m: m.group().upper(), "banana", count=2), re.escape("a.b*c"), [x.group() for x in re.finditer("a.", "abacad")], re.findall("A", "aA", re.I))
+print(m.groupdict(), re.search(r"(?P<a>x)?b", "b").groupdict(), re.findall(r"(a)(b)?", "ab a"))
+---
+['1', '22', '333'] 1a2b ['a', 'b', 'c'] ('bob', 'x') 12
+<re.Match object; span=(1, 3), match='bc'> bc c 1 3 (1, 3) None True
+[('a', '1'), ('b', '2')] bAnAna a\.b\*c ['ab', 'ac', 'ad'] ['a', 'A']
+{} {'a': None} [('a', 'b'), ('a', '')]
+[0]
+
+=== misc
+import math, random, sys, string, textwrap, statistics, operator, hashlib, base64, uuid
+print(math.pi, math.sqrt(16), math.floor(2.7), math.ceil(2.1), math.gcd(12, 18), math.factorial(20), math.inf, math.isnan(math.nan), math.log(math.e), math.log2(8), math.log10(1000), math.hypot(3, 4), math.sin(0), round(math.cos(1), 6), math.pow(2, 3), math.prod([2, 3]))
+random.seed(1); r = random.randint(1, 6); print(1 <= r <= 6, random.choice([5]) == 5, 0 <= random.random() < 1, len(random.sample(range(10), 3)))
+print(string.ascii_lowercase, string.digits, string.punctuation, statistics.mean([1, 2, 3, 4]), statistics.median([3, 1, 2]), operator.add(1, 2), hashlib.sha256(b"abc").hexdigest(), hashlib.md5(b"abc").hexdigest(), base64.b64encode(b"hello"), base64.b64decode("aGVsbG8="))
+print(textwrap.dedent("  a\n   b\n  c"), len(str(uuid.uuid4())), isinstance(3, int), isinstance(True, int), isinstance("a", (int, str)), type(3), type("a"), type([]), type(None), type(print), type(lambda: 0), callable(print))
+print(id(5) == id(5), hash("a") == hash("a"), dir([])[:0], sys.argv[1:], __name__, eval("1 + 2 * 3"), type(sys.maxsize).__name__)
+exec("zz = 5"); print(zz)
+print(*[1, 2, 3], sep="\n"); print(1, 2, end=""); print()
+print(0x1f, 0b101, 0o17, 1_000_000, 1e3, .5, 5., 3 & 5, 3 | 5, 3 ^ 5, ~3, 1 << 10, 1024 >> 3)
+print(float("inf"), float("-inf"), float("nan"), 1e308 * 10, -0.0, 1e-5, 123456789.123456789, 1/3, 2/3, 1e22, 1e21, 12345678901234567890.0)
+print("done" if __name__ == "__main__" else "no", slice(1, 2), range(3), range(1, 5, 2), len(range(0, 10, 3)), 5 in range(10), ..., NotImplemented)
+print(bytes([65, 66]), bytearray(b"ab"), b"a\x00\xff", list(b"ab"), b"ab"[0], b"a" + b"b", bytes(3), "x".encode().hex())
+def anno(x: int, y: "str" = None) -> list[int]: ...
+print(anno(1), anno.__annotations__ != {})
+import typing
+from typing import Optional, List, Dict
+z: Optional[int] = None; w: List[int] = [1]; print(z, w)
+print(int.__name__, str.join("-", ["a", "b"]), list.__len__([1]), dict.fromkeys("ab", 0), "abc".__len__(), (5).bit_length(), (3.7).is_integer(), (3.0).is_integer())
+print(sorted({"b": 2, "a": 1}.items(), key=lambda kv: kv[1]), sorted("bca", reverse=True), pow(2, 10, 1000), pow(2, -1), sum([[1], [2]], []))
+---
+3.141592653589793 4.0 2 3 6 2432902008176640000 inf True 1.0 3.0 3.0 5.0 0.0 0.540302 8.0 6
+True True True 3
+abcdefghijklmnopqrstuvwxyz 0123456789 !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ 2.5 2 3 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 900150983cd24fb0d6963f7d28e17f72 b'aGVsbG8=' b'hello'
+a
+ b
+c 36 True True True <class 'int'> <class 'str'> <class 'list'> <class 'NoneType'> <class 'builtin_function_or_method'> <class 'function'> True
+True True [] [] __main__ 7 int
+5
+1
+2
+3
+1 2
+31 5 15 1000000 1000.0 0.5 5.0 1 7 6 -4 1024 128
+inf -inf nan inf -0.0 1e-05 123456789.12345679 0.3333333333333333 0.6666666666666666 1e+22 1e+21 1.2345678901234567e+19
+done slice(1, 2, None) range(0, 3) range(1, 5, 2) 4 True Ellipsis NotImplemented
+b'AB' bytearray(b'ab') b'a\x00\xff' [97, 98] 97 b'ab' b'\x00\x00\x00' 78
+None True
+None [1]
+int a-b 1 {'a': 0, 'b': 0} 3 3 False True
+[('a', 1), ('b', 2)] ['c', 'b', 'a'] 24 0.5 [1, 2]
+[0]
+
+=== argparse1
+import argparse, sys
+p = argparse.ArgumentParser(description="Backup tool", prog="backup")
+p.add_argument("source", help="directory to back up")
+p.add_argument("-d", "--dest", default="/backup", help="where to (default: %(default)s)")
+p.add_argument("-v", "--verbose", action="store_true", help="say more")
+p.add_argument("-n", "--keep", type=int, default=7, metavar="N", help="how many to keep")
+p.add_argument("--mode", choices=["full", "diff"], default="full")
+a = p.parse_args(["/var/www", "-n", "3", "--mode=diff", "-v"])
+print(a.source, a.dest, a.keep, a.mode, a.verbose, a)
+p.print_usage()
+p.print_help()
+for bad in (["x", "-n", "abc"], [], ["x", "--mode", "zip"], ["x", "--nope"], ["x", "-n"]):
+    try: p.parse_args(bad)
+    except SystemExit as e: print("exit", e.code)
+---
+/var/www /backup 3 diff True Namespace(source='/var/www', dest='/backup', verbose=True, keep=3, mode='diff')
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+
+Backup tool
+
+positional arguments:
+  source                directory to back up
+
+options:
+  -h, --help            show this help message and exit
+  -d DEST, --dest DEST  where to (default: /backup)
+  -v, --verbose         say more
+  -n N, --keep N        how many to keep
+  --mode {full,diff}
+exit 2
+exit 2
+exit 2
+exit 2
+exit 2
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+backup: error: argument -n/--keep: invalid int value: 'abc'
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+backup: error: the following arguments are required: source
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+backup: error: argument --mode: invalid choice: 'zip' (choose from 'full', 'diff')
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+backup: error: unrecognized arguments: --nope
+usage: backup [-h] [-d DEST] [-v] [-n N] [--mode {full,diff}] source
+backup: error: argument -n/--keep: expected one argument
+[0]
+
+=== argparse2
+import argparse
+p = argparse.ArgumentParser(prog="ctl")
+p.add_argument("--version", action="version", version="%(prog)s 1.2")
+sub = p.add_subparsers(dest="cmd", required=True, help="what to do")
+a = sub.add_parser("start", help="start a service")
+a.add_argument("name", nargs="+")
+b = sub.add_parser("stop", help="stop it")
+b.add_argument("--force", action="store_true")
+b.add_argument("name", nargs="?")
+print(p.parse_args(["start", "a", "b"]), p.parse_args(["stop", "--force"]))
+p.print_help()
+try: p.parse_args(["restart"])
+except SystemExit as e: print(e.code)
+try: p.parse_args([])
+except SystemExit as e: print(e.code)
+try: p.parse_args(["stop", "-h"])
+except SystemExit as e: print(e.code)
+try: p.parse_args(["--version"])
+except SystemExit as e: print(e.code)
+---
+Namespace(cmd='start', name=['a', 'b']) Namespace(cmd='stop', force=True, name=None)
+usage: ctl [-h] [--version] {start,stop} ...
+
+positional arguments:
+  {start,stop}  what to do
+    start       start a service
+    stop        stop it
+
+options:
+  -h, --help    show this help message and exit
+  --version     show program's version number and exit
+2
+2
+usage: ctl stop [-h] [--force] [name]
+
+positional arguments:
+  name
+
+options:
+  -h, --help  show this help message and exit
+  --force
+0
+ctl 1.2
+0
+usage: ctl [-h] [--version] {start,stop} ...
+ctl: error: argument cmd: invalid choice: 'restart' (choose from 'start', 'stop')
+usage: ctl [-h] [--version] {start,stop} ...
+ctl: error: the following arguments are required: cmd
+[0]
+
+=== logging1
+import logging, sys
+logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
+log = logging.getLogger("app")
+log.debug("no"); log.info("started %s on %d", "web", 80); log.warning("disk %.1f%%", 91.25); log.error("bad")
+try: 1 / 0
+except ZeroDivisionError: log.exception("failed")
+h = logging.StreamHandler(sys.stdout); h.setFormatter(logging.Formatter("[%(levelname)-8s] %(message)s"))
+l2 = logging.getLogger("other"); l2.propagate = False; l2.addHandler(h); l2.setLevel("DEBUG")
+l2.debug("x=%s", {"a": 1}); l2.critical("boom"); print(l2.isEnabledFor(logging.DEBUG), log.getEffectiveLevel(), logging.getLevelName(30))
+---
+INFO:app:started web on 80
+WARNING:app:disk 91.2%
+ERROR:app:bad
+ERROR:app:failed
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 5, in <module>
+    try: 1 / 0
+ZeroDivisionError: division by zero
+[DEBUG   ] x={'a': 1}
+[CRITICAL] boom
+True 20 WARNING
+[0]
+
+=== subprocess1
+import subprocess, os, sys
+r = subprocess.run(["echo", "hi there"], capture_output=True, text=True)
+print(r.returncode, repr(r.stdout), repr(r.stderr), r.args)
+r = subprocess.run("echo a; echo b >&2; exit 3", shell=True, capture_output=True, text=True)
+print(r)
+print(subprocess.check_output(["uname", "-s"]))
+try: subprocess.run(["false"], check=True)
+except subprocess.CalledProcessError as e: print(e, e.returncode, e.cmd)
+try: subprocess.run(["no-such-cmd"])
+except FileNotFoundError as e: print(e)
+r = subprocess.run(["cat"], input="fed\n", capture_output=True, text=True); print(r.stdout, end="")
+p = subprocess.Popen(["sort"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); o, e = p.communicate("b\na\n"); print(o, e, p.returncode)
+print(os.system("exit 2") >> 8)
+print(subprocess.getoutput("echo x"), subprocess.getstatusoutput("exit 1"))
+---
+0 'hi there\n' '' ['echo', 'hi there']
+CompletedProcess(args='echo a; echo b >&2; exit 3', returncode=3, stdout='a\n', stderr='b\n')
+b'Linux\n'
+Command '['false']' returned non-zero exit status 1. 1 ['false']
+[Errno 2] No such file or directory: 'no-such-cmd'
+fed
+a
+b
+ None 0
+2
+x (1, '')
+[0]
+
+=== ossys
+import os, sys, pathlib, shutil
+os.makedirs("/tmp/pyt/a/b", exist_ok=True)
+pathlib.Path("/tmp/pyt/a/f.txt").write_text("one\ntwo\n")
+pathlib.Path("/tmp/pyt/a/b/g.log").write_text("x" * 10)
+print(sorted(os.listdir("/tmp/pyt/a")), os.path.exists("/tmp/pyt/z"), os.path.getsize("/tmp/pyt/a/b/g.log"))
+for d, ds, fs in os.walk("/tmp/pyt"): print(d, sorted(ds), sorted(fs))
+p = pathlib.Path("/tmp/pyt/a/f.txt")
+print(p, p.name, p.stem, p.suffix, p.parent, p.exists(), p.is_file(), p.read_text().splitlines(), repr(p), p.with_suffix(".md"), p.parts, p / "x")
+print(sorted(str(x) for x in pathlib.Path("/tmp/pyt").rglob("*")), [x.name for x in sorted(pathlib.Path("/tmp/pyt/a").glob("*.txt"))])
+print(os.path.join("a", "/b", "c"), os.path.basename("/x/y.z"), os.path.dirname("/x/y.z"), os.path.splitext("a.tar.gz"), os.path.normpath("/a/../b/./c"), os.path.abspath("q"), os.getcwd())
+shutil.copy("/tmp/pyt/a/f.txt", "/tmp/pyt/c.txt"); os.rename("/tmp/pyt/c.txt", "/tmp/pyt/d.txt"); print(os.path.isfile("/tmp/pyt/d.txt"))
+os.remove("/tmp/pyt/d.txt")
+try: os.remove("/tmp/pyt/d.txt")
+except OSError as e: print(e, e.errno, e.strerror, e.filename, type(e).__name__)
+try: os.rmdir("/tmp/pyt/a")
+except OSError as e: print(e)
+try: os.mkdir("/tmp/pyt/a")
+except FileExistsError as e: print(e)
+shutil.rmtree("/tmp/pyt"); print(os.path.isdir("/tmp/pyt"))
+print(os.environ.get("NOPE"), os.environ.get("NOPE", "d"), os.getenv("NOPE") is None, os.sep, os.linesep == "\n", sys.argv, len(sys.path) > 0, sys.platform, sys.maxsize)
+os.environ["ABC"] = "1"; print(os.environ["ABC"], "ABC" in os.environ, os.path.expanduser("~x"), os.name)
+sys.stdout.write("w\n"); sys.stderr.write(""); print("e", file=sys.stdout); sys.stdout.flush()
+---
+['b', 'f.txt'] False 10
+/tmp/pyt ['a'] []
+/tmp/pyt/a ['b'] ['f.txt']
+/tmp/pyt/a/b [] ['g.log']
+/tmp/pyt/a/f.txt f.txt f .txt /tmp/pyt/a True True ['one', 'two'] PosixPath('/tmp/pyt/a/f.txt') /tmp/pyt/a/f.md ('/', 'tmp', 'pyt', 'a', 'f.txt') /tmp/pyt/a/f.txt/x
+['/tmp/pyt/a', '/tmp/pyt/a/b', '/tmp/pyt/a/b/g.log', '/tmp/pyt/a/f.txt'] ['f.txt']
+/b/c y.z /x ('a.tar', '.gz') /b/c /tmp/programs/q /tmp/programs
+True
+[Errno 2] No such file or directory: '/tmp/pyt/d.txt' 2 No such file or directory /tmp/pyt/d.txt FileNotFoundError
+[Errno 39] Directory not empty: '/tmp/pyt/a'
+[Errno 17] File exists: '/tmp/pyt/a'
+False
+None d True / True ['/tmp/programs/prog.py'] True linux 9223372036854775807
+1 True ~x posix
+w
+e
+[0]
+
+=== sysexit
+import sys
+def main(argv):
+    if len(argv) < 2:
+        print("usage: prog.py NAME")
+        return 2
+sys.exit(main(sys.argv))
+---
+usage: prog.py NAME
+[2]
+
+=== sysexit2
+import sys
+sys.exit("fatal: no config")
+---
+fatal: no config
+[1]
+
+=== stack
+class Stack(list):
+    def push(self, x): self.append(x)
+    def peek(self): return self[-1]
+s = Stack([1, 2]); s.push(3); print(s, len(s), s.peek(), s.pop(), list(s), s == [1, 2], isinstance(s, list), type(s).__name__, s[0:1], 2 in s, bool(Stack()))
+class Conf(dict):
+    def __getattr__(self, k):
+        try: return self[k]
+        except KeyError: raise AttributeError(k)
+    def __missing__(self, k): return f"<{k}>"
+c = Conf(a=1); c["b"] = 2; print(c, c.a, c["zz"], c.get("q"), sorted(c), {**c}, c.keys())
+class Celsius(float):
+    def __str__(self): return f"{float(self):.1f}C"
+t = Celsius(21.55); print(t, t + 1, repr(t), t > 20)
+class Up(str):
+    def __new__(cls, s): return super().__new__(cls, s.upper())
+u = Up("abc"); print(u, u.lower(), len(u), u + "d", isinstance(u, str))
+from enum import IntEnum, Enum
+class L(IntEnum): LOW = 1; HIGH = 3
+print(L.LOW < L.HIGH, L.HIGH + 1, L(3).name, [x.value for x in L], L.LOW == 1, sorted([L.HIGH, L.LOW]), repr(L.LOW), "HIGH" in L.__members__, max(L).name)
+class P(Enum):
+    A = (1, "x"); B = (2, "y")
+    def __init__(self, n, s): self.n = n; self.s = s
+    @property
+    def both(self): return f"{self.n}{self.s}"
+print(P.A.n, P.B.both, P((2, "y")), P.A.value, len(P))
+try: L(9)
+except ValueError as e: print(e)
+try: P["C"]
+except KeyError as e: print(repr(e))
+---
+[1, 2] 3 3 3 [1, 2] True True Stack [1] True False
+{'a': 1, 'b': 2} 1 <zz> None ['a', 'b'] {'a': 1, 'b': 2} dict_keys(['a', 'b'])
+21.6C 22.55 21.55 True
+ABC abc 3 ABCd True
+True 4 HIGH [1, 3] True [<L.LOW: 1>, <L.HIGH: 3>] <L.LOW: 1> True HIGH
+1 2y P.B (1, 'x') 2
+9 is not a valid L
+KeyError('C')
+[0]
+
+=== gens
+def countdown(n):
+    while n: yield n; n -= 1
+    return "done"
+g = countdown(2); print(next(g), next(g))
+try: next(g)
+except StopIteration as e: print("end", e.value)
+def avg():
+    total = n = 0; r = None
+    while True:
+        x = yield r; total += x; n += 1; r = total / n
+a = avg(); next(a); print(a.send(10), a.send(20)); a.close()
+def chain(*its):
+    for it in its: yield from it
+print(list(chain([1], "ab", range(2))), sum(x * x for x in range(5)), list(zip(*[(1, 2), (3, 4)])))
+import itertools as it, functools as ft
+print(list(it.islice(it.count(5, 5), 3)), list(it.groupby("aabbb"))[0][0], [(k, len(list(v))) for k, v in it.groupby("aabbb")], list(it.product("ab", [1, 2])), list(it.combinations([1, 2, 3], 2)), list(it.permutations("abc", 2))[:3], ft.reduce(lambda a, b: a * b, [1, 2, 3, 4]), list(it.accumulate([1, 2, 3])), list(it.zip_longest([1], [2, 3], fillvalue=0)), list(it.chain.from_iterable([[1], [2]])))
+@ft.lru_cache(maxsize=None)
+def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+print(fib(80), fib.cache_info())
+def deco(times):
+    def w(f):
+        @ft.wraps(f)
+        def inner(*a, **k):
+            for _ in range(times): r = f(*a, **k)
+            return r
+        return inner
+    return w
+@deco(2)
+def hello(name="x"):
+    """Say hello."""
+    print("hello", name); return 1
+print(hello("y"), hello.__name__, hello.__doc__)
+---
+2 1
+end done
+10.0 15.0
+[1, 'a', 'b', 0, 1] 30 [(1, 3), (2, 4)]
+[5, 10, 15] a [('a', 2), ('b', 3)] [('a', 1), ('a', 2), ('b', 1), ('b', 2)] [(1, 2), (1, 3), (2, 3)] [('a', 'b'), ('a', 'c'), ('b', 'a')] 24 [1, 3, 6] [(1, 2), (0, 3)] [1, 2]
+23416728348467685 CacheInfo(hits=78, misses=81, maxsize=None, currsize=81)
+hello y
+hello y
+1 hello Say hello.
+[0]
+
+=== walrus
+import re, json, collections
+log = """10.0.0.1 - - [01/Jan/2026:10:00:01 +0900] "GET / HTTP/1.1" 200 512
+10.0.0.2 - - [01/Jan/2026:10:00:02 +0900] "GET /api HTTP/1.1" 500 17
+10.0.0.1 - - [01/Jan/2026:10:00:03 +0900] "POST /login HTTP/1.1" 302 0"""
+rx = re.compile(r'(?P<ip>\S+) .*?"(?P<m>\w+) (?P<path>\S+)[^"]*" (?P<st>\d{3}) (?P<sz>\d+)')
+c = collections.Counter()
+for l in log.splitlines():
+    if (m := rx.match(l)):
+        c[m["ip"]] += 1; print(m.group("path"), int(m["st"]) >= 500, m.groupdict()["sz"])
+print(c.most_common(1), json.dumps({"n": sum(c.values()), "u": sorted(c)}, indent=2, ensure_ascii=False))
+print(f"{'name':<10}|{'n':>5}|{3.14159:^10.2f}|{1234567:,}|{0.256:.1%}|{255:#x}|{5:03d}|{'x':*^5}|{-3:+d}|{1e6:g}|{True!r}|{12:b}")
+print("%-8s|%5d|%05.1f|%s|%r|%x|%%" % ("ab", 42, 3.14159, None, "q", 255))
+w = 7; print(f"{3.5:{w}.2f}|{w=}|{'a' if w > 3 else 'b'}|{{}}|{w!s:>4}")
+data = [{"n": "a", "v": 3}, {"n": "b", "v": 1}]
+print(sorted(data, key=lambda d: d["v"]), min(data, key=lambda d: d["v"])["n"], any(d["v"] > 2 for d in data), {d["n"]: d["v"] for d in data})
+a, *b, c2 = range(5); print(a, b, c2); (x, y), z = (1, 2), 3; print(x, y, z)
+print(*[1, 2, 3], sep=", ", end=".\n"); print("a\tb\\n", r"raw\n", """multi
+line""", 'it''s')
+n = 0
+while True:
+    n += 1
+    if n == 2: continue
+    if n > 3: break
+else: print("no")
+print(n, [i for i in range(10) if i % 2 == 0][::-1], "abc"[::-1], "a,b,,c".split(","), " x ".strip(), "x".join(["1", "2"]), "Hello World".swapcase(), "abc".find("z"), "%d%%" % 5)
+---
+/ False 512
+/api True 17
+/login False 0
+[('10.0.0.1', 2)] {
+  "n": 3,
+  "u": [
+    "10.0.0.1",
+    "10.0.0.2"
+  ]
+}
+name      |    n|   3.14   |1,234,567|25.6%|0xff|005|**x**|-3|1e+06|True|1100
+ab      |   42|003.1|None|'q'|ff|%
+   3.50|w=7|a|{}|   7
+[{'n': 'b', 'v': 1}, {'n': 'a', 'v': 3}] b True {'a': 3, 'b': 1}
+0 [1, 2, 3] 4
+1 2 3
+1, 2, 3.
+a	b\n raw\n multi
+line its
+4 [8, 6, 4, 2, 0] cba ['a', 'b', '', 'c'] x 1x2 hELLO wORLD -1 5%
+[0]
+
+=== socket1
+import socket, threading
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(1)
+try: s.connect(("127.0.0.1", 9)); print("open")
+except ConnectionRefusedError as e: print(e)
+finally: s.close()
+try: socket.create_connection(("127.0.0.1", 9), timeout=1)
+except OSError as e: print(type(e).__name__, e)
+try: socket.gethostbyname("no-such-host.invalid")
+except socket.gaierror as e: print(e)
+print(socket.gethostbyname("localhost"))
+---
+[Errno 111] Connection refused
+ConnectionRefusedError [Errno 111] Connection refused
+[Errno -2] Name or service not known
+127.0.0.1
+[0]
+
+=== urllib1
+from urllib.request import urlopen, Request
+from urllib.error import URLError, HTTPError
+from urllib.parse import urlencode, quote, unquote, urlparse, parse_qs, urljoin
+try: urlopen("http://127.0.0.1:9/")
+except URLError as e: print(e, e.reason)
+print(urlencode({"a": 1, "b": "x y"}), quote("あ b/c"), unquote("%E3%81%82"), urlparse("https://u:p@h.jp:8443/p/a?q=1#f"), parse_qs("a=1&a=2&b="), urljoin("http://a/b/c", "../d"))
+---
+<urlopen error [Errno 111] Connection refused> [Errno 111] Connection refused
+a=1&b=x+y %E3%81%82%20b/c あ ParseResult(scheme='https', netloc='u:p@h.jp:8443', path='/p/a', params='', query='q=1', fragment='f') {'a': ['1', '2']} http://a/d
+[0]
+
+=== tracefn
+def load(path):
+    with open(path) as f:
+        return f.read()
+def main():
+    return load("/etc/nope.conf")
+main()
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 6, in <module>
+    main()
+  File "/tmp/programs/prog.py", line 5, in main
+    return load("/etc/nope.conf")
+  File "/tmp/programs/prog.py", line 2, in load
+    with open(path) as f:
+FileNotFoundError: [Errno 2] No such file or directory: '/etc/nope.conf'
+[1]
+
+=== assert1
+def check(n):
+    assert n > 0, f"n must be positive, got {n}"
+    return n
+check(1)
+check(-1)
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 5, in <module>
+    check(-1)
+  File "/tmp/programs/prog.py", line 2, in check
+    assert n > 0, f"n must be positive, got {n}"
+AssertionError: n must be positive, got -1
+[1]
+
+=== custom
+class ConfigError(Exception):
+    def __init__(self, key):
+        super().__init__(f"missing key: {key}")
+        self.key = key
+def read(c, k):
+    try: return c[k]
+    except KeyError as e: raise ConfigError(k) from e
+read({}, "port")
+---
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 6, in read
+    try: return c[k]
+KeyError: 'port'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 8, in <module>
+    read({}, "port")
+  File "/tmp/programs/prog.py", line 7, in read
+    except KeyError as e: raise ConfigError(k) from e
+__main__.ConfigError: missing key: port
+[1]
+
+=== cond
+x = input("name? ")
+print(f"hi {x}")
+---
+name? Traceback (most recent call last):
+  File "/tmp/programs/prog.py", line 1, in <module>
+    x = input("name? ")
+EOFError: EOF when reading a line
+[1]
+
+=== typing1
+from typing import Optional, List, Dict, NamedTuple, Union, Any, Callable, TypeVar, Generic, Protocol
+from dataclasses import dataclass, field, replace, astuple
+class Pt(NamedTuple):
+    x: int
+    y: int = 0
+p = Pt(1); print(p, p.x, p._replace(y=5), p._asdict(), p == (1, 0))
+@dataclass
+class A:
+    n: int
+    tags: List[str] = field(default_factory=list, repr=False)
+    def __post_init__(self): self.sq = self.n ** 2
+a = A(3); print(a, a.sq, replace(a, n=4), astuple(a))
+def f(x: Optional[int] = None, *args: int, key: str = "k", **kw: Any) -> Dict[str, int]: return {"x": x or 0}
+print(f(), f.__annotations__["return"], Optional[int], List[str], Union[int, str], Callable[[int], str])
+try: A()
+except TypeError as e: print(e)
+try: f(1, bad=2, key=3, x=4)
+except TypeError as e: print(e)
+def g(a, b, *, c): pass
+for call in (lambda: g(1), lambda: g(1, 2), lambda: g(1, 2, 3), lambda: g(1, 2, c=3, d=4), lambda: g()):
+    try: call()
+    except TypeError as e: print(e)
+---
+Pt(x=1, y=0) 1 Pt(x=1, y=5) {'x': 1, 'y': 0} True
+A(n=3) 9 A(n=4) (3, [])
+{'x': 0} typing.Dict[str, int] typing.Optional[int] typing.List[str] typing.Union[int, str] typing.Callable[[int], str]
+A.__init__() missing 1 required positional argument: 'n'
+f() got multiple values for argument 'x'
+g() missing 1 required positional argument: 'b'
+g() missing 1 required keyword-only argument: 'c'
+g() takes 2 positional arguments but 3 were given
+g() got an unexpected keyword argument 'd'
+g() missing 2 required positional arguments: 'a' and 'b'
+[0]
+
+=== tz
+from datetime import datetime, timedelta, timezone, date
+from zoneinfo import ZoneInfo
+t = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+print(t.isoformat(), t.astimezone(ZoneInfo("Asia/Tokyo")), t.astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M %Z %z"), t.timestamp())
+print(datetime.strptime("2026-02-28", "%Y-%m-%d") + timedelta(days=1), (date(2026, 12, 31) - date(2026, 1, 1)).days, date(2024, 2, 29).strftime("%a %d %b %Y, week %V, day %j"), date.fromisoformat("2026-03-01").isocalendar())
+print(repr(t), repr(timedelta(hours=1.5)), str(timedelta(days=2, hours=3)), datetime(2026, 5, 17, 9, 5).weekday(), date(2026, 5, 17).isoweekday())
+---
+2026-01-01T00:00:00+00:00 2026-01-01 09:00:00+09:00 2025-12-31 19:00 EST -0500 1767225600.0
+2026-03-01 00:00:00 364 Thu 29 Feb 2024, week 09, day 060 datetime.IsoCalendarDate(year=2026, week=9, weekday=7)
+datetime.datetime(2026, 1, 1, 0, 0, tzinfo=datetime.timezone.utc) datetime.timedelta(seconds=5400) 2 days, 3:00:00 6 7
+[0]
+
+=== match1
+import sys
+def f(cmd):
+    match cmd.split():
+        case ["go", ("north" | "south") as d]: return f"going {d}"
+        case ["get", item, *rest] if rest: return f"{item} and {len(rest)}"
+        case ["get", item]: return item
+        case []: return "nothing"
+        case _: return "?"
+print([f(x) for x in ("go north", "get key", "get a b c", "", "jump")])
+def h(r):
+    match r:
+        case {"status": 200, "body": b}: return b
+        case {"status": int(s), **more}: return s, more
+        case (x, y): return x + y
+        case str(): return "s"
+        case None: return "none"
+        case -1 | 0: return "low"
+print(h({"status": 200, "body": "ok"}), h({"status": 500, "e": 1}), h((1, 2)), h("a"), h(None), h(0), h(9))
+---
+['going north', 'key', 'a and 2', 'nothing', '?']
+ok (500, {'e': 1}) 3 s none low None
+[0]

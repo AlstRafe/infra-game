@@ -1,0 +1,156 @@
+# Node.js web applications
+@ sandbox
+
+## Express from nothing to an image
+$ mkdir web && cd web; alias node='docker run --rm -v $PWD:/app -w /app node:22-alpine'
+[operator@bastion:~/web$]
+$ docker pull -q node:22-alpine; node npm init -y
+docker.io/library/node:22-alpine
+Wrote to /app/package.json:
+
+{
+  "name": "app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
+
+$ node npm install express
+
+added 69 packages, and audited 70 packages in 2s
+
+14 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+$ ls; cat package.json
+node_modules  package-lock.json  package.json
+{
+  "name": "app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
+$ cat > server.js <<'END'
+> const express = require("express");
+>
+> const app = express();
+> const port = process.env.PORT || 3000;
+> app.use(express.json());
+>
+> const todos = [{ id: 1, title: "learn docker" }];
+> app.get("/", (req, res) => res.send("Hello World!"));
+> app.get("/todos/:id", (req, res) => {
+>   const todo = todos.find((t) => t.id === Number(req.params.id));
+>   if (!todo) return res.status(404).json({ error: "not found" });
+>   res.json(todo);
+> });
+> app.post("/todos", (req, res) => {
+>   todos.push({ id: todos.length + 1, ...req.body });
+>   res.status(201).json(todos.at(-1));
+> });
+> app.listen(port, () => console.log(`listening on ${port}`));
+> END
+$ printf 'node_modules\n' > .dockerignore
+$ cat > Dockerfile <<'END'
+> FROM node:22-alpine
+> WORKDIR /app
+> COPY package*.json ./
+> RUN npm ci --omit=dev
+> COPY . .
+> USER node
+> CMD ["node", "server.js"]
+> END
+$ docker build -q -t web . && docker run -d --name web -p 3000:3000 web
+sha256:bf377028ac55edbb17c253ac596b335e1b20a2ce17be4c380f4866286f60421a
+71623913a87338e17ae1ea57b731b078ab6504b2d4de125ec13bba9398d5d87e
+$ docker logs web; curl -i localhost:3000/
+listening on 3000
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Content-Type: text/html; charset=utf-8
+Content-Length: 12
+ETag: W/"c-Lve95gjOVATpfV8EL5X4nxwjKHE"
+Date: Wed, 01 Apr 2026 09:00:11 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+Hello World!
+$ curl -s localhost:3000/todos/1; echo; curl -s -w ' %{http_code}\n' localhost:3000/todos/7
+{"id":1,"title":"learn docker"}
+{"error":"not found"} 404
+$ curl -s -H 'Content-Type: application/json' -d '{"title": "rest"}' localhost:3000/todos; echo
+{"id":2,"title":"rest"}
+$ curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -d '{oops' localhost:3000/todos
+400
+$ docker exec web sh -c 'id; ps; ls'
+uid=1000(node) gid=1000(node) groups=1000(node)
+PID   USER     TIME  COMMAND
+    1 node      0:00 node server.js
+   37 node      0:00 sh
+   49 node      0:00 ps
+Dockerfile
+node_modules
+package-lock.json
+package.json
+server.js
+$ docker run --rm -e PORT=80 web node -p 'process.env.PORT + " " + process.version.split(".")[0]'
+80 v22
+$ docker run --rm web node nope.js; echo $?
+node:internal/modules/cjs/loader:1228
+  throw err;
+  ^
+
+Error: Cannot find module '/app/nope.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15)
+    at Module._load (node:internal/modules/cjs/loader:1051:27)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:174:12)
+    at node:internal/main/run_main_module:28:49 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v22.11.0
+1
+$ sed -i 's/require("express")/require("expres")/' server.js; docker build -q -t web . && docker run --rm web; echo $?
+sha256:9e2704c9adf96abd9ed673bd916b8051bea2448184a52b08eae4436d61ab9990
+node:internal/modules/cjs/loader:1228
+  throw err;
+  ^
+
+Error: Cannot find module 'expres'
+Require stack:
+- /app/server.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15)
+    at Module._load (node:internal/modules/cjs/loader:1051:27)
+    at Module.require (node:internal/modules/cjs/loader:1311:19)
+    at require (node:internal/modules/helpers:179:18)
+    at Object.<anonymous> (/app/server.js:1:17)
+    at Module._compile (node:internal/modules/cjs/loader:1469:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:1548:10)
+    at Module.load (node:internal/modules/cjs/loader:1288:32)
+    at Module._load (node:internal/modules/cjs/loader:1104:12)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:174:12) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [ '/app/server.js' ]
+}
+
+Node.js v22.11.0
+1
+$ docker rm -f web
+web

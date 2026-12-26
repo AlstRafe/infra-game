@@ -34,7 +34,6 @@
     Object.keys(S().PORTS).concat(["dns_port_t", "smtp_port_t", "ftp_port_t", "unreserved_port_t"]);
   // SELinux commands only mean something on a host with a policy: Ubuntu (and pods/containers) has none
   function noPolicy(ctx, name) {
-    if (ctx.pod || ctx.container) return fail(`bash: ${name}: command not found`, 127);
     if (!S().on(ctx.host)) return fail(`${name}: SELinux is disabled`);
     return null;
   }
@@ -54,14 +53,13 @@
 
   /* ---------------------------------------------------------------- mode */
   C.getenforce = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: getenforce: command not found", 127);
     if (!S().on(ctx.host)) return ok("Disabled\n");
     return ok(MODE[S().state(ctx.host).mode] + "\n");
   };
   C.selinuxenabled = (argv, ctx) => ({
     stdout: "",
     stderr: "",
-    code: S().active(ctx.host) && !ctx.pod && !ctx.container ? 0 : 1,
+    code: S().active(ctx.host) ? 0 : 1,
   });
   C.setenforce = (argv, ctx) => {
     const e = noPolicy(ctx, "setenforce");
@@ -77,7 +75,6 @@
     return ok("");
   };
   C.sestatus = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: sestatus: command not found", 127);
     if (!S().on(ctx.host)) return ok("SELinux status:                 disabled\n");
     const se = S().state(ctx.host);
     if (se.mode === "disabled") return ok("SELinux status:                 disabled\n");
@@ -103,7 +100,6 @@
 
   /* ---------------------------------------------------------------- labels */
   C.chcon = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("chcon: can't apply partial context to unlabeled file");
     const { f, pos } = opts(argv, "tuo", ["reference", "type", "user"]);
     const h = ctx.host;
     const ref = f.reference;
@@ -399,7 +395,6 @@ semanage: error: the following arguments are required: subcommand
 
   /* ---------------------------------------------------------------- booleans */
   C.getsebool = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: getsebool: command not found", 127);
     if (!S().active(ctx.host)) return fail("getsebool:  SELinux is disabled");
     const all = argv.includes("-a");
     const names = all ? Object.keys(S().BOOLS).sort() : argv.filter((a) => !a.startsWith("-"));
@@ -501,15 +496,13 @@ semanage: error: the following arguments are required: subcommand
     return [...byId.values()];
   }
   const auditDenied = (ctx, name) =>
-    ctx.pod || ctx.container
-      ? fail(`bash: ${name}: command not found`, 127)
-      : !root(ctx)
-        ? fail(
-            "Error opening config file (Permission denied)\nNOTE - using built-in logs: /var/log/audit/audit.log\nError opening /var/log/audit/audit.log (Permission denied)",
-          )
-        : !S().on(ctx.host)
-          ? fail(`bash: ${name}: command not found`, 127)
-          : null;
+    !root(ctx)
+      ? fail(
+          "Error opening config file (Permission denied)\nNOTE - using built-in logs: /var/log/audit/audit.log\nError opening /var/log/audit/audit.log (Permission denied)",
+        )
+      : !S().on(ctx.host)
+        ? fail(`bash: ${name}: command not found`, 127)
+        : null;
   const pad2 = (n) => String(n).padStart(2, "0");
   // audit times are local time on the host; the lab's clock is shown as is (UTC)
   const ctime = (t) => {
@@ -679,7 +672,6 @@ semanage: error: the following arguments are required: subcommand
     return null;
   }
   C.audit2why = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: audit2why: command not found", 127);
     const { f } = opts(argv);
     const r = avcInput(ctx, f, "audit2why");
     if (r.err) return r.err;
@@ -697,7 +689,6 @@ semanage: error: the following arguments are required: subcommand
     );
   };
   C.audit2allow = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: audit2allow: command not found", 127);
     const { f } = opts(argv, "M");
     const r = avcInput(ctx, f, "audit2allow");
     if (r.err) return r.err;
@@ -748,7 +739,6 @@ semanage: error: the following arguments are required: subcommand
     );
   };
   C.sealert = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: sealert: command not found", 127);
     const { f } = opts(argv, "a", ["analyze"]);
     const file = f.a || f.analyze;
     if (!file)

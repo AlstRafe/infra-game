@@ -1150,19 +1150,65 @@
       ? `(reverse-i-search)\`${term.search.q}': ${term.search.match || (term.search.q ? T("（一致なし）") : "")}`
       : p;
     // an interactive client (psql) names itself in the title; the shell shows user@host
-    if (term.pending === null && session.shell.repl) $("termTitle").textContent = `psql · ${session.shell.frame.host}`;
+    const { repl } = session.shell;
+    // a password is not shown while it is typed
+    $("termInput").classList.toggle("secret", !!(repl && repl.hidden));
+    if (!term.search) $("termInput").placeholder = promptHint();
+    if (term.pending === null && repl)
+      $("termTitle").textContent = `${repl.name || "psql"} · ${session.shell.frame.host}`;
     else if (term.pending === null)
       $("termTitle").textContent = p
         .replace(/^\[/, "")
         .replace(/[$#]$/, "")
         .replace(/[:\s].*$/, "");
+    $("termOut").scrollTop = $("termOut").scrollHeight; // a long prompt takes a line more on a phone
+  }
+  /** How many letters fit on a line of the terminal: ls arranges its columns by it. */
+  function termColumns() {
+    const out = $("termOut");
+    const probe = document.createElement("span");
+    probe.textContent = "0".repeat(40);
+    probe.style.cssText = "position:absolute;visibility:hidden";
+    out.appendChild(probe);
+    const letter = probe.getBoundingClientRect().width / 40;
+    probe.remove();
+    const { paddingLeft, paddingRight } = getComputedStyle(out);
+    const room = out.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+    return letter && room > 0 ? Math.max(20, Math.floor(room / letter)) : 100;
+  }
+  /* The field has one line. A command of several lines (from the history, the dictionary, the clipboard) shows its line
+   * breaks as ↵; they are breaks again when it runs. */
+  const oneLine = (/** @type {string} */ text) => text.replace(/\n/g, "↵");
+  const typed = (/** @type {string} */ text) => text.replace(/↵/g, "\n");
+  /* Lines from the clipboard are typed one after another, as in a terminal: a command with its here-document in one go.
+   * What stands after the last line break waits for Enter, and so does everything after a line that opens the editor. */
+  function pasteLines(text) {
+    const input = $("termInput");
+    const lines = typed(
+      input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd),
+    ).split("\n");
+    const last = lines.pop();
+    let open = [];
+    input.value = "";
+    while (lines.length && $("editorModal").hidden) {
+      open.push(lines.shift());
+      const { shell } = session;
+      if (!shell.repl && term.pending === null && shell.unfinished(open.join("\n"))) continue;
+      submit(open.join("\n"));
+      open = [];
+    }
+    input.value = oneLine([...open, ...lines, last].join("\n"));
   }
   function submit(line) {
     if (!session) return;
     const shownPrompt = term.pending !== null ? ">" : session.shell.prompt();
-    printLine("cmd", "", `<span class="p">${esc(shownPrompt)}</span> ${esc(line)}`);
+    const key = IG.keyName(line); // Ctrl+D, Ctrl+C
+    const secret = !!(session.shell.repl && session.shell.repl.hidden);
+    const words = key ? `^${key.slice(-1)}` : secret ? "" : esc(line);
+    printLine("cmd", "", `<span class="p">${esc(shownPrompt.trimEnd())}</span>${shownPrompt ? " " : ""}${words}`);
     const full = term.pending !== null ? term.pending + "\n" + line : line;
     const before = session.completed;
+    session.shell.columns = termColumns();
     const r = session.run(full);
     if (r.res.incomplete) {
       term.pending = full;
@@ -1170,7 +1216,7 @@
       return;
     }
     term.pending = null;
-    if (full.trim()) term.history.push(full);
+    if (full.trim() && !key && !secret) term.history.push(full);
     term.idx = term.history.length;
     if (r.res.clear) $("termOut").innerHTML = "";
     if (r.res.chunks) printChunks(r.res.chunks);
@@ -1181,7 +1227,12 @@
     onTick();
   }
   // on a phone the longer text would be cut off beside the prompt
-  const promptHint = () => T(ONE_COLUMN.matches ? "コマンドを入力" : "コマンドを入力（help で一覧）");
+  const promptHint = () => {
+    const { repl } = session ? session.shell : { repl: null };
+    if (repl && repl.hidden) return T("入力した文字は表示されません");
+    if (repl) return "";
+    return T(ONE_COLUMN.matches ? "コマンドを入力" : "コマンドを入力（help で一覧）");
+  };
   // Ctrl+R reverse history search
   function searchUpdate() {
     const s = term.search;
@@ -1203,7 +1254,7 @@
     if (execute && s && s.match) {
       $("termInput").value = "";
       submit(s.match);
-    } else if (s) $("termInput").value = s.match || "";
+    } else if (s) $("termInput").value = oneLine(s.match || "");
   }
   function handleProgress(newly, wasComplete) {
     let done = false;
@@ -1259,7 +1310,7 @@
       return;
     }
     const input = $("termInput");
-    input.value = cmd;
+    input.value = oneLine(cmd);
     input.focus();
     input.setSelectionRange(cmd.length, cmd.length);
   }
@@ -1267,7 +1318,7 @@
   /* ------------------------------------------------------------ editor */
   function openEditor(req) {
     editor.req = req;
-    const host = session.world.hosts[req.host || session.shell.host.name];
+    const host = req.on || session.world.hosts[req.host || session.shell.host.name];
     editor.path = req.path;
     editor.host = host;
     editor.onSave = req.onSave || null;
@@ -2284,7 +2335,15 @@
     e.preventDefault();
     const v = $("termInput").value;
     $("termInput").value = "";
-    submit(v);
+    submit(typed(v));
+  });
+  $("termInput").addEventListener("paste", (e) => {
+    const text = (e.clipboardData ? e.clipboardData.getData("text/plain") : "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/\u00a0/g, " ");
+    if (!session || term.search || !text.includes("\n")) return; // one line: the browser puts it in
+    e.preventDefault();
+    pasteLines(text);
   });
   $("termInput").addEventListener("input", (e) => {
     if (term.search) {
@@ -2343,9 +2402,9 @@
     if (e.key === "Tab") {
       e.preventDefault();
       if (!session) return;
-      const before = input.value;
+      const before = typed(input.value);
       const r = session.shell.complete(before);
-      input.value = r.line;
+      input.value = oneLine(r.line);
       if (r.options.length > 1 && (r.line === before || term.lastTab === before)) {
         printLine("cmd", "", `<span class="p">${esc(session.shell.prompt())}</span> ${esc(before)}`);
         printLine("opts", r.options.join("    "));
@@ -2358,7 +2417,7 @@
       e.preventDefault();
       if (term.idx > 0) {
         term.idx--;
-        input.value = term.history[term.idx];
+        input.value = oneLine(term.history[term.idx]);
       }
       return;
     }
@@ -2366,7 +2425,7 @@
       e.preventDefault();
       if (term.idx < term.history.length - 1) {
         term.idx++;
-        input.value = term.history[term.idx];
+        input.value = oneLine(term.history[term.idx]);
       } else {
         term.idx = term.history.length;
         input.value = "";
@@ -2378,8 +2437,18 @@
       $("termOut").innerHTML = "";
       return;
     }
+    if (e.ctrlKey && !e.shiftKey && /^d$/i.test(e.key)) {
+      e.preventDefault(); // the end of the input; with letters on the line nothing, as in a shell
+      if (session && !input.value) submit("\x04");
+      return;
+    }
     if (e.ctrlKey && (e.key === "c" || e.key === "C") && input.selectionStart === input.selectionEnd) {
       e.preventDefault();
+      if (session && session.shell.repl) {
+        input.value = "";
+        submit("\x03");
+        return;
+      }
       printLine(
         "cmd",
         "",

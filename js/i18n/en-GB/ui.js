@@ -264,7 +264,6 @@ IG.i18n.add({
   "異常": "Fault",
   "停止中": "Stopped",
   "クリアの評価": "How a clear is scored",
-  "Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索 · Ctrl+L クリア · Ctrl+C 中断 · 複数行は続けて入力（> 表示）": "Tab completes · ↑↓ history · Ctrl+R searches history · Ctrl+L clears · Ctrl+C interrupts · keep typing for more lines (shown as >)",
   "イベント": "Events",
   "早見表": "Cheat sheet",
   "破棄して閉じる": "Discard and close",
@@ -663,4 +662,6 @@ IG.i18n.add({
   "解いた日": "practised",
   "解いていない日": "not practised",
   "A〜D のキーで答え、Enter で次へ進めます。": "Press A–D to answer and Enter for the next one.",
+  "入力した文字は表示されません": "What you type is not shown",
+  "Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索 · Ctrl+L クリア · Ctrl+C 中断 · Ctrl+D 入力の終わり · 複数行は続けて入力（> 表示）": "Tab completes · ↑↓ history · Ctrl+R searches history · Ctrl+L clears · Ctrl+C interrupts · Ctrl+D ends the input · keep typing for more lines (shown as >)",
 });

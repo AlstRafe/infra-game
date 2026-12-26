@@ -104,7 +104,7 @@
       const name = String(ctx.env.TZ).replace(/^:/, "");
       return zone(name, t) || Object.assign({}, UTC, { abbr: (/^[A-Za-z]+/.exec(name) || ["UTC"])[0] });
     }
-    return (!ctx.pod && !ctx.container && ctx.host && ctx.host.tz && zone(ctx.host.tz, t)) || UTC;
+    return (ctx.host && ctx.host.tz && zone(ctx.host.tz, t)) || UTC;
   };
 
   /* ================================================================ writing a date */
@@ -334,7 +334,7 @@
   const ISO = { date: "%F", hours: "%FT%H%:z", minutes: "%FT%R%:z", seconds: "%FT%T%:z", ns: "%FT%T,%N%:z" };
   const RFC = { date: "%F", seconds: "%F %T%:z", ns: "%F %T.%N%:z" };
   C.date = (argv, ctx) => {
-    const now = ctx.world.now();
+    const now = ctx.shell.time(); // after a sleep in the background it is later
     let t = now;
     let fmt = null;
     let utc = false;

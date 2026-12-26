@@ -72,7 +72,7 @@
   const umask = (ctx) => (ctx.shell.umask !== undefined ? ctx.shell.umask : ctx.user === "root" ? 0o022 : 0o002);
   const owner = (ctx, dir) => ({
     owner: ctx.user,
-    group: ctx.pod || ctx.container ? "root" : ctx.host.primaryGroup(ctx.user),
+    group: ctx.host.primaryGroup(ctx.user),
     mode: (dir ? 0o777 : 0o666) & ~umask(ctx),
   });
   const tty = (ctx) => !!(ctx.io && ctx.io.fd && ctx.io.fd[1] && ctx.io.fd[1].term);
@@ -191,24 +191,43 @@
     else if (f.p && n.type === "d") s += "/";
     return s;
   }
-  function columns(names, width = 100) {
+  // the cells that a text takes on the terminal: letters of Japanese, Chinese and Korean take two
+  const cells = (s) =>
+    [...s.replace(/\x1b\[[\d;]*m/g, "")].reduce(
+      (n, c) =>
+        n +
+        (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c)
+          ? 2
+          : 1),
+      0,
+    );
+  /** The names in as many columns as fit. even: every column as wide as the longest name (busybox). */
+  function columns(names, width, even) {
     if (!names.length) return "";
-    const plain = names.map((n) => n.replace(/\x1b\[[\d;]*m/g, ""));
-    const w = Math.max(...plain.map((n) => [...n].length)) + 2;
-    const cols = Math.max(1, Math.floor(width / w));
-    const rows = Math.ceil(names.length / cols);
-    const out = [];
-    for (let r = 0; r < rows; r++) {
-      let line = "";
-      for (let c = 0; c < cols; c++) {
-        const i = c * rows + r;
-        if (i >= names.length) break;
-        const last = c === cols - 1 || (c + 1) * rows + r >= names.length;
-        line += last ? names[i] : names[i] + " ".repeat(w - [...plain[i]].length);
-      }
-      out.push(line);
+    const size = names.map(cells);
+    const widest = Math.max(...size) + 2;
+    let cols = even ? Math.max(1, Math.floor(width / widest)) : Math.min(names.length, Math.floor(width / 3) || 1);
+    let rows;
+    let w;
+    for (; ; cols--) {
+      rows = Math.ceil(names.length / cols);
+      const of = Math.ceil(names.length / rows);
+      w = Array.from({ length: of }, (_, c) =>
+        even ? widest : Math.max(...size.slice(c * rows, (c + 1) * rows)) + (c < of - 1 ? 2 : 0),
+      );
+      if (even || cols <= 1 || w.reduce((a, b) => a + b, 0) < width) break;
     }
-    return join(out);
+    return join(
+      Array.from({ length: rows }, (_, r) =>
+        w
+          .map((x, c) => {
+            const i = c * rows + r;
+            if (i >= names.length) return "";
+            return i + rows < names.length ? names[i] + " ".repeat(Math.max(0, x - size[i])) : names[i];
+          })
+          .join(""),
+      ),
+    );
   }
   C.ls = (argv, ctx) => {
     const { f, pos } = opts(argv, "w", ["color", "sort", "time-style", "width"]);
@@ -261,7 +280,7 @@
       return s;
     };
     // -Z: the SELinux label (RHEL hosts); "?" where there is no policy
-    const seOn = !!(f.Z || f.context) && !ctx.pod && !ctx.container && IG.selinux && IG.selinux.on(ctx.host);
+    const seOn = !!(f.Z || f.context) && IG.selinux && IG.selinux.on(ctx.host);
     const secon = (e) => (seOn ? IG.selinux.label(ctx.host, e.path) : "?");
     const longLine = (e, cols) => {
       const n = e.node;
@@ -317,17 +336,13 @@
       );
       if (f["1"] || !tty(ctx)) return join(names);
       if (f.m) return names.join(", ") + "\n";
-      return columns(names);
+      return columns(names, ctx.shell.columns, !!(ctx.inside && ctx.inside.system.applets));
     };
     o.o(render(sortEntries(files)));
     const showHeader = targets.length > 1 || f.R;
     const doDir = (d, label, first) => {
       const node = fs.node(d.path);
-      if (
-        !ctx.pod &&
-        !ctx.container &&
-        (!ctx.host.allowed(ctx.user, node, "r") || !ctx.host.traversable(ctx.user, d.path + "/x"))
-      ) {
+      if (!ctx.host.allowed(ctx.user, node, "r") || !ctx.host.traversable(ctx.user, d.path + "/x")) {
         o.e(`ls: cannot open directory '${label}': Permission denied`, 2);
         return;
       }
@@ -461,12 +476,7 @@
       const p = ctx.resolve(t);
       const fs = ctx.vfs;
       if (fs.exists(p)) {
-        if (
-          !ctx.pod &&
-          ctx.user !== "root" &&
-          fs.node(p).owner !== ctx.user &&
-          !ctx.host.allowed(ctx.user, fs.node(p), "w")
-        ) {
+        if (ctx.user !== "root" && fs.node(p).owner !== ctx.user && !ctx.host.allowed(ctx.user, fs.node(p), "w")) {
           o.e(`touch: cannot touch '${t}': Permission denied`);
           continue;
         }
@@ -656,7 +666,7 @@
         o.e(`rm: cannot remove '${t}': Permission denied`);
         continue;
       }
-      if (isDir && !ctx.pod && ctx.user !== "root") {
+      if (isDir && ctx.user !== "root") {
         const blocked = fs
           .walk(p)
           .find((k) => fs.lnode(k).type === "d" && !ctx.host.allowed(ctx.user, fs.lnode(k), "w"));
@@ -698,7 +708,7 @@
       return o.r();
     }
     if (f.s || f.symbolic) {
-      fs.symlink(target, lp, { owner: ctx.user, group: ctx.pod ? "root" : ctx.host.primaryGroup(ctx.user) });
+      fs.symlink(target, lp, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
     } else {
       const tp = ctx.resolve(target);
       if (!fs.exists(tp)) {
@@ -784,7 +794,7 @@
     const tmpl = pos[0] || "tmp.XXXXXXXXXX";
     if (!/X{3,}$/.test(tmpl)) return { stdout: "", stderr: `mktemp: too few X's in template '${tmpl}'\n`, code: 1 };
     const name = tmpl.replace(/X{3,}$/, (m) =>
-      U.hex(String(ctx.world.now() + Math.random()), m.length).replace(/[0-9]/g, (d) => "aBcDeFgHiJ"[d]),
+      U.hex(String(ctx.world.now() + U.random()), m.length).replace(/[0-9]/g, (d) => "aBcDeFgHiJ"[d]),
     );
     const p = tmpl.includes("/") ? ctx.resolve(name) : (f.p || f.tmpdir || "/tmp").replace(/\/$/, "") + "/" + name;
     const why = cannotWrite(ctx, p);
@@ -847,7 +857,7 @@
       for (const q of targets) {
         const n = fs.lnode(q);
         if (n.type === "l") continue;
-        if (ctx.user !== "root" && n.owner !== ctx.user && !ctx.pod) {
+        if (ctx.user !== "root" && n.owner !== ctx.user) {
           o.e(`chmod: changing permissions of '${q === p ? t : q}': Operation not permitted`);
           continue;
         }
@@ -1260,7 +1270,7 @@
       const denied = [];
       const visit = (q, label, depth) => {
         const n = fs.lnode(q);
-        if (n.type === "d" && !ctx.pod && !ctx.container && !ctx.host.allowed(ctx.user, n, "r")) {
+        if (n.type === "d" && !ctx.host.allowed(ctx.user, n, "r")) {
           denied.push(label);
           return 4096;
         }
@@ -1615,16 +1625,20 @@
   C.false = () => ({ stdout: "", stderr: "", code: 1 });
 
   /* ================================================================ identity & system info */
+  // docker run -u 1000, OpenShift: a number without an account
+  const nameless = (h, u) => !!(h.users[u] && h.users[u].nameless);
   C.whoami = (argv, ctx) =>
-    ctx.pod && ctx.pod.openshift
-      ? { stdout: "", stderr: "whoami: cannot find name for user ID 1000680000\n", code: 1 }
-      : ctx.pod || ctx.container
-        ? "root"
-        : ctx.user;
+    nameless(ctx.host, ctx.user)
+      ? {
+          stdout: "",
+          stderr: ctx.host.system.applets
+            ? `whoami: unknown uid ${ctx.user}\n`
+            : `whoami: cannot find name for user ID ${ctx.user}\n`,
+          code: 1,
+        }
+      : ctx.user;
   C.id = (argv, ctx) => {
     const { f, pos } = opts(argv);
-    if (ctx.pod && ctx.pod.openshift) return "uid=1000680000(1000680000) gid=0(root) groups=0(root),1000680000";
-    if (ctx.pod || ctx.container) return "uid=0(root) gid=0(root) groups=0(root)";
     const h = ctx.host;
     if (f.Z || f.context) {
       if (!(IG.selinux && IG.selinux.active(h)))
@@ -1641,10 +1655,9 @@
     if (f.g) return f.n ? pg : String(x.gid);
     const ordered = [pg].concat(gs.filter((g) => g !== pg));
     if (f.G) return f.n ? ordered.join(" ") : ordered.map((g) => h.groups[g].gid).join(" ");
-    return `uid=${x.uid}(${u}) gid=${x.gid}(${pg}) groups=${[pg]
-      .concat(gs.filter((g) => g !== pg))
-      .map((g) => `${h.groups[g].gid}(${g})`)
-      .join(",")}`;
+    // a number has no name to show
+    const say = (n, name) => (String(n) === name ? name : `${n}(${name})`);
+    return `uid=${nameless(h, u) ? x.uid : `${x.uid}(${u})`} gid=${say(x.gid, pg)} groups=${ordered.map((g) => say(h.groups[g].gid, g)).join(",")}`;
   };
   C.groups = (argv, ctx) => {
     const h = ctx.host;
@@ -1659,13 +1672,11 @@
       .join("\n");
   };
   C.hostname = (argv, ctx) => {
-    if (ctx.pod) return ctx.pod.pod;
-    if (ctx.container) return ctx.container.name.slice(0, 12);
     const h = ctx.host;
     if (argv.includes("-I") || argv.includes("--all-ip-addresses"))
       return h.ip + " " + (h.name === "bastion" && ctx.world.features.has("docker") ? "172.17.0.1 " : "");
     if (argv.includes("-i")) return h.ip;
-    if (argv.includes("-f") || argv.includes("--fqdn")) return h.name + ".lab.local";
+    if (argv.includes("-f") || argv.includes("--fqdn")) return h.name + (ctx.inside ? "" : ".lab.local");
     if (argv.includes("-s")) return h.name;
     const pos = argv.filter((a) => !a.startsWith("-"));
     if (pos.length)
@@ -1682,10 +1693,10 @@
   };
   C.uname = (argv, ctx) => {
     const h = ctx.host;
-    const kernel = ctx.pod || ctx.container ? "5.15.0-1066-aws" : h.kernel;
+    const { kernel } = h;
     const f = new Set(argv.join("").replace(/-/g, "").split(""));
     if (argv.includes("--all")) f.add("a");
-    const name = ctx.pod ? ctx.pod.pod : ctx.container ? ctx.container.name.slice(0, 12) : h.name;
+    const { name } = h;
     const ver =
       h.os === "rhel"
         ? "#1 SMP PREEMPT_DYNAMIC Thu Apr 11 11:46:32 EDT 2024"
@@ -1769,7 +1780,6 @@
   /* ================================================================ editors */
   function editor(argv, ctx, readonly) {
     const fname = argv.find((x) => !x.startsWith("-") && !x.startsWith("+"));
-    if (ctx.pod || ctx.container) return { stdout: "", stderr: `sh: ${ctx.name}: not found\n`, code: 127 };
     if (!fname)
       return {
         stdout: "",
@@ -1798,6 +1808,7 @@
     ctx.editor({
       path: fs.real(p) || p,
       host: ctx.host.name,
+      on: ctx.host, // a container is not among the hosts of the world
       readonly: ro,
       owner: ctx.user,
       group: ctx.host.primaryGroup(ctx.user),

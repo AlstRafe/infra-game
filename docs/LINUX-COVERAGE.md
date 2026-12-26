@@ -3,28 +3,28 @@
 CoreLab の Linux はブラウザ内のシミュレーションです。インフラ運用でよく使う範囲について、実機（Ubuntu 22.04 / 24.04、RHEL 9）と同じ書式・出力・エラーメッセージ・終了コードになるよう作り込んでいます。網羅性のチェックには LPIC-1（101/102）と LFCS（Operations / Networking / Storage / Essential Commands / Users & Groups）の出題範囲を使いました。
 
 - 実装コマンド数: 約 365（シェル組み込みを除く）
-- 回帰テスト: `node tests/run-linux.js`（約 440 件、実機の出力と照合）
+- 回帰テスト: `node tests/run-linux.js`（約 570 件、実機の出力と照合）
 - 練習場所: フリーラボの `ssh lab-ubuntu`（Ubuntu 24.04・未使用の 20GB ディスク付き）と `ssh lab-rhel`（RHEL 9・LVM 構成・10GB ディスク付き）
 
 凡例: ✅ 対応 / △ 一部対応（制限あり） / ❌ 非対応（理由つき）
 
 ## シェル（bash 5.1 相当）
 
-| 機能                                                                    | 状態 | 備考                                                               |
-| ----------------------------------------------------------------------- | ---- | ------------------------------------------------------------------ |
-| 変数・`export`・`unset`・`readonly`・`local`・`declare`                 | ✅   | `export` しない変数は子プロセス（`bash -c`、スクリプト）に渡らない |
-| `${var:-x}` `${#v}` `${v%.*}` `${v//a/b}` `${v:0:3}` `${v^^}` など      | ✅   |                                                                    |
-| `$(...)`・バッククォート・`$((...))`・`((...))`・`let`                  | ✅   |                                                                    |
-| ブレース展開・`~`・グロブ・単語分割・クォート                           | ✅   | 一致しないグロブはそのまま残る（bash と同じ）                      |
-| `if`・`for`（リスト/C 形式）・`while`・`until`・`case`・関数・`return`  | ✅   |                                                                    |
-| `[ ]`・`test`・`[[ ]]`（パターン・`=~` と `BASH_REMATCH`）              | ✅   |                                                                    |
-| パイプ・`&&`・`\|\|`・`;`・`!`・`\|&`・サブシェル `( )`・グループ `{ }` | ✅   |                                                                    |
-| リダイレクト（`>` `>>` `<` `2>` `2>&1` `&>`）・ヒアドキュメント・`<<<`  | ✅   | `sudo echo x > /etc/f` が失敗するのも実機どおり                    |
-| `read`（パイプ・ヒアドキュメント・`while read`）                        | ✅   | キーボードからの対話入力は ❌                                      |
-| 履歴（`history`・`!!`・`!n`・`!$`・Ctrl+R）・`alias`・`source`・`type`  | ✅   |                                                                    |
-| `set -e / -x / -u / -o pipefail`・複数行入力・Tab 補完                  | ✅   |                                                                    |
-| スクリプト実行（shebang・`chmod +x`・`bash -x`）                        | ✅   | Python・Perl・Node は ❌（案内を表示）                             |
-| バックグラウンド `&`・`jobs`・`kill %1`                                 | △    | 即座に完了扱い。`fg` での再開は表示のみ                            |
+| 機能                                                                     | 状態 | 備考                                                                         |
+| ------------------------------------------------------------------------ | ---- | ---------------------------------------------------------------------------- |
+| 変数・`export`・`unset`・`readonly`・`local`・`declare`                  | ✅   | `export` しない変数は子プロセス（`bash -c`、スクリプト）に渡らない           |
+| `${var:-x}` `${#v}` `${v%.*}` `${v//a/b}` `${v:0:3}` `${v^^}` など       | ✅   |                                                                              |
+| `$(...)`・バッククォート・`$((...))`・`((...))`・`let`                   | ✅   |                                                                              |
+| ブレース展開・`~`・グロブ・単語分割・クォート                            | ✅   | 一致しないグロブはそのまま残る（bash と同じ）                                |
+| `if`・`for`（リスト/C 形式）・`while`・`until`・`case`・関数・`return`   | ✅   |                                                                              |
+| `[ ]`・`test`・`[[ ]]`（パターン・`=~` と `BASH_REMATCH`）               | ✅   |                                                                              |
+| パイプ・`&&`・`\|\|`・`;`・`!`・`\|&`・サブシェル `( )`・グループ `{ }`  | ✅   |                                                                              |
+| リダイレクト（`>` `>>` `<` `2>` `2>&1` `&>`）・ヒアドキュメント・`<<<`   | ✅   | `sudo echo x > /etc/f` が失敗するのも実機どおり                              |
+| `read`（パイプ・ヒアドキュメント・`while read`・端末で打った行）         | ✅   | `-s`（表示しない）、`-p`（プロンプト）、`-a`、`-n`、`-d` も。終わりは Ctrl+D |
+| 履歴（`history`・`!!`・`!n`・`!$`・Ctrl+R）・`alias`・`source`・`type`   | ✅   |                                                                              |
+| `set -e / -x / -u / -o pipefail`・複数行入力・Tab 補完                   | ✅   |                                                                              |
+| スクリプト実行（shebang・`chmod +x`・`bash -x`）                         | ✅   | `python3`・`node` のスクリプトも動く（小さな処理系）。Perl・Ruby は ❌       |
+| バックグラウンド `&`・`jobs`・`fg`・`wait`・`kill %1`・`nohup`・`disown` | ✅   | 待ち受けるもの（`python3 -m http.server &` など）は動き続ける                |
 
 ## ファイル・権限
 
@@ -51,7 +51,7 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 | `awk`（BEGIN/END・連想配列・制御構文・printf・split/sub/gsub/match・-F -v）                                              | ✅   | `getline` は ❌                                  |
 | `sort`・`uniq`・`cut`・`paste`・`tr`・`wc`・`head`・`tail`・`join`・`split`・`comm`・`column`・`fmt`・`nl`・`tac`・`rev` | ✅   | `tail -f` は現時点の内容のみ                     |
 | `diff`（-u -q）・`cmp`・`xargs`・`tee`・`printf`・`seq`・`expr`・`bc`・`numfmt`・`factor`                                | ✅   |                                                  |
-| `jq`                                                                                                                     | △    | 実務でよく使う範囲（`if/then/else` 等は ❌）     |
+| `jq`                                                                                                                     | ✅   | 本物の jq の文法（WebAssembly 版）               |
 | `iconv`（-f -t -l・ASCII 変換時の illegal input 検出）                                                                   | △    | 変換表は持たず、文字コードの判定とエラーのみ再現 |
 | `date`（+書式・-d）・`base64`・`strings`（binutils 導入後）                                                              | ✅   |                                                  |
 
@@ -128,7 +128,7 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 
 - 対話型の画面操作（vim の全機能、top/htop のキー操作、less のページ送り、tmux/screen、fdisk・parted の対話モード）
 - キーボードからのパスワードや確認の入力（passwd、su、ssh のパスワード認証、`[y/n]` プロンプト）。代わりに `-y`・`-F`・`echo y |` などを案内します
-- Python・Perl・Node など bash 以外の言語、git、コンパイル（gcc/make）
+- Perl・Ruby など、bash・Python・JavaScript・Go 以外の言語（Python と JavaScript は小さな処理系、Go は手引きに出てくる形だけ）、git、コンパイル（gcc/make）
 - 本物のネットワークとカーネル機能（インターネット・SELinux・cgroups・名前空間）
 - 時間経過で動く処理（cron/at ジョブの実行、ログの継続出力）
 - IP アドレスの実際の変更、グループ追加が再ログインまで効かない挙動

@@ -654,8 +654,7 @@
   // run one shell command on the host as user (root with become); returns {rc, stdout, stderr}
   function sh(ctx, t, user, cmd) {
     const shl = ctx.shell;
-    const home = (t.host.users[user] || {}).home || "/";
-    shl.stack.push({ host: t.host.name, user, cwd: home, prev: home });
+    shl.login(t.host, user);
     try {
       const r = shl.exec(cmd);
       const pick = (s) =>
@@ -665,7 +664,7 @@
           .join("");
       return { rc: r.code, stdout: pick("out").replace(/\n$/, ""), stderr: pick("err").replace(/\n$/, "") };
     } finally {
-      shl.stack.pop();
+      shl.leave();
     }
   }
   const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
@@ -1633,12 +1632,7 @@
   function version(name, ctx, cfg) {
     return `${name} [core ${CORE}]\n  config file = ${cfg.file || "None"}\n  configured module search path = ['${ctx.shell.home()}/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']\n  ansible python module location = /usr/lib/python3/dist-packages/ansible\n  ansible collection location = ${ctx.shell.home()}/.ansible/collections:/usr/share/ansible/collections\n  executable location = /usr/bin/${name}\n  python version = 3.12.3 (main, Nov  6 2024, 18:32:19) [GCC 13.2.0] (/usr/bin/python3)\n  jinja version = 3.1.2\n  libyaml = True`;
   }
-  const noSim = (ctx, name) =>
-    ctx.pod || ctx.container ? { stdout: "", stderr: `sh: ${name}: not found\n`, code: 127 } : null;
-
   C.ansible = (argv, ctx) => {
-    const ns = noSim(ctx, "ansible");
-    if (ns) return ns;
     const c = common(argv, ctx);
     if (c.error) return c.error;
     const { a, inv, warn, extra, cfg } = c;
@@ -1724,8 +1718,6 @@
     return { out: out.join("\n"), code, err: false };
   };
   C["ansible-playbook"] = (argv, ctx) => {
-    const ns = noSim(ctx, "ansible-playbook");
-    if (ns) return ns;
     const c = common(argv, ctx);
     if (c.error) return c.error;
     const { a, inv, warn, extra, cfg } = c;
@@ -1752,8 +1744,6 @@
     return r;
   };
   C["ansible-inventory"] = (argv, ctx) => {
-    const ns = noSim(ctx, "ansible-inventory");
-    if (ns) return ns;
     const c = common(argv, ctx);
     if (c.error) return c.error;
     const { a, inv, warn } = c;

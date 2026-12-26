@@ -8,18 +8,24 @@
   const U = IG.util;
 
   /* ---------------------------------------------------------------- files and state */
+  const inBox = (h) => {
+    const data = (h.inside.env || {}).PGDATA || "/var/lib/postgresql/data";
+    return { conf: `${data}/postgresql.conf`, hba: `${data}/pg_hba.conf`, data };
+  };
   const paths = (h) =>
-    h.os === "rhel"
-      ? {
-          conf: "/var/lib/pgsql/data/postgresql.conf",
-          hba: "/var/lib/pgsql/data/pg_hba.conf",
-          data: "/var/lib/pgsql/data",
-        }
-      : {
-          conf: "/etc/postgresql/16/main/postgresql.conf",
-          hba: "/etc/postgresql/16/main/pg_hba.conf",
-          data: "/var/lib/postgresql/16/main",
-        };
+    h.inside
+      ? inBox(h)
+      : h.os === "rhel"
+        ? {
+            conf: "/var/lib/pgsql/data/postgresql.conf",
+            hba: "/var/lib/pgsql/data/pg_hba.conf",
+            data: "/var/lib/pgsql/data",
+          }
+        : {
+            conf: "/etc/postgresql/16/main/postgresql.conf",
+            hba: "/etc/postgresql/16/main/pg_hba.conf",
+            data: "/var/lib/postgresql/16/main",
+          };
   const CONF = `# PostgreSQL configuration file
 # -----------------------------
 #
@@ -77,6 +83,63 @@ host    all             all             ::1/128                 scram-sha-256
     if (!v.exists(p.conf)) v.write(p.conf, CONF, own);
     if (!v.exists(p.hba)) v.write(p.hba, HBA, Object.assign({}, own, { mode: 0o640 }));
   }
+  /* The server of a container. Its first start makes the database that POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB
+   * describe; it stays with PG_VERSION in the data directory, so a volume keeps it. */
+  const markOf = (h) => paths(h).data + "/PG_VERSION";
+  const known = (h) => h.vfs.isFile(markOf(h));
+  function boot(h, env = {}) {
+    const p = paths(h);
+    const first = !known(h);
+    const user = env.POSTGRES_USER || "postgres";
+    const db = env.POSTGRES_DB || user;
+    if (first) {
+      const own = { owner: "postgres", group: "postgres", mkdirs: true, mode: 0o600 };
+      h.vfs.write(markOf(h), "16\n", own);
+      h.vfs.write(p.conf, CONF.replace("#listen_addresses = 'localhost'\t", "listen_addresses = '*'\t\t"), own);
+      const rule = (type, addr, method) =>
+        `${type.padEnd(8)}all             all             ${addr.padEnd(24)}${method}\n`;
+      h.vfs.write(
+        p.hba,
+        HBA.replace(/# Database administrative login[^]*$/, "") +
+          `# "local" is for Unix domain socket connections only\n${rule("local", "", "trust")}# IPv4 local connections:\n${rule("host", "127.0.0.1/32", "trust")}# IPv6 local connections:\n${rule("host", "::1/128", "trust")}\n${env.POSTGRES_HOST_AUTH_METHOD ? "" : ""}host all all all ${env.POSTGRES_HOST_AUTH_METHOD || "scram-sha-256"}\n`,
+        own,
+      );
+    }
+    const mark = h.vfs.node(markOf(h));
+    if (!mark.pg) {
+      const pw =
+        env.POSTGRES_PASSWORD || (env.POSTGRES_PASSWORD_FILE && (h.vfs.read(env.POSTGRES_PASSWORD_FILE) || "").trim());
+      mark.pg = {
+        roles: { [user]: { super: true, login: true, pw: pw || null, oid: 10 } },
+        dbs: {
+          postgres: { owner: user, tables: {}, connect: { PUBLIC: true } },
+          template0: { owner: user, tables: {}, connect: {} },
+          template1: { owner: user, tables: {}, connect: { PUBLIC: true } },
+          [db]: { owner: user, tables: {}, connect: { PUBLIC: true } },
+        },
+      };
+    }
+    h.pg = {
+      roles: mark.pg.roles,
+      dbs: mark.pg.dbs,
+      backends: [],
+      pidSeed: 60,
+      listen: null,
+      hba: null,
+      log: [],
+    };
+    load(h, true);
+    return { first, conn: { h, user, db, pid: 62, addr: null, method: "trust", socket: true } };
+  }
+  /** "Debian 16.4-1.pgdg120+2": the build that a server or a client says it is. */
+  const buildOf = (h, version = "16.4") =>
+    h.inside
+      ? h.system.name === "Alpine"
+        ? ""
+        : `Debian ${version}-1.pgdg120+2`
+      : h.os === "rhel"
+        ? `Red Hat ${version}-1.el9`
+        : `Ubuntu ${version}-0ubuntu0.24.04.2`;
   function newTable(name, owner, cols, rows = []) {
     return { name, owner, cols, rows, indexes: [], grants: {}, seq: rows.length };
   }
@@ -143,7 +206,9 @@ host    all             all             ::1/128                 scram-sha-256
   function logLine(h, text) {
     const s = h.pg;
     if (!s) return;
-    s.log.push(`${IG.strftime("%F %T", h.world ? h.world.now() : Date.now())}.123 UTC [${s.pidSeed}] ${text}`);
+    const line = `${IG.strftime("%F %T", h.world ? h.world.now() : Date.now())}.123 UTC [${s.pidSeed}] ${text}`;
+    if (s.say) s.say(line + "\n"); // docker logs shows it
+    s.log.push(line);
     if (s.log.length > 200) s.log.shift();
   }
   // listening sockets of a running server: [{addr, port}]
@@ -245,64 +310,43 @@ host    all             all             ::1/128                 scram-sha-256
     let h,
       addr = null,
       where;
+    const runs = (x) =>
+      x.inside
+        ? x.listen.some((l) => l.svc === "postgresql")
+        : x.services.postgresql && x.svcState("postgresql") === "active";
     if (!o.host || o.host.startsWith("/")) {
       h = from;
       where = `connection to server on socket "/var/run/postgresql/.s.PGSQL.${port}" failed`;
-      if (!h.services.postgresql || h.svcState("postgresql") !== "active" || !sockets(h).some((s) => s.port === port))
+      if (!runs(h) || !sockets(h).some((s) => s.port === port))
         return {
           err: `${where}: No such file or directory\n\tIs the server running locally and accepting connections on that socket?`,
         };
     } else {
       const name = o.host;
-      const local = name === "localhost" || name === "127.0.0.1" || name === from.name || name === from.ip;
-      // ssh -L 5433:localhost:5432 db01: the connection goes on from the tunnel's other end
-      const hole = local && IG.tunnelAt && IG.tunnelAt(from, port);
-      if (hole) {
-        const r = connect(world, hole.from, Object.assign({}, o, { host: hole.host, port: hole.port }));
-        if (r.err)
-          r.err = r.err.replace(
-            /^(connection to server at )"[^"]*" \([^)]*\), port \d+/,
-            `$1"${name}" (127.0.0.1), port ${port}`,
-          );
-        return r;
-      }
-      const ip = world.hostsFile ? world.hostsFile(from, name) : null;
-      h = local
-        ? from
-        : Object.values(world.hosts).find(
-            (x) => x.name === name || x.ip === name || x.name + ".lab.local" === name || (ip && x.ip === ip),
-          );
-      if (!h)
+      const me = from.from || { kind: "host", host: from.name };
+      const r = world.peer(name === from.name ? "localhost" : name, port, me);
+      if (r.why === "name")
+        return { err: `could not translate host name "${name}" to address: Name or service not known` };
+      where = `connection to server at "${name}" (${r.ip}), port ${port} failed`;
+      const why = { timeout: "Connection timed out", unreachable: "No route to host", refused: "Connection refused" }[
+        r.why
+      ];
+      if (why)
+        return { err: `${where}: ${why}\n\tIs the server running on that host and accepting TCP/IP connections?` };
+      if (r.why)
         return {
-          err: `could not translate host name "${name}" to address: Name or service not known`,
+          err: `${where}: server closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.`,
         };
-      const ipShown = name === "localhost" ? "127.0.0.1" : h.ip;
-      where = `connection to server at "${name}" (${ipShown}), port ${port} failed`;
-      addr = h === from ? "127.0.0.1" : from.ip;
-      const block = h !== from && h.firewallBlock(port, "tcp", from.ip);
-      if (block === "drop")
-        return {
-          err: `${where}: Connection timed out\n\tIs the server running on that host and accepting TCP/IP connections?`,
-        };
-      if (block === "unreachable")
-        return {
-          err: `${where}: No route to host\n\tIs the server running on that host and accepting TCP/IP connections?`,
-        };
-      const up = h.services.postgresql && h.svcState("postgresql") === "active";
-      const socks = up ? sockets(h).filter((s) => s.port === port) : [];
-      const reach = socks.some((s) =>
-        h === from && name === "localhost"
-          ? true
-          : s.addr === "0.0.0.0" || s.addr === h.ip || (h === from && s.addr === "127.0.0.1"),
-      );
-      if (block === "refused" || !reach)
-        return {
-          err: `${where}: Connection refused\n\tIs the server running on that host and accepting TCP/IP connections?`,
-        };
+      if (r.sock.svc !== "postgresql") return { err: `${where}: received invalid response to SSL negotiation: H` };
+      h = r.h;
+      addr = h === from ? "127.0.0.1" : r.src;
     }
     const s = state(h);
     const rule = hbaMatch(h, { addr, user, db });
-    const fatal = (m) => ({ err: `${where}: FATAL:  ${m}` });
+    const fatal = (m) => {
+      if (h.inside) logLine(h, `FATAL:  ${m}`);
+      return { err: `${where}: FATAL:  ${m}` };
+    };
     if (!rule)
       return fatal(
         addr
@@ -349,6 +393,14 @@ host    all             all             ::1/128                 scram-sha-256
       }
       if (src.startsWith("--", i)) {
         while (i < src.length && src[i] !== "\n") i++;
+        continue;
+      }
+      const dollar = ch === "$" && /^\$(?:[A-Za-z_]\w*)?\$/.exec(src.slice(i, i + 64));
+      if (dollar) {
+        const end = src.indexOf(dollar[0], i + dollar[0].length);
+        if (end < 0) throw new SqlError(`unterminated dollar-quoted string at or near "${src.slice(i, i + 20)}"`);
+        t.push({ k: "str", v: src.slice(i + dollar[0].length, end) });
+        i = end + dollar[0].length;
         continue;
       }
       if (ch === "'") {
@@ -410,6 +462,13 @@ host    all             all             ::1/128                 scram-sha-256
         continue;
       }
       if (ch === "'" || ch === '"') q = ch;
+      const dollar = ch === "$" && /^\$(?:[A-Za-z_]\w*)?\$/.exec(src.slice(i, i + 64));
+      const end = dollar ? src.indexOf(dollar[0], i + dollar[0].length) : -1;
+      if (end >= 0) {
+        cur += src.slice(i, end + dollar[0].length);
+        i = end + dollar[0].length - 1;
+        continue;
+      }
       if (ch === "-" && src[i + 1] === "-") {
         while (i < src.length && src[i] !== "\n") i++;
         cur += "\n";
@@ -819,7 +878,8 @@ host    all             all             ::1/128                 scram-sha-256
   function ev(e, env, cx) {
     if ("lit" in e) return e.lit;
     if (e.col) {
-      const n = e.col.includes(".") ? e.col.split(".").pop() : e.col;
+      const n =
+        e.col.includes(".") && !(env.excluded && e.col.startsWith("excluded.")) ? e.col.split(".").pop() : e.col;
       const i = env.cols ? env.cols.findIndex((c) => c.name === n) : -1;
       if (i < 0) {
         if (env.alias && env.alias[n] !== undefined) return env.alias[n];
@@ -1030,6 +1090,48 @@ host    all             all             ::1/128                 scram-sha-256
     return "?";
   }
 
+  /** RETURNING …: the columns a statement gives back. */
+  function given(p) {
+    if (!p.opt("id", "returning")) return null;
+    const items = [];
+    do {
+      const e = p.expr();
+      if (p.opt("kw", "as")) e.as = p.name();
+      items.push(e);
+    } while (p.opt("op", ","));
+    return items;
+  }
+  /** The answer of a statement that writes: its tag, and the rows it touched when asked for. */
+  const written = (tag, items, t, rows, cx) =>
+    items
+      ? Object.assign(
+          select({ items, from: t.name }, cx, () => Object.assign({}, t, { rows })),
+          { tag },
+        )
+      : { tag };
+  /** The name of the unique index that a row runs into, with the row that is there already. */
+  function clash(t, row, besides) {
+    for (const i of t.indexes.filter((x) => x.unique)) {
+      const at = i.cols.map((c) => t.cols.findIndex((x) => x.name === c));
+      if (at.some((n) => row[n] === null || row[n] === undefined)) continue;
+      const other = t.rows.find((r) => r !== besides && at.every((n) => compare(r[n], row[n]) === 0));
+      if (other) return { index: i, other, vals: at.map((n) => row[n]) };
+    }
+    return null;
+  }
+  const refuse = ({ index, vals }) => {
+    throw new SqlError(
+      `duplicate key value violates unique constraint "${index.name}"\nDETAIL:  Key (${index.cols.join(", ")})=(${vals.map((v) => show(v)).join(", ")}) already exists.`,
+    );
+  };
+  const copyOf = (tables) =>
+    Object.fromEntries(
+      Object.entries(tables).map(([n, t]) => [
+        n,
+        Object.assign({}, t, { rows: t.rows.map((r) => r.slice()), indexes: t.indexes.slice(), cols: t.cols.slice() }),
+      ]),
+    );
+
   /* one statement: returns {tag, cols?, rows?, notice?} or throws SqlError */
   function exec1(text, cx) {
     const p = new P(text);
@@ -1048,6 +1150,8 @@ host    all             all             ::1/128                 scram-sha-256
       }
       return t;
     };
+    if (conn.failed && !(p.kw("rollback", "commit", "end") || p.is("id", "abort")))
+      throw new SqlError("current transaction is aborted, commands ignored until end of transaction block");
     const needSuper = (what) => {
       if (!me.super) throw new SqlError(`permission denied to ${what}`);
     };
@@ -1109,9 +1213,25 @@ host    all             all             ::1/128                 scram-sha-256
         );
       return { tag: "SHOW", cols: [{ name: n }], rows: [[vals[n]]] };
     }
-    if (p.kw("begin", "commit", "rollback")) {
-      const k = p.take("kw").v;
-      return { tag: k === "begin" ? "BEGIN" : k === "commit" ? "COMMIT" : "ROLLBACK" };
+    if (p.kw("begin") || p.is("id", "start")) {
+      if (conn.saved) return { tag: "BEGIN", notice: "WARNING:  there is already a transaction in progress" };
+      conn.saved = copyOf(db.tables);
+      return { tag: p.is("id", "start") ? "START TRANSACTION" : "BEGIN" };
+    }
+    if (p.kw("commit", "rollback", "end") || p.is("id", "abort")) {
+      const back = !p.kw("commit", "end") || conn.failed;
+      const { saved } = conn;
+      if (back && saved) {
+        // the numbers of a serial column that were given out stay used
+        for (const [n, t] of Object.entries(saved)) if (db.tables[n]) t.seq = db.tables[n].seq;
+        db.tables = saved;
+      }
+      conn.saved = null;
+      conn.failed = false;
+      return Object.assign(
+        { tag: back ? "ROLLBACK" : "COMMIT" },
+        saved ? {} : { notice: "WARNING:  there is no transaction in progress" },
+      );
     }
     if (p.is("id", "set") || p.is("kw", "set")) return { tag: "SET" };
     if (p.opt("kw", "insert")) {
@@ -1136,8 +1256,32 @@ host    all             all             ::1/128                 scram-sha-256
         if (vs.length > cols.length) throw new SqlError("INSERT has more expressions than target columns");
         tuples.push(vs);
       } while (p.opt("op", ","));
+      let other = null; // ON CONFLICT: {cols, sets}
+      if (p.opt("kw", "on")) {
+        p.take("id", "conflict");
+        other = { cols: null, sets: null };
+        if (p.opt("op", "(")) {
+          other.cols = [p.name()];
+          while (p.opt("op", ",")) other.cols.push(p.name());
+          p.take("op", ")");
+          if (!t.indexes.some((i) => i.unique && i.cols.slice().sort().join() === other.cols.slice().sort().join()))
+            throw new SqlError("there is no unique or exclusion constraint matching the ON CONFLICT specification");
+        }
+        p.take("id", "do");
+        if (p.opt("kw", "update")) {
+          p.take("kw", "set");
+          other.sets = [];
+          do {
+            const c = p.name();
+            p.take("op", "=");
+            other.sets.push([c, p.expr()]);
+          } while (p.opt("op", ","));
+        } else p.take("id", "nothing");
+      }
+      const items = given(p);
       p.end();
       if (!can(s, conn, t, "INSERT")) throw new SqlError(`permission denied for table ${t.name}`);
+      const before = t.rows.slice();
       const add = tuples.map((vs) => {
         const row = t.cols.map((c) => {
           const i = cols.indexOf(c.name);
@@ -1148,15 +1292,27 @@ host    all             all             ::1/128                 scram-sha-256
             throw new SqlError(`null value in column "${c.name}" of relation "${t.name}" violates not-null constraint`);
           return v;
         });
-        const pk = t.cols.findIndex((c) => c.pk);
-        if (pk >= 0 && t.rows.some((r) => r[pk] === row[pk]))
-          throw new SqlError(
-            `duplicate key value violates unique constraint "${t.name}_pkey"\nDETAIL:  Key (${t.cols[pk].name})=(${row[pk]}) already exists.`,
-          );
-        return row;
+        const hit = clash(t, row);
+        if (!hit) {
+          t.rows.push(row);
+          return row;
+        }
+        if (!other) {
+          t.rows = before;
+          refuse(hit);
+        }
+        if (!other.sets) return null;
+        const both = t.cols.concat(t.cols.map((c) => Object.assign({}, c, { name: `excluded.${c.name}` })));
+        const now = hit.other.concat(row);
+        const vals = other.sets.map(([c, e]) => [
+          t.cols.findIndex((x) => x.name === c),
+          ev(e, { cols: both, row: now, excluded: true }, cx),
+        ]);
+        for (const [i, v] of vals) hit.other[i] = coerce(v, t.cols[i].type);
+        return hit.other;
       });
-      t.rows.push(...add);
-      return { tag: `INSERT 0 ${add.length}` };
+      const done = add.filter(Boolean);
+      return written(`INSERT 0 ${done.length}`, items, t, done, cx);
     }
     if (p.opt("kw", "update")) {
       const t = tableOf(p.qname(), true);
@@ -1170,26 +1326,44 @@ host    all             all             ::1/128                 scram-sha-256
         sets.push([c, p.expr()]);
       } while (p.opt("op", ","));
       const where = p.opt("kw", "where") ? p.expr() : null;
+      const items = given(p);
       p.end();
       if (!can(s, conn, t, "UPDATE")) throw new SqlError(`permission denied for table ${t.name}`);
-      let n = 0;
-      for (const row of t.rows) {
-        if (where && ev(where, { cols: t.cols, row }, cx) !== true) continue;
-        const vals = sets.map(([c, e]) => [t.cols.findIndex((x) => x.name === c), ev(e, { cols: t.cols, row }, cx)]);
-        for (const [i, v] of vals) row[i] = coerce(v, t.cols[i].type);
-        n++;
+      const old = new Map();
+      try {
+        for (const row of t.rows) {
+          if (where && ev(where, { cols: t.cols, row }, cx) !== true) continue;
+          const vals = sets.map(([c, e]) => [t.cols.findIndex((x) => x.name === c), ev(e, { cols: t.cols, row }, cx)]);
+          old.set(row, row.slice());
+          for (const [i, v] of vals) {
+            row[i] = coerce(v, t.cols[i].type);
+            if (row[i] === null && (t.cols[i].notnull || t.cols[i].pk))
+              throw new SqlError(
+                `null value in column "${t.cols[i].name}" of relation "${t.name}" violates not-null constraint`,
+              );
+          }
+        }
+        for (const row of old.keys()) {
+          const hit = clash(t, row, row);
+          if (hit) refuse(hit);
+        }
+      } catch (e) {
+        for (const [row, was] of old) row.splice(0, row.length, ...was);
+        throw e;
       }
-      return { tag: `UPDATE ${n}` };
+      return written(`UPDATE ${old.size}`, items, t, [...old.keys()], cx);
     }
     if (p.opt("kw", "delete")) {
       p.take("kw", "from");
       const t = tableOf(p.qname(), true);
       const where = p.opt("kw", "where") ? p.expr() : null;
+      const items = given(p);
       p.end();
       if (!can(s, conn, t, "DELETE")) throw new SqlError(`permission denied for table ${t.name}`);
-      const before = t.rows.length;
-      t.rows = t.rows.filter((row) => where && ev(where, { cols: t.cols, row }, cx) !== true);
-      return { tag: `DELETE ${before - t.rows.length}` };
+      const gone = t.rows.filter((row) => !where || ev(where, { cols: t.cols, row }, cx) === true);
+      const set = new Set(gone);
+      t.rows = t.rows.filter((row) => !set.has(row));
+      return written(`DELETE ${gone.length}`, items, t, gone, cx);
     }
     if (p.opt("kw", "truncate")) {
       p.opt("kw", "table");
@@ -1255,6 +1429,8 @@ host    all             all             ::1/128                 scram-sha-256
         const t = newTable(n, conn.user, cols);
         if (cols.some((c) => c.pk))
           t.indexes.push({ name: `${n}_pkey`, cols: [cols.find((c) => c.pk).name], unique: true });
+        for (const c of cols)
+          if (c.unique) t.indexes.push({ name: `${n}_${c.name}_key`, cols: [c.name], unique: true, constraint: true });
         db.tables[n] = t;
         return { tag: "CREATE TABLE" };
       }
@@ -1609,7 +1785,7 @@ host    all             all             ::1/128                 scram-sha-256
         conn,
         world,
         now: world ? world.now() : Date.now(),
-        version: `PostgreSQL 16.4 (${conn.h.os === "rhel" ? "Red Hat 16.4-1.el9" : "Ubuntu 16.4-0ubuntu0.24.04.2"}) on x86_64-pc-linux-gnu, compiled by gcc (GCC) 13.2.0, 64-bit`,
+        version: `PostgreSQL 16.4${buildOf(conn.h) ? ` (${buildOf(conn.h)})` : ""} on x86_64-pc-linux-gnu, compiled by gcc (GCC) 13.2.0, 64-bit`,
         warn: [],
       };
       conn.query = st;
@@ -1619,6 +1795,11 @@ host    all             all             ::1/128                 scram-sha-256
         out.push(r);
       } catch (e) {
         if (!(e instanceof SqlError)) throw e;
+        if (conn.h.inside) {
+          logLine(conn.h, `ERROR:  ${e.message.split("\n")[0]}`);
+          logLine(conn.h, `STATEMENT:  ${st}`);
+        }
+        if (conn.saved) conn.failed = true;
         out.push({ error: e.message });
         if (opt.stop) break;
       }
@@ -1629,6 +1810,9 @@ host    all             all             ::1/128                 scram-sha-256
   function format(r, o = {}) {
     if (r.error) return null;
     if (!r.cols) return o.quiet ? "" : r.tag + "\n";
+    // the rows of INSERT … RETURNING are followed by the tag of the statement
+    if (/^(INSERT|UPDATE|DELETE)/.test(r.tag || "") && !r.shown)
+      return format(Object.assign({}, r, { shown: true }), o) + (o.quiet ? "" : r.tag + "\n");
     const cells = r.rows.map((row) => row.map((v, i) => show(v, r.cols[i].type)));
     const right = r.cols.map((c) =>
       /^(int|integer|bigint|numeric|avg|serial|bigserial|smallint|real|decimal)/.test(c.type || ""),
@@ -1694,6 +1878,9 @@ host    all             all             ::1/128                 scram-sha-256
 
   IG.pg = {
     paths,
+    boot,
+    known,
+    buildOf,
     install,
     state,
     load,

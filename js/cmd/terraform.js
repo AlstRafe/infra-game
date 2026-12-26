@@ -1531,7 +1531,6 @@
     "lock-timeout",
   ];
   C.terraform = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return { stdout: "", stderr: "sh: terraform: not found\n", code: 127 };
     const chd = argv.find((x) => x.startsWith("-chdir="));
     const args = argv.filter((x) => x !== chd).map((x) => x.replace(/^-([a-z][\w-]*=?)/, "--$1"));
     const a = U.args(args, TF_VF);

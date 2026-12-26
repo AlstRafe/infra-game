@@ -1363,7 +1363,7 @@ const T = [
       "sudo systemctl start app",
       "systemctl status app | grep -E 'Active|Main PID|─'",
     ],
-    /Active: active \(running\) since .*; \d+s ago\n {3}Main PID: \d+ \(app\)\n {13}└─\d+ "\/usr\/local\/bin\/app --serve"/,
+    /Active: active \(running\) since .*; \d+s ago\n {3}Main PID: \d+ \(app\)\n {13}└─\d+ \/usr\/local\/bin\/app --serve/,
   ],
   [
     "vgs lists volume groups by name",
@@ -1599,7 +1599,7 @@ T.push(
   [
     "gone after kill",
     ["python3 -m http.server 8000 > /dev/null 2>&1 &", "kill %1", "curl -sS localhost:8000"],
-    /Couldn't connect to server/,
+    /Connection refused/,
   ],
   [
     "from another host",
@@ -1615,7 +1615,7 @@ T.push(
   [
     "127.0.0.1 is not for others",
     ["python3 -m http.server --bind 127.0.0.1 8001 > /dev/null 2>&1 &", "curl -sS http://10.0.1.20:8001"],
-    /Couldn't connect to server/,
+    /Connection refused/,
   ],
   // ---------------- ssh
   ["ssh -V", "ssh -V; echo $?", /^OpenSSH_[^\n]+\n0$/],

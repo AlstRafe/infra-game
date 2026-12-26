@@ -160,6 +160,24 @@ if (!only || only === "rewind") {
   }
   if (bad) failed += bad;
   else console.log("PASS  rewind     every mission solvable after 巻き戻し; answer steps for every objective");
+  // what is played again gets the same ids, process numbers, random names and times
+  const first = new IG.Session(IG.mission("sandbox"));
+  for (const line of [
+    "docker run -d alpine sleep 100",
+    "sleep 100 & mktemp; echo $RANDOM > /tmp/dice; uuidgen > /tmp/id",
+    "kubectl run web --image=nginx; sleep 30; kubectl create deployment api --image=nginx",
+    "openssl rand -hex 8 > /tmp/key; sleep 40; date +%s > /tmp/when",
+  ])
+    first.run(line);
+  first.run("sleep 60");
+  const look = "docker ps -aq; ls /tmp; cat /tmp/dice /tmp/id /tmp/key /tmp/when; kubectl get pods -o name";
+  const seen = (s) => (s.shell.exec("true"), s.shell.exec(look).out); // the first line tells of jobs that have ended
+  const [then, before] = [IG.clock.offset, seen(first)];
+  const now = seen(first.rewind().session);
+  if (now !== before || IG.clock.offset !== then) {
+    failed++;
+    console.log(`FAIL  rewind     other ids or times after 巻き戻し\n--- before\n${before}\n--- now\n${now}`);
+  } else console.log("PASS  rewind     the same ids, process numbers and times after 巻き戻し");
 }
 // Tab: options from the manual page / examples, subcommands from the examples
 if (!only || only === "tab") {
@@ -288,7 +306,7 @@ if (!only) {
     [
       "run on a missing network",
       [],
-      "docker run -d --name x --network nope nginx 2>&1 | head -1",
+      "docker run -d --name x1 --network nope nginx 2>&1 | grep 'Error response'",
       "docker: Error response from daemon: network nope not found.",
     ],
     ["rm with active endpoints", net, "docker network rm shop-net 2>&1 | grep -c 'active endpoints'", "1"],
@@ -301,8 +319,8 @@ if (!only) {
     [
       "inspect -f json",
       [],
-      "docker inspect -f '{{json .NetworkSettings.Networks}}' db",
-      '{"bridge":{"IPAddress":"172.17.0.2"}}',
+      "docker inspect -f '{{json .NetworkSettings.Networks}}' db | jq -c '[keys, .bridge.IPAddress]'",
+      '[["bridge"],"172.17.0.2"]',
     ],
     [
       "inspect -f range",

@@ -1904,7 +1904,7 @@
         case "atan2":
           return Math.atan2(toNum(ev(a[0])), toNum(ev(a[1])));
         case "rand":
-          return Math.random();
+          return IG.util.random();
         case "srand":
           return 0;
         case "systime":
@@ -1912,11 +1912,9 @@
         case "strftime":
           return IG.strftime(a.length ? s(0) : "%c", a[1] ? toNum(ev(a[1])) * 1000 : ctx.world.now());
         case "system": {
-          const r = ctx.shell.exec(
-            s(0),
-            ctx.pod || ctx.container ? (ctx.pod ? { pod: ctx.pod } : { container: ctx.container }) : null,
-          );
-          out += r.out ? r.out + "\n" : "";
+          const r = ctx.shell.runLine(s(0));
+          out += r.stdout;
+          err += r.stderr;
           return r.code;
         }
         case "close":
@@ -1945,8 +1943,9 @@
       }
       const target = toStr(ev(redir.target));
       if (redir.op === "|") {
-        const r = ctx.shell.exec(`printf '%s' '${text.replace(/'/g, "'\\''")}' | ${target}`);
-        out += r.out ? r.out + "\n" : "";
+        const r = ctx.shell.runLine(target, text);
+        out += r.stdout;
+        err += r.stderr;
         return;
       }
       if (target === "/dev/stderr") {
@@ -2297,7 +2296,7 @@
     ls.sort(cmp);
     if (f.r || f.reverse) ls.reverse();
     if (f.u || f.unique) ls = ls.filter((l, i) => i === 0 || cmp(ls[i - 1], l) !== 0);
-    if (f.R || f["random-sort"]) ls.sort(() => Math.random() - 0.5);
+    if (f.R || f["random-sort"]) ls.sort(() => IG.util.random() - 0.5);
     const text = join(ls);
     if (f.o || f.output) {
       const dest = ctx.resolve(f.o || f.output);
@@ -2602,7 +2601,7 @@
         // a few numbers out of a huge range: drawn one by one, never listing the range
         if (!n || n > 1e6) throw new IG.bash.Flow("abort", 0, 130);
         const pick = new Set();
-        while (pick.size < Math.min(Number(n), size)) pick.add(a + Math.floor(Math.random() * size));
+        while (pick.size < Math.min(Number(n), size)) pick.add(a + Math.floor(IG.util.random() * size));
         return join([...pick].map(String));
       }
       ls = Array.from({ length: size }, (_, k) => String(a + k));
@@ -2616,7 +2615,7 @@
     // Fisher-Yates: every order equally likely (sorting by a random comparison is not)
     ls = ls.slice();
     for (let k = ls.length - 1; k > 0; k--) {
-      const j = Math.floor(Math.random() * (k + 1));
+      const j = Math.floor(IG.util.random() * (k + 1));
       [ls[k], ls[j]] = [ls[j], ls[k]];
     }
     return join(n ? ls.slice(0, Number(n)) : ls);
@@ -3677,14 +3676,9 @@
     let code = 0;
     for (const b of batches) {
       if (verbose) o.e(b.join(" "), o.code);
-      const res = ctx.shell.runArgv(
-        b,
-        ctx.pod ? { pod: ctx.pod } : ctx.container ? { container: ctx.container } : null,
-      );
-      if (res.out) {
-        if (res.err) o.e(res.out, o.code);
-        else o.o(res.out + "\n");
-      }
+      const res = ctx.shell.runArgv(b);
+      if (res.stdout) o.o(res.stdout);
+      if (res.stderr) o.e(res.stderr.replace(/\n$/, ""), o.code);
       if (res.code) code = res.code === 127 ? 127 : 123;
     }
     o.code = code;
@@ -3951,10 +3945,8 @@
           }
           return (x) => {
             const res = ctx.shell.runArgv(cmd.map((c) => c.split("{}").join(x.shown)));
-            if (res.out) {
-              if (res.err) o.e(res.out, o.code);
-              else o.o(res.out + "\n");
-            }
+            if (res.stdout) o.o(res.stdout);
+            if (res.stderr) o.e(res.stderr.replace(/\n$/, ""), o.code);
             return res.code === 0;
           };
         }
@@ -4018,11 +4010,7 @@
             if (pred(x) && !userAction) o.o(shown + "\n");
           }
           if (x.deleted || x.prune || node.type !== "d" || depth >= maxdepth) return;
-          if (
-            !ctx.pod &&
-            !ctx.container &&
-            (!ctx.host.allowed(ctx.user, node, "r") || !ctx.host.allowed(ctx.user, node, "x"))
-          ) {
+          if (!ctx.host.allowed(ctx.user, node, "r") || !ctx.host.allowed(ctx.user, node, "x")) {
             o.e(`find: ‘${shown}’: Permission denied`);
             return;
           }
@@ -4037,10 +4025,8 @@
     for (const b of batchExecs)
       if (b.batch.length) {
         const res = ctx.shell.runArgv(b.cmd.filter((c) => c !== "{}").concat(b.batch));
-        if (res.out) {
-          if (res.err) o.e(res.out, o.code);
-          else o.o(res.out + "\n");
-        }
+        if (res.stdout) o.o(res.stdout);
+        if (res.stderr) o.e(res.stderr.replace(/\n$/, ""), o.code);
       }
     ctx.world.reconcile();
     return o.r();

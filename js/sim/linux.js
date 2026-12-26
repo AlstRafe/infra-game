@@ -157,13 +157,63 @@
       pkg: "redis-server",
     },
     "ufw": { desc: "Uncomplicated firewall", exec: "/lib/ufw/ufw-init start quiet", oneshot: true, pkg: "ufw" },
+    "mysql": {
+      desc: "MySQL Community Server",
+      exec: "/usr/sbin/mysqld",
+      proc: "/usr/sbin/mysqld",
+      user: "mysql",
+      ports: [
+        { port: 3306, addr: "127.0.0.1" },
+        { port: 33060, addr: "127.0.0.1" },
+      ],
+      pkg: "mysql-server",
+    },
+    "mysqld": {
+      desc: "MySQL 8.0 database server",
+      exec: "/usr/libexec/mysqld --basedir=/usr",
+      proc: "/usr/libexec/mysqld --basedir=/usr",
+      user: "mysql",
+      ports: [{ port: 3306 }, { port: 33060 }],
+      pkg: "mysql-server",
+    },
+    "mariadb": {
+      desc: "MariaDB database server",
+      exec: "/usr/sbin/mariadbd",
+      proc: "/usr/sbin/mariadbd",
+      user: "mysql",
+      ports: [{ port: 3306, addr: "127.0.0.1" }],
+      pkg: "mariadb-server",
+    },
+    "memcached": {
+      desc: "memcached daemon",
+      exec: "/usr/bin/memcached -m 64 -p 11211 -u memcache -l 127.0.0.1",
+      proc: "/usr/bin/memcached -m 64 -p 11211 -u memcache -l 127.0.0.1",
+      user: "memcache",
+      ports: [{ port: 11211, addr: "127.0.0.1" }],
+      pkg: "memcached",
+    },
+    "haproxy": {
+      desc: "HAProxy Load Balancer",
+      exec: "/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg -p /run/haproxy.pid",
+      proc: "/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg -p /run/haproxy.pid",
+      user: "haproxy",
+      pkg: "haproxy",
+    },
+    "fail2ban": {
+      desc: "Fail2Ban Service",
+      exec: "/usr/bin/fail2ban-server -xf start",
+      proc: "/usr/bin/python3 /usr/bin/fail2ban-server -xf start",
+      pkg: "fail2ban",
+    },
   };
 
   /* ------------------------------------------------------------ packages (command → package) */
   const UBUNTU_BASE = [
+    "init-system-helpers",
     "lsb-release",
     "bash",
     "coreutils",
+    "libc-bin",
     "grep",
     "sed",
     "gawk",
@@ -232,8 +282,10 @@
     "git",
   ];
   const RHEL_BASE = [
+    "initscripts-service",
     "bash",
     "coreutils",
+    "glibc-common",
     "grep",
     "sed",
     "gawk",
@@ -294,7 +346,7 @@
   ];
   const PKG = {
     "coreutils":
-      "ls cp mv rm mkdir rmdir touch cat tac head tail wc sort uniq cut paste tr rev nl fold seq yes tee basename dirname realpath readlink stat chmod chown chgrp ln du df date sleep env printenv echo printf whoami id groups uname nproc mktemp truncate dd md5sum sha1sum sha256sum sha384sum sha512sum cksum base64 comm join split shuf expr test [ true false users who timeout nice nohup pwd install sync od fmt chcon numfmt factor unexpand tty logname hostid link unlink mkfifo shred stty",
+      "ls cp mv rm mkdir rmdir touch cat tac head tail wc sort uniq cut paste tr rev nl fold seq yes tee basename dirname realpath readlink stat chmod chown chgrp ln du df date sleep env printenv echo printf whoami id groups uname nproc mktemp truncate dd md5sum sha1sum sha256sum sha384sum sha512sum cksum base64 comm join split shuf expr test [ true false users who timeout nice nohup pwd install sync od fmt chcon numfmt factor unexpand tty logname hostid link unlink mkfifo shred stty chroot",
     "bash": "bash sh",
     "grep": "grep egrep fgrep",
     "sed": "sed",
@@ -329,10 +381,13 @@
     "systemd":
       "systemctl journalctl hostnamectl timedatectl localectl loginctl systemd-analyze systemd-run systemd-tmpfiles systemd-cgls",
     "lsb-release": "lsb_release",
+    "libc-bin": "getent ldd iconv locale",
+    "glibc-common": "getent ldd iconv locale",
     "cron": "crontab",
     "cronie": "crontab",
     "sudo": "sudo sudoedit visudo",
     "passwd": "passwd useradd usermod userdel groupadd groupdel chpasswd chage chsh chfn",
+    "adduser": "adduser addgroup deluser delgroup",
     "shadow-utils": "useradd usermod userdel groupadd groupdel chpasswd chage",
     "login": "login",
     "less": "less",
@@ -363,6 +418,9 @@
     "acl": "setfacl getfacl",
     "perl-base": "perl",
     "nodejs": "node nodejs",
+    "npm": "npm npx",
+    "golang-go": "go gofmt",
+    "golang": "go gofmt",
     "xxd": "xxd",
     "vim-common": "xxd",
     "bsdextrautils": "hexdump hd",
@@ -433,6 +491,8 @@
     "selinux-utils": "getenforce setenforce getsebool selinuxenabled matchpathcon",
     "setroubleshoot-server": "sealert",
     "openshift-clients": "oc",
+    "init-system-helpers": "service",
+    "initscripts-service": "service",
     "awscli": "aws",
     "harbor-cli": "harbor",
     "chrony": "chronyc",
@@ -440,21 +500,190 @@
     "dnsmasq": "dnsmasq",
     "strace": "strace",
   };
+  /* Packages that people install every day although the lab does not have what is in them: name, version, programs.
+   * Such a program says that it does not run here (Shell.notFound). */
+  const MORE = {
+    ubuntu: `rsyslog 8.2112.0-2ubuntu2.2 rsyslogd
+      ca-certificates 20240203~22.04.1 update-ca-certificates
+      gnupg 2.2.27-3ubuntu2.1 gpg
+      apt-transport-https 2.4.13
+      software-properties-common 0.99.22.9 add-apt-repository
+      debian-archive-keyring 2021.1.1ubuntu2
+      unattended-upgrades 2.8ubuntu1 unattended-upgrade
+      debian-goodies 0.87ubuntu1 checkrestart
+      man-db 2.10.2-1
+      manpages-ja 0.5.0.0.20210215+dfsg-1
+      language-pack-ja 1:22.04+20240902
+      tzdata 2024a-0ubuntu0.22.04.1
+      bash-completion 1:2.11-5ubuntu1
+      snapd 2.63+22.04ubuntu0.1 snap
+      dnsutils 1:9.18.28-0ubuntu0.22.04.1
+      g++ 4:11.2.0-1ubuntu1
+      cmake 3.22.1-1ubuntu1.22.04.2 cmake
+      libssl-dev 3.0.2-0ubuntu1.18
+      pkg-config 0.29.2-1ubuntu3 pkg-config
+      python3-pip 22.0.2+dfsg-1ubuntu0.4
+      python3-venv 3.10.6-1~22.04.1
+      python3-flask 2.0.1-2ubuntu1.1 flask
+      gunicorn 20.1.0-2 gunicorn
+      uvicorn 0.15.0-1 uvicorn
+      python3.10-venv 3.10.12-1~22.04.7
+      python3-dev 3.10.6-1~22.04.1
+      python-is-python3 3.9.2-2
+      default-jdk 2:1.11-72build2 java javac
+      default-jre 2:1.11-72build2 java
+      openjdk-17-jdk 17.0.13+11-2ubuntu1~22.04 java javac
+      openjdk-17-jre-headless 17.0.13+11-2ubuntu1~22.04 java
+      openjdk-21-jdk 21.0.5+11-1ubuntu1~22.04 java javac
+      maven 3.6.3-5 mvn
+      php 2:8.1+92ubuntu1 php
+      php-cli 2:8.1+92ubuntu1 php
+      php-fpm 2:8.1+92ubuntu1
+      php-mysql 2:8.1+92ubuntu1
+      ruby 1:3.0~exp1 ruby irb gem
+      perl 5.34.0-3ubuntu1.3 perl
+      mysql-server 8.0.40-0ubuntu0.22.04.1 mysqld
+      mariadb-server 1:10.6.18-0ubuntu0.22.04.1 mariadbd
+      mariadb-client 1:10.6.18-0ubuntu0.22.04.1 mariadb
+      postgresql-contrib 16+257build1
+      sqlite3 3.37.2-2ubuntu0.3 sqlite3
+      redis 5:7.0.15-1build2
+      memcached 1.6.14-1ubuntu0.1 memcached
+      rabbitmq-server 3.9.13-1ubuntu0.22.04.2 rabbitmqctl
+      haproxy 2.4.24-0ubuntu0.22.04.1 haproxy
+      apache2-utils 2.4.58-1ubuntu8.4 ab htpasswd
+      certbot 1.21.0-1build1 certbot
+      python3-certbot-nginx 1.21.0-1
+      fail2ban 0.11.2-6 fail2ban-client
+      ntp 1:4.2.8p15+dfsg-1ubuntu2 ntpq
+      bind9 1:9.18.28-0ubuntu0.22.04.1 named rndc
+      nfs-common 1:2.6.1-1ubuntu1.2 showmount
+      nfs-kernel-server 1:2.6.1-1ubuntu1.2 exportfs
+      samba 2:4.15.13+dfsg-0ubuntu1.6 smbpasswd testparm
+      smbclient 2:4.15.13+dfsg-0ubuntu1.6 smbclient
+      cifs-utils 2:6.14-1ubuntu0.1
+      gdisk 1.0.8-4build1 gdisk sgdisk
+      smartmontools 7.2-1ubuntu2 smartctl
+      bridge-utils 1.7-1ubuntu3 brctl
+      iptables-persistent 1.0.16 netfilter-persistent
+      nftables 1.0.2-1ubuntu3 nft
+      wireshark-common 3.6.2-2 dumpcap
+      tshark 3.6.2-2 tshark
+      iotop 0.6-24-g733f3f8-1.1ubuntu0.1 iotop
+      iftop 1.0~pre4-7 iftop
+      btop 1.2.3-2 btop
+      ncdu 1.15.1-1 ncdu
+      bat 0.19.0-1ubuntu0.1 batcat
+      ripgrep 13.0.0-2ubuntu0.1 rg
+      fd-find 8.3.1-1ubuntu0.1 fdfind
+      fzf 0.29.0-1 fzf
+      moreutils 0.66-1 sponge ts
+      zsh 5.8.1-1 zsh
+      fish 3.3.1+ds-3 fish
+      neofetch 7.1.0-3 neofetch
+      cowsay 3.03+dfsg2-8 cowsay
+      sl 5.02-1 sl
+      figlet 2.2.5-3 figlet
+      lolcat 100.0.1-3 lolcat
+      ffmpeg 7:4.4.2-0ubuntu0.22.04.1 ffmpeg
+      imagemagick 8:6.9.11.60+dfsg-1.3ubuntu0.22.04.5 convert
+      stress 1.0.5-1 stress
+      stress-ng 0.13.12-2ubuntu1 stress-ng
+      siege 4.0.7-1build3 siege
+      wrk 4.1.0-3build1 wrk
+      httpie 2.6.0-1 http
+      shellcheck 0.8.0-2 shellcheck
+      yamllint 1.26.3-1 yamllint
+      ansible 2.10.7+merged+base+2.10.8+dfsg-1 ansible ansible-playbook ansible-inventory ansible-doc ansible-galaxy
+      docker.io 26.1.3-0ubuntu1~22.04.1 docker
+      docker-compose 1.29.2-1 docker-compose
+      docker-compose-v2 2.29.1+ds1-0ubuntu1~22.04.1
+      docker-ce-cli 5:27.3.1-1~ubuntu.22.04~jammy docker
+      docker-buildx-plugin 0.17.1-1~ubuntu.22.04~jammy
+      docker-compose-plugin 2.29.7-1~ubuntu.22.04~jammy
+      podman 3.4.4+ds1-1ubuntu1.22.04.2 podman`,
+    rhel: `rsyslog 8.2310.0-4.el9 rsyslogd
+      python3-pip 21.2.3-8.el9
+      java-17-openjdk 17.0.13.0.11-3.el9 java
+      java-21-openjdk 21.0.5.0.10-3.el9 java
+      php 8.0.30-1.el9_2 php
+      php-cli 8.0.30-1.el9_2 php
+      php-fpm 8.0.30-1.el9_2
+      ruby 3.0.7-162.el9_4 ruby irb gem
+      perl 5.32.1-481.el9 perl
+      mysql-server 8.0.36-1.el9_3 mysqld
+      mysql 8.0.36-1.el9_3
+      mariadb-server 10.5.22-1.el9_2 mariadbd
+      mariadb 10.5.22-1.el9_2 mariadb
+      postgresql-server 13.16-1.el9_4 postgresql-setup
+      sqlite 3.34.1-7.el9_3 sqlite3
+      redis 6.2.7-1.el9 redis-cli redis-server
+      memcached 1.6.9-7.el9 memcached
+      haproxy 2.4.22-3.el9_3 haproxy
+      httpd-tools 2.4.57-11.el9_4 ab htpasswd
+      mod_ssl 2.4.57-11.el9_4
+      ca-certificates 2024.2.69_v8.0.303-91.4.el9_4 update-ca-trust
+      gnupg2 2.3.3-4.el9 gpg
+      yum-utils 4.3.0-13.el9 yum-config-manager
+      dnf-plugins-core 4.3.0-13.el9
+      dnf-automatic 4.14.0-9.el9 dnf-automatic
+      vim-enhanced 8.2.2637-20.el9_1
+      bash-completion 2.11-5.el9
+      man-db 2.9.3-7.el9
+      bzip2 1.0.8-8.el9 bzip2 bunzip2
+      gcc-c++ 11.4.1-3.el9
+      cmake 3.26.5-2.el9 cmake
+      openssl-devel 3.0.7-28.el9_4
+      nfs-utils 2.5.4-26.el9_4 exportfs showmount
+      samba 4.19.4-105.el9_4 smbpasswd testparm
+      samba-client 4.19.4-105.el9_4 smbclient
+      cifs-utils 7.0-1.el9
+      bind 9.16.23-18.el9_4.6 named rndc
+      gdisk 1.0.7-5.el9 gdisk sgdisk
+      smartmontools 7.2-9.el9 smartctl
+      nftables 1.0.9-1.el9 nft
+      wireshark-cli 3.4.10-7.el9 tshark dumpcap
+      iotop 0.6-30.el9 iotop
+      zsh 5.8-9.el9 zsh
+      stress-ng 0.17.03-1.el9 stress-ng
+      cockpit 311.2-1.el9_4 cockpit-bridge
+      tuned 2.22.1-1.el9 tuned-adm
+      buildah 1.33.7-3.el9_4 buildah
+      skopeo 1.14.3-3.el9_4 skopeo
+      podman 4.9.4-13.el9_4 podman
+      docker-ce-cli 27.3.1-1.el9 docker
+      docker-buildx-plugin 0.17.1-1.el9
+      docker-compose-plugin 2.29.7-1.el9`,
+  };
+  const VERSIONS = { ubuntu: {}, rhel: {} };
+  for (const [os, text] of Object.entries(MORE))
+    for (const l of text.split("\n")) {
+      const [name, version, ...cmds] = l.trim().split(" ");
+      VERSIONS[os][name] = version;
+      if (!(name in PKG)) PKG[name] = cmds.join(" ");
+    }
   const CMD_PKG = {}; // command -> first (Debian-style) package that provides it (for suggestions)
   const CMD_PKGS = {}; // command -> every package that provides it (for "is it installed?")
   for (const [p, cmds] of Object.entries(PKG))
-    for (const c of cmds.split(" ")) {
+    for (const c of cmds.split(" ").filter(Boolean)) {
       if (!(c in CMD_PKG)) CMD_PKG[c] = p;
       (CMD_PKGS[c] = CMD_PKGS[c] || []).push(p);
     }
   CMD_PKG.tracepath = "iputils-tracepath";
+  CMD_PKG.psql = "postgresql-client";
+  CMD_PKGS.yarn = CMD_PKGS.corepack = ["yarnpkg"]; // comes with the images of Node.js only
+  CMD_PKGS.fastapi = ["fastapi-cli"]; // only from pip
   /* Many packages have another name on the other system. */
   const ONLY = {
-    rhel: "procps-ng iproute iputils bind-utils openssh-clients nmap-ncat cronie shadow-utils vim-minimal vim-common iptables-nft cloud-utils-growpart mtr util-linux-user NetworkManager httpd libselinux-utils audit setroubleshoot-server mlocate cri-o",
+    rhel: "initscripts-service glibc-common procps-ng iproute iputils bind-utils openssh-clients nmap-ncat cronie shadow-utils vim-minimal vim-common iptables-nft cloud-utils-growpart mtr util-linux-user NetworkManager httpd libselinux-utils audit setroubleshoot-server mlocate cri-o",
     ubuntu:
-      "procps iproute2 iputils-ping iputils-tracepath iputils-arping bind9-dnsutils openssh-client netcat-openbsd cron login ufw apt dpkg cloud-guest-utils perl-base xxd bsdextrautils mtr-tiny network-manager netplan.io systemd-networkd locales xz-utils build-essential apache2 redis-server postgresql-client mysql-client plocate ncal uuid-runtime auditd selinux-utils",
+      "init-system-helpers libc-bin procps iproute2 iputils-ping iputils-tracepath iputils-arping bind9-dnsutils openssh-client netcat-openbsd cron login ufw apt dpkg cloud-guest-utils perl-base xxd bsdextrautils mtr-tiny network-manager netplan.io systemd-networkd locales xz-utils build-essential apache2 redis-server postgresql-client mysql-client plocate ncal uuid-runtime auditd selinux-utils",
   };
-  const elsewhere = { rhel: new Set(ONLY.ubuntu.split(" ")), ubuntu: new Set(ONLY.rhel.split(" ")) };
+  const only = (os, other) =>
+    new Set(ONLY[os].split(" ").concat(Object.keys(VERSIONS[os]).filter((n) => !(n in VERSIONS[other]))));
+  const elsewhere = { rhel: only("ubuntu", "rhel"), ubuntu: only("rhel", "ubuntu") };
+  /** Does the package system of this machine know the package? */
+  const knows = (pkg, os) => pkg in PKG && !elsewhere[os === "rhel" ? "rhel" : "ubuntu"].has(pkg);
   const RED_HAT_UTIL = /^(cal|uuidgen)$/; // in util-linux only there: Ubuntu has them in ncal and uuid-runtime
   /** The commands that a package brings on a system. */
   const commandsIn = (pkg, os) =>
@@ -465,7 +694,7 @@
       (p) => !elsewhere[os === "rhel" ? "rhel" : "ubuntu"].has(p) && commandsIn(p, os).includes(c),
     );
   const SBIN =
-    /^(useradd|usermod|userdel|groupadd|groupdel|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert)$/;
+    /^(useradd|usermod|userdel|groupadd|groupdel|adduser|addgroup|deluser|delgroup|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|service|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert)$/;
   const binPath = (c) => (SBIN.test(c) ? "/usr/sbin/" : "/usr/bin/") + c;
   const PKG_VER = {
     "nginx": "1.24.0-2ubuntu7.1",
@@ -497,7 +726,34 @@
     "strace": "6.8-0ubuntu2",
     "mysql-client": "8.0.39-0ubuntu0.24.04.2",
   };
+  /** The version of a package, as the package system of this machine writes it. */
+  const versionOf = (pkg, os) => {
+    if (os !== "rhel") return PKG_VER[pkg] || VERSIONS.ubuntu[pkg] || "1.0-1ubuntu1";
+    if (VERSIONS.rhel[pkg]) return VERSIONS.rhel[pkg];
+    const [version] = (PKG_VER[pkg] || "1.0").replace(/^\d+:/, "").split(/[-+~]/);
+    return /\.el9/.test(PKG_VER[pkg] || "") ? PKG_VER[pkg] : `${version}-1.el9`;
+  };
+  // packages that are little more than a name for others
+  const BRINGS = {
+    "redis": ["redis-server"],
+    "dnsutils": ["bind9-dnsutils"],
+    "g++": ["gcc"],
+    "gcc-c++": ["gcc"],
+    "postgresql-contrib": ["postgresql"],
+    "mysql-server": ["mysql-client"],
+    "docker.io": ["containerd.io"],
+    "docker-compose-v2": ["docker.io"],
+    "python3-venv": ["python3.10-venv"],
+    "npm": ["nodejs"],
+  };
   const SERVICE_OF_PKG = {
+    "mysql-server": "mysql",
+    "mariadb-server": "mariadb",
+    "memcached": "memcached",
+    "haproxy": "haproxy",
+    "fail2ban": "fail2ban",
+    "docker.io": "docker",
+    "docker-ce": "docker",
     "nginx": "nginx",
     "apache2": "apache2",
     "httpd": "httpd",
@@ -567,6 +823,7 @@
       // extra block devices (e.g. an unformatted EBS volume) for mkfs / mount / fstab practice
       this.disks = (spec.disks || []).map((d) => Object.assign({ fs: null, mount: null, uuid: null }, d));
       this.lastLogins = [];
+      this.order = {}; // of the lines of /etc/passwd and /etc/group
       this.enabled = {};
       this.masked = new Set();
       this.services = {};
@@ -613,7 +870,10 @@
     primaryGroup(u) {
       const x = this.users[u];
       if (!x) return u;
-      return Object.keys(this.groups).find((g) => this.groups[g].gid === x.gid) || u;
+      return this.groupName(x.gid) || u;
+    }
+    groupName(gid) {
+      return Object.keys(this.groups).find((g) => this.groups[g].gid === gid);
     }
 
     /* ---------------- accounts */
@@ -760,11 +1020,13 @@
       this.syncAccounts();
       if (home !== "/nonexistent") this.vfs.mkdirp(home, { owner: name, group: name, mode: 0o755 });
     }
-    makeHome(name) {
+    /** The home folder with the files of /etc/skel; empty: without them (Alpine has none). */
+    makeHome(name, empty) {
       const u = this.users[name];
       if (!u || this.vfs.exists(u.home)) return;
       const g = this.primaryGroup(name);
       this.vfs.mkdirp(u.home, { owner: name, group: g, mode: this.os === "rhel" ? 0o700 : 0o750 });
+      if (empty) return;
       const w = (f, c, mode) => this.vfs.write(u.home + "/" + f, c, { owner: name, group: g, mode: mode || 0o644 });
       w(".bashrc", BASHRC);
       w(
@@ -772,6 +1034,7 @@
         '# ~/.profile: executed by the command interpreter for login shells.\nif [ -n "$BASH_VERSION" ]; then\n    if [ -f "$HOME/.bashrc" ]; then\n        . "$HOME/.bashrc"\n    fi\nfi\nif [ -d "$HOME/bin" ] ; then\n    PATH="$HOME/bin:$PATH"\nfi\n',
       );
       w(".bash_logout", "# ~/.bash_logout: executed by bash(1) when login shell exits.\n");
+      if (/** @type {any} */ (this).inside) return;
       this.vfs.mkdirp(u.home + "/.ssh", { owner: name, group: g, mode: 0o700 });
       w(
         ".ssh/authorized_keys",
@@ -814,7 +1077,14 @@
     }
     syncAccounts() {
       const v = this.vfs;
-      const users = Object.entries(this.users).sort((a, b) => a[1].uid - b[1].uid);
+      // the accounts of the installation by number (nobody among those of the system), later ones at the end
+      const order = (kind, list, id) => {
+        const place = (n) => (id(list[n]) === 65534 && !(/** @type {any} */ (this).inside) ? 99.5 : id(list[n]));
+        const known = (this.order[kind] = this.order[kind] || Object.keys(list).sort((a, b) => place(a) - place(b)));
+        this.order[kind] = known.filter((n) => list[n]).concat(Object.keys(list).filter((n) => !known.includes(n)));
+        return this.order[kind].map((n) => [n, list[n]]);
+      };
+      const users = order("users", this.users, (u) => u.uid);
       v.write(
         "/etc/passwd",
         users.map(([n, u]) => `${n}:x:${u.uid}:${u.gid}:${u.gecos}:${u.home}:${u.shell}`).join("\n") + "\n",
@@ -830,7 +1100,7 @@
           .join("\n") + "\n",
         { mode: 0o640, group: this.os === "rhel" ? "root" : "shadow" },
       );
-      const gs = Object.entries(this.groups).sort((a, b) => a[1].gid - b[1].gid);
+      const gs = order("groups", this.groups, (g) => g.gid);
       v.write("/etc/group", gs.map(([n, g]) => `${n}:x:${g.gid}:${[...g.members].join(",")}`).join("\n") + "\n", {
         mode: 0o644,
       });
@@ -1087,6 +1357,34 @@
         { mkdirs: true },
       );
     }
+    installApacheFiles() {
+      const v = this.vfs;
+      const text = (p, c) => v.exists(p) || v.write(p, c, { mkdirs: true });
+      const site = "/etc/apache2/sites-available/000-default.conf";
+      text(
+        "/etc/apache2/apache2.conf",
+        `DefaultRuntimeDir \${APACHE_RUN_DIR}\nPidFile \${APACHE_PID_FILE}\nTimeout 300\nKeepAlive On\nUser \${APACHE_RUN_USER}\nGroup \${APACHE_RUN_GROUP}\nErrorLog \${APACHE_LOG_DIR}/error.log\nLogLevel warn\n\nIncludeOptional mods-enabled/*.load\nIncludeOptional mods-enabled/*.conf\nInclude ports.conf\n\n<Directory />\n\tOptions FollowSymLinks\n\tAllowOverride None\n\tRequire all denied\n</Directory>\n\n<Directory /var/www/>\n\tOptions Indexes FollowSymLinks\n\tAllowOverride None\n\tRequire all granted\n</Directory>\n\nIncludeOptional conf-enabled/*.conf\nIncludeOptional sites-enabled/*.conf\n`,
+      );
+      text(
+        "/etc/apache2/ports.conf",
+        "Listen 80\n\n<IfModule ssl_module>\n\tListen 443\n</IfModule>\n\n<IfModule mod_gnutls.c>\n\tListen 443\n</IfModule>\n",
+      );
+      text(
+        site,
+        "<VirtualHost *:80>\n\t#ServerName www.example.com\n\n\tServerAdmin webmaster@localhost\n\tDocumentRoot /var/www/html\n\n\tErrorLog ${APACHE_LOG_DIR}/error.log\n\tCustomLog ${APACHE_LOG_DIR}/access.log combined\n</VirtualHost>\n",
+      );
+      for (const m of ["rewrite", "ssl", "headers", "proxy", "proxy_http", "status"])
+        text(`/etc/apache2/mods-available/${m}.load`, `LoadModule ${m}_module /usr/lib/apache2/modules/mod_${m}.so\n`);
+      for (const d of ["conf-available", "conf-enabled", "mods-enabled", "sites-enabled"])
+        v.mkdirp("/etc/apache2/" + d);
+      const on = "/etc/apache2/sites-enabled/000-default.conf";
+      if (!v.lexists(on)) v.symlink("../sites-available/000-default.conf", on);
+      text(
+        "/var/www/html/index.html",
+        `<!DOCTYPE html>\n<html><head><title>Apache2 ${this.osPretty && /Debian/.test(this.osPretty) ? "Debian" : "Ubuntu"} Default Page: It works</title></head><body><h1>It works!</h1></body></html>\n`,
+      );
+      for (const f of ["access.log", "error.log"]) text("/var/log/apache2/" + f, "");
+    }
     installNginxFiles() {
       const v = this.vfs;
       if (!v.exists("/etc/nginx/nginx.conf"))
@@ -1132,6 +1430,9 @@
           if (!this.vfs.lexists(path))
             this.vfs.write(path, "\x7fELF", { mode: 0o755, size: 30000 + (U.hash(c) % 900000) });
         }
+      // which comes with debianutils; the shell of the simulator has it built in
+      if (this.pkgs.has("bash") && !this.vfs.lexists("/usr/bin/which"))
+        this.vfs.write("/usr/bin/which", "\x7fELF", { mode: 0o755, size: 946 });
     }
     hasCommand(c) {
       const ps = CMD_PKGS[c];
@@ -1245,8 +1546,12 @@
     }
     setSvc(name, state) {
       if ((name === "docker" || name === "containerd") && this.name === "bastion" && this.world) {
-        if (state === "active") this.world.features.add("docker");
-        else this.world.features.delete("docker");
+        const { features, docker } = this.world;
+        const was = features.has("docker");
+        if (state !== "active" && was) docker.power(false);
+        features[state === "active" ? "add" : "delete"]("docker");
+        docker.off = state !== "active"; // somebody has stopped it (a mission without Docker never had it)
+        if (state === "active" && !was) docker.power(true);
       }
       this.services[name] = state;
       // PostgreSQL reads postgresql.conf and pg_hba.conf when it starts
@@ -1323,7 +1628,7 @@
               5100 + (U.hash(c.id + p.host) % 800),
               this.pids.docker || 1200,
               "root",
-              `/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port ${p.host} -container-ip 172.17.0.${2 + this.world.docker.containers.indexOf(c)} -container-port ${p.container}`,
+              `/usr/bin/docker-proxy -proto tcp -host-ip ${p.ip || "0.0.0.0"} -host-port ${p.host} -container-ip ${this.world.docker.ipOf(c, c.network)} -container-port ${p.container}`,
               { stat: "Sl", svc: "docker" },
             );
           add(
@@ -1397,7 +1702,7 @@
           for (const p of c.ports)
             out.push({
               proto: "tcp",
-              addr: "0.0.0.0",
+              addr: p.ip || "0.0.0.0",
               port: p.host,
               pid: 5100 + (U.hash(c.id + p.host) % 800),
               proc: "docker-proxy",
@@ -1499,6 +1804,20 @@ alias grep='grep --color=auto'
 alias k='kubectl'
 `;
 
-  IG.linux = { Host, SVC, PKG, CMD_PKG, PKG_VER, SERVICE_OF_PKG, cidrHas, BASHRC, commandsIn, packageOf, binPath };
+  IG.linux = {
+    Host,
+    SVC,
+    PKG,
+    CMD_PKG,
+    BRINGS,
+    SERVICE_OF_PKG,
+    cidrHas,
+    BASHRC,
+    commandsIn,
+    packageOf,
+    versionOf,
+    knows,
+    binPath,
+  };
   IG.Host = Host;
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

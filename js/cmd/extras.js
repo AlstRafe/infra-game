@@ -5,7 +5,7 @@
  * hostid), scheduling (at atq atrm), accounts (chsh chfn lastb), monitoring (sar pidstat pmap ionice
  * taskset chrt), terminal (tput stty wall mesg), network (ssh-keyscan ssh-agent ssh-add ethtool mtr
  * arping whois nmcli netplan resolvectl networkctl openssl) and service clients (apache2ctl a2ensite
- * httpd chronyc redis-cli mysql; psql is cmd/pg.js), plus honest hints for what a browser simulator can't run. */
+ * httpd chronyc mysql; psql is cmd/pg.js, redis-cli cmd/redis.js), plus honest hints for what a browser simulator can't run. */
 (function (IG) {
   "use strict";
   const U = IG.util;
@@ -1419,7 +1419,7 @@
   C.tput = (argv, ctx) => {
     const [cap, n] = argv;
     const caps = {
-      cols: "120",
+      cols: String(ctx.shell.columns),
       lines: "40",
       colors: "256",
       sgr0: "\x1b(B\x1b[m",
@@ -1442,9 +1442,9 @@
   C.stty = (argv, ctx) => {
     const s = ctx.io && ctx.io.stdin;
     if (s && !s.tty) return fail("stty: 'standard input': Inappropriate ioctl for device");
-    if (argv[0] === "size") return "40 120\n";
+    if (argv[0] === "size") return `40 ${ctx.shell.columns}\n`;
     if (argv[0] === "-a")
-      return "speed 38400 baud; rows 40; columns 120; line = 0;\nintr = ^C; quit = ^\\; erase = ^?; kill = ^U; eof = ^D; eol = <undef>; eol2 = <undef>; swtch = <undef>; start = ^Q; stop = ^S; susp = ^Z; rprnt = ^R; werase = ^W; lnext = ^V; discard = ^O; min = 1; time = 0;\n-parenb -parodd -cmspar cs8 -hupcl -cstopb cread -clocal -crtscts\n-ignbrk -brkint -ignpar -parmrk -inpck -istrip -inlcr -igncr icrnl ixon -ixoff -iuclc -ixany -imaxbel iutf8\nopost -olcuc -ocrnl onlcr -onocr -onlret -ofill -ofdel nl0 cr0 tab0 bs0 vt0 ff0\nisig icanon iexten echo echoe echok -echonl -noflsh -xcase -tostop -echoprt echoctl echoke -flusho -extproc\n";
+      return `speed 38400 baud; rows 40; columns ${ctx.shell.columns}; line = 0;\nintr = ^C; quit = ^\\; erase = ^?; kill = ^U; eof = ^D; eol = <undef>; eol2 = <undef>; swtch = <undef>; start = ^Q; stop = ^S; susp = ^Z; rprnt = ^R; werase = ^W; lnext = ^V; discard = ^O; min = 1; time = 0;\n-parenb -parodd -cmspar cs8 -hupcl -cstopb cread -clocal -crtscts\n-ignbrk -brkint -ignpar -parmrk -inpck -istrip -inlcr -igncr icrnl ixon -ixoff -iuclc -ixany -imaxbel iutf8\nopost -olcuc -ocrnl onlcr -onocr -onlret -ofill -ofdel nl0 cr0 tab0 bs0 vt0 ff0\nisig icanon iexten echo echoe echok -echonl -noflsh -xcase -tostop -echoprt echoctl echoke -flusho -extproc\n`;
     if (!argv.length) return "speed 38400 baud; line = 0;\n-brkint -imaxbel iutf8\n";
     return "";
   };
@@ -1509,7 +1509,7 @@
       delete agents(ctx.host)[env.SSH_AUTH_SOCK];
       return `unset SSH_AUTH_SOCK;\nunset SSH_AGENT_PID;\necho Agent pid ${env.SSH_AGENT_PID} killed;\n`;
     }
-    const pid = 2000 + (U.hash(ctx.host.name + now(ctx) + Math.random()) % 5000);
+    const pid = 2000 + (U.hash(ctx.host.name + now(ctx) + U.random()) % 5000);
     const sock = `/tmp/ssh-${U.hex(String(now(ctx)) + pid, 12)}/agent.${pid - 1}`;
     agents(ctx.host)[sock] = { pid, user: ctx.user, keys: [] };
     return `SSH_AUTH_SOCK=${sock}; export SSH_AUTH_SOCK;\nSSH_AGENT_PID=${pid}; export SSH_AGENT_PID;\necho Agent pid ${pid};\n`;
@@ -1961,7 +1961,7 @@
       if (n > 1e6) throw new IG.bash.Flow("abort", 0, 130);
       const bytes = Array.from(
         { length: n },
-        (_, i) => U.hash(now(ctx) + ":" + i + Math.random()) & (a.includes("-hex") ? 255 : 127),
+        (_, i) => U.hash(now(ctx) + ":" + i + U.random()) & (a.includes("-hex") ? 255 : 127),
       );
       if (a.includes("-hex")) return bytes.map((b) => b.toString(16).padStart(2, "0")).join("") + "\n";
       if (a.includes("-base64")) return U.b64(String.fromCharCode(...bytes)) + "\n";
@@ -1977,7 +1977,7 @@
             : a.includes("-apr1")
               ? "apr1"
               : "6";
-      const salt = val("-salt") || U.hex(String(now(ctx) + Math.random()), 16).slice(0, 16);
+      const salt = val("-salt") || U.hex(String(now(ctx) + U.random()), 16).slice(0, 16);
       const pw =
         a.filter((x) => !x.startsWith("-") && x !== salt).pop() || (a.includes("-stdin") ? ctx.stdin.trim() : null);
       if (pw === null)
@@ -1997,7 +1997,7 @@
           : "";
       const key = pem(
         "PRIVATE KEY",
-        b64("SIMKEY" + U.hex(now(ctx) + String(Math.random()), Math.round(Math.min(bits, 16384) / 2.5))),
+        b64("SIMKEY" + U.hex(now(ctx) + String(U.random()), Math.round(Math.min(bits, 16384) / 2.5))),
       );
       const file = val("-out");
       if (!file) return { stdout: key, stderr: warn, code: 0 };
@@ -2261,62 +2261,6 @@
         0: verb || IG.t("（対話モード）"),
       }),
     );
-  };
-  C["redis-cli"] = (argv, ctx) => {
-    const h = ctx.host;
-    const hostArg = argv.includes("-h") ? argv[argv.indexOf("-h") + 1] : "127.0.0.1";
-    const port = argv.includes("-p") ? argv[argv.indexOf("-p") + 1] : "6379";
-    const cmd = argv.filter((a, i) => !/^-[hpan]$/.test(a) && !/^-[hpan]$/.test(argv[i - 1]));
-    const at = (from, name) =>
-      /^(127\.0\.0\.1|localhost)$/.test(name)
-        ? from
-        : Object.values(ctx.world.hosts).find((x) => x.name === name || x.ip === name);
-    const hole = at(h, hostArg) === h && IG.tunnelAt(h, port); // ssh -L 6379:localhost:6379
-    const target = hole ? at(hole.from, hole.host) : at(h, hostArg);
-    if (!target || !svcActive(target, "redis-server"))
-      return fail(`Could not connect to Redis at ${hostArg}:${port}: Connection refused`);
-    if (!cmd.length)
-      return hint(
-        IG.t(
-          "redis-cli の対話モードは再現していません。redis-cli ping や redis-cli set key value のようにコマンドを続けて指定してください。",
-        ),
-      );
-    const db = (target.redis = target.redis || {});
-    const [c0, k, ...v] = cmd;
-    switch (c0.toLowerCase()) {
-      case "ping":
-        return "PONG\n";
-      case "set":
-        db[k] = v.join(" ");
-        return "OK\n";
-      case "get":
-        return k in db ? db[k] + "\n" : "(nil)\n";
-      case "del": {
-        const n = [k, ...v].filter((x) => x in db).length;
-        [k, ...v].forEach((x) => delete db[x]);
-        return `(integer) ${n}\n`;
-      }
-      case "keys":
-        return Object.keys(db).length
-          ? join(
-              Object.keys(db)
-                .filter((x) => IG.bash.globRe(k || "*").test(x))
-                .map((x, i) => `${i + 1}) "${x}"`),
-            )
-          : "(empty array)\n";
-      case "dbsize":
-        return `(integer) ${Object.keys(db).length}\n`;
-      case "info":
-        return `# Server\r\nredis_version:7.0.15\r\nredis_mode:standalone\r\nos:Linux ${target.kernel} x86_64\r\ntcp_port:6379\r\nuptime_in_seconds:${Math.floor((now(ctx) - target.bootAt) / 1000)}\r\n\r\n# Memory\r\nused_memory_human:1.02M\r\nmaxmemory_policy:noeviction\r\n`;
-      case "flushall":
-        for (const x of Object.keys(db)) delete db[x];
-        return "OK\n";
-      default:
-        return `(error) ERR unknown command '${c0}', with args beginning with: ${[k, ...v]
-          .filter(Boolean)
-          .map((x) => `'${x}' `)
-          .join("")}\n`;
-    }
   };
   C.mysql = (argv, ctx) =>
     svcActive(ctx.host, "mysql") || svcActive(ctx.host, "mariadb")

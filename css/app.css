@@ -2417,6 +2417,7 @@ input:placeholder-shown {
 .term-out .cmd {
   color: var(--term-cmd);
   margin-top: 6px;
+  min-height: 1.6em; /* an empty line typed into a program without a prompt */
 }
 .term-out .cmd .p {
   color: var(--ok);
@@ -2489,6 +2490,10 @@ input:placeholder-shown {
 }
 #termInput::placeholder {
   color: var(--term-ph);
+}
+/* a password: nothing is shown while it is typed, as in a real terminal */
+#termInput.secret:not(:placeholder-shown) {
+  color: transparent;
 }
 .term-help {
   padding: 3px 12px 6px;

@@ -211,9 +211,18 @@ Informational
     get s() {
       return PG().state(this.conn.h);
     }
+    name = "psql";
+    eof() {
+      return { out: "\\q\n", done: true };
+    }
+    stop() {
+      this.buf = "";
+      return {};
+    }
     prompt() {
       const sup = (this.s.roles[this.conn.user] || {}).super;
-      return `${this.conn.db}${this.buf.trim() ? "-" : "="}${sup ? "#" : ">"}`;
+      const block = this.conn.failed ? "!" : this.conn.saved ? "*" : "";
+      return `${this.conn.db}${this.buf.trim() ? "-" : "="}${block}${sup ? "#" : ">"}`;
     }
     // run SQL text: returns {out, err, failed}
     sql(text, where) {
@@ -385,7 +394,7 @@ Informational
           ).replace(/\(\d+ rows?\)\n\n$/, "");
           const idx = t.indexes.map(
             (i) =>
-              `    "${i.name}" ${i.name.endsWith("_pkey") ? "PRIMARY KEY, " : i.unique ? "UNIQUE, " : ""}btree (${i.cols.join(", ")})`,
+              `    "${i.name}" ${i.name.endsWith("_pkey") ? "PRIMARY KEY, " : i.constraint ? "UNIQUE CONSTRAINT, " : i.unique ? "UNIQUE, " : ""}btree (${i.cols.join(", ")})`,
           );
           return { out: out + (idx.length ? "Indexes:\n" + idx.join("\n") + "\n" : "") + "\n" };
         }
@@ -437,7 +446,6 @@ Informational
   }
 
   C.psql = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: psql: command not found", 127);
     const o = parseArgs(argv, ctx.env || {});
     if (o.bad !== undefined)
       return fail(`psql: error: unrecognized option '${o.bad}'\nTry "psql --help" for more information.`);
@@ -510,16 +518,16 @@ Informational
       return { stdout: x.out, stderr: x.err, code: 0 };
     }
     ctx.shell.repl = ps;
-    const ssl = r.conn.socket
-      ? ""
-      : "SSL connection (protocol: TLSv1.3, cipher: TLS_AES_256_GCM_SHA384, compression: off)\n";
+    const ssl =
+      r.conn.socket || r.conn.h.inside
+        ? ""
+        : "SSL connection (protocol: TLSv1.3, cipher: TLS_AES_256_GCM_SHA384, compression: off)\n";
     return ok(
-      `psql (16.4 (${r.conn.h.os === "rhel" ? "Red Hat 16.4-1.el9" : "Ubuntu 16.4-0ubuntu0.24.04.2"}))\n${ssl}Type "help" for help.\n\n`,
+      `psql (16.4${PG().buildOf(ctx.host) ? ` (${PG().buildOf(ctx.host)})` : ""})\n${ssl}Type "help" for help.\n\n`,
     );
   };
 
   C.pg_isready = (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail("bash: pg_isready: command not found", 127);
     const { f } = IG.cliOpts(argv, "hpdUt", ["host", "port", "dbname", "username", "timeout"]);
     const host = f.h || f.host || (ctx.env || {}).PGHOST || null;
     const port = f.p || f.port || "5432";
@@ -539,7 +547,6 @@ Informational
   };
   // the small wrappers: they connect as the OS user (sudo -u postgres createdb shop)
   const wrapper = (name, build) => (argv, ctx) => {
-    if (ctx.pod || ctx.container) return fail(`bash: ${name}: command not found`, 127);
     const { f, pos } = IG.cliOpts(argv, "hpUO", ["host", "port", "username", "owner"]);
     if (!pos[0])
       return fail(

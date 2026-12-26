@@ -1,23 +1,96 @@
-/* Docker Engine + docker CLI + docker compose simulation (runs on the bastion host). */
+/* Docker Engine on the bastion host: images, containers, networks, volumes. What is inside a container is in
+ * sim/inside.js, building images in sim/dockerfile.js, the commands in cmd/docker.js and cmd/compose.js.
+ * A container's program runs when the container starts (IG.processOf): what it prints is kept with its time and the
+ * moment it ends is known, so the state of a container is worked out whenever somebody looks (settle). */
 (function (IG) {
   "use strict";
   const U = IG.util;
-  IG.commands = IG.commands || {};
-  const ok = (out) => ({ out, code: 0 });
-  const fail = (out, code = 1) => ({ out, code, err: true });
+  const { VFS } = IG;
+  const DATA = "/var/lib/docker/volumes";
+  // the two halves of an automatic name (a part of moby's list)
+  const LEFT =
+    "admiring adoring amazing awesome blissful bold brave charming clever compassionate cool dazzling determined dreamy eager ecstatic elegant epic exciting festive focused friendly funny gallant gifted goofy gracious happy hopeful hungry inspiring jolly keen kind laughing loving lucid magical modest musing mystifying nice nifty nostalgic objective optimistic peaceful pensive practical priceless quirky quizzical recursing relaxed reverent romantic serene sharp silly sleepy stoic strange sweet tender thirsty trusting unruffled upbeat vibrant vigilant wizardly wonderful xenodochial youthful zealous zen".split(
+      " ",
+    );
+  const RIGHT =
+    "agnesi albattani allen almeida archimedes babbage banach bartik bell benz bhabha blackwell bohr booth boyd brown carson cerf chandrasekhar chatelet clarke cohen colden curie curran darwin davinci dewdney dijkstra easley edison einstein elion engelbart euclid euler faraday fermat fermi feynman franklin galileo gates goldberg goodall hamilton hawking heisenberg hermann hodgkin hoover hopper hypatia jackson jang jemison johnson joliot jones kalam kapitsa kare keller kepler khorana kirch knuth lalande lamarr lamport leakey leavitt lederberg lichterman liskov lovelace lumiere mahavira margulis matsumoto maxwell mayer mccarthy mcclintock meitner mendel mendeleev mestorf mirzakhani moore morse murdock napier nash neumann newton nightingale nobel noether northcutt noyce panini pare pascal pasteur payne perlman pike poincare poitras ptolemy raman ramanujan rhodes ride ritchie roentgen rosalind rubin saha sammet sanderson satoshi shannon shaw shirley shockley shtern sinoussi snyder solomon spence stonebraker swanson swartz swirles tereshkova tesla tharp thompson torvalds tu turing varahamihira vaughan visvesvaraya volhard villani wescoff wilbur wiles williams williamson wilson wing wozniak wright wu yalow yonath zhukovsky".split(
+      " ",
+    );
+
+  /* ------------------------------------------------------------ how the engine writes times and sizes */
+  // go-units HumanDuration
+  function duration(ms) {
+    const s = Math.floor(ms / 1000);
+    if (s < 1) return "Less than a second";
+    if (s === 1) return "1 second";
+    if (s < 60) return `${s} seconds`;
+    const min = Math.floor(s / 60);
+    if (min === 1) return "About a minute";
+    if (min < 60) return `${min} minutes`;
+    const h = Math.floor(s / 3600 + 0.5);
+    if (h === 1) return "About an hour";
+    if (h < 48) return `${h} hours`;
+    if (h < 24 * 14) return `${Math.floor(h / 24)} days`;
+    if (h < 24 * 60) return `${Math.floor(h / 24 / 7)} weeks`;
+    if (h < 24 * 730) return `${Math.floor(h / 24 / 30)} months`;
+    return `${Math.floor(h / 24 / 365)} years`;
+  }
+  const UNITS = ["B", "kB", "MB", "GB", "TB"];
+  function size(bytes, digits = 3) {
+    let i = 0;
+    let n = bytes;
+    while (n >= 1000 && i < UNITS.length - 1) {
+      n /= 1000;
+      i++;
+    }
+    return Number(n.toPrecision(digits)) + UNITS[i];
+  }
+  function bytes(text) {
+    const m = /^([\d.]+)\s*([kMGT]?)i?B?$/i.exec(String(text || 0));
+    return m ? Math.round(Number(m[1]) * 1000 ** " kmgt".indexOf((m[2] || " ").toLowerCase())) : 0;
+  }
+  /** The layers of an image as short IDs, the lowest first: system images are one layer, the others a few. */
+  function layers(img) {
+    const { meta } = img;
+    const one = meta.kind === "tool" && bytes(meta.size) < 200e6 && !meta.history;
+    const n = one ? 1 : 2 + (U.hash("layers" + img.id) % 6) + (bytes(meta.size) > 300e6 ? 2 : 0);
+    return Array.from({ length: n }, (_, i) => U.hex(`layer:${i}:${img.id}`, 12));
+  }
+  /** The digest by which a registry knows an image; "" for a name that has never been pushed or pulled. */
+  const digestOf = (img) => img.digest || (img.tagged || img.meta.pulled === false ? "" : IG.images.digest(img.ref));
+  /** What a container runs, as `docker ps` puts it: an argument with a space gets quotes. */
+  const commandText = (argv) => argv.map((x, i) => (i && /\s/.test(x) ? `'${x}'` : x)).join(" ");
 
   class Docker {
     constructor(world) {
       this.world = world;
-      this.images = [];
-      this.containers = [];
+      this.images = []; // {ref, id, meta, created}: every name of an image is an entry
+      this.list = []; // the containers, in the order they were made
+      this.nets = {}; // name → {name, id, driver, net (172.N), created, internal, labels}
+      this.volumes = {}; // name → {name, created, labels, anonymous}: the files are in DATA on the host
       this.logins = {};
-      this.networks = ["bridge", "host", "none"];
+      this.cache = new Set(); // the steps of builds
+      this.events = [];
       this.seq = 1;
+      for (const [name, driver] of [
+        ["bridge", "bridge"],
+        ["host", "host"],
+        ["none", "null"],
+      ])
+        this.addNetwork(name, { driver });
     }
     get enabled() {
       return this.world.features.has("docker");
     }
+    get host() {
+      return this.world.hosts.bastion;
+    }
+    event(type, action, name, o = {}) {
+      this.events.push(Object.assign({ at: this.world.now(), type, action, name }, o));
+      if (this.events.length > 300) this.events.shift();
+    }
+
+    /* ------------------------------------------------------------ images */
     norm(ref) {
       const p = IG.images.parse(ref);
       return p.host ? p.full : p.short;
@@ -25,21 +98,34 @@
     findImage(ref) {
       if (!ref) return null;
       const key = this.norm(ref);
+      const id = ref.replace(/^sha256:/, "");
       return (
         this.images.find((i) => i.ref === key) ||
-        this.images.find((i) => i.id.startsWith(ref.replace(/^sha256:/, "")) && ref.length >= 4) ||
+        (/^[0-9a-f]{4,}$/.test(id) &&
+          this.images.find((i) => this.imageHash(i).startsWith(id) || i.id.startsWith(id))) ||
         null
       );
     }
+    /** The whole sha256 of an image; its ID is the beginning. */
+    imageHash(img) {
+      return img.id + U.hex("sha" + img.id, 64 - img.id.length);
+    }
     addLocal(ref, meta, created) {
       const key = this.norm(ref);
-      this.images = this.images.filter((i) => i.ref !== key);
-      const img = {
-        ref: key,
-        id: meta.imageId || IG.images.id(key + (meta.buildSeed || "")),
-        meta,
-        created: created || this.world.stamp(),
-      };
+      const id = meta.imageId || IG.images.id(key + (meta.buildSeed || ""));
+      const old = this.images.find((i) => i.ref === key);
+      this.images = this.images.filter((i) => i !== old);
+      // the image that had this name stays without one
+      if (old && old.id !== id && !this.images.some((i) => i.id === old.id))
+        this.images.push(Object.assign({}, old, { ref: "<none>:<none>" }));
+      const img = { ref: key, id, meta, created: created || this.world.stamp() };
+      this.images.push(img);
+      return img;
+    }
+    /** An image without a name (docker build without -t). had: the same image, where it is there already. */
+    addDangling(meta, had) {
+      if (had) return had;
+      const img = { ref: "<none>:<none>", id: meta.imageId, meta, created: this.world.stamp() };
       this.images.push(img);
       return img;
     }
@@ -47,1380 +133,661 @@
       const r = this.world.pullImage(ref, this.logins);
       if (!r.ok) return r;
       const meta = U.clone(r.meta);
-      meta.imageId = IG.images.id(this.norm(ref));
-      return { ok: true, image: this.addLocal(ref, meta, this.world.now() - 12 * 86400e3) };
+      meta.imageId = r.id || IG.images.id(this.norm(ref));
+      const had = this.images.find((i) => i.ref === this.norm(ref));
+      if (had && had.id === meta.imageId) return { ok: true, image: had, known: true };
+      this.event("image", "pull", this.norm(ref));
+      const image = this.addLocal(ref, meta, this.world.now() - 12 * 86400e3);
+      image.digest = r.digest;
+      return { ok: true, image };
     }
-    byName(name) {
-      return this.containers.find((c) => c.name === name || c.id.startsWith(name)) || null;
+    usersOf(img) {
+      return this.containers.filter((c) => c.imageId === img.id);
+    }
+    /** Takes a name off an image; with the last one the image goes too. Returns what `docker rmi` prints. */
+    removeImage(img, one = true) {
+      const out = [];
+      const all = one ? [img] : this.images.filter((i) => i.id === img.id);
+      for (const i of all) {
+        if (i.ref !== "<none>:<none>") out.push(`Untagged: ${i.ref}`);
+        this.images = this.images.filter((x) => x !== i);
+      }
+      if (!this.images.some((i) => i.id === img.id)) {
+        if (digestOf(img) && img.ref !== "<none>:<none>")
+          out.push(`Untagged: ${img.ref.replace(/:[^:/]*$/, "")}@${digestOf(img)}`);
+        out.push(`Deleted: sha256:${this.imageHash(img)}`);
+        this.event("image", "delete", "sha256:" + this.imageHash(img));
+      }
+      return out;
+    }
+    dangling() {
+      return this.images.filter((i) => i.ref === "<none>:<none>");
+    }
+
+    /* ------------------------------------------------------------ networks */
+    get networks() {
+      return Object.keys(this.nets);
+    }
+    addNetwork(name, o = {}) {
+      const used = Object.values(this.nets).map((n) => n.net);
+      let net = 17;
+      while (used.includes(net)) net++;
+      this.nets[name] = {
+        name,
+        id: U.hex("netfull" + name + (name in this.nets ? this.seq : ""), 64),
+        driver: o.driver || "bridge",
+        net: /^(host|null)$/.test(o.driver) ? null : net,
+        subnet: o.subnet || null,
+        created: this.world.stamp ? this.world.stamp() : 0,
+        internal: !!o.internal,
+        labels: o.labels || {},
+      };
+      return this.nets[name];
+    }
+    findNetwork(n) {
+      return this.nets[n] || Object.values(this.nets).find((x) => n.length >= 3 && x.id.startsWith(n)) || null;
+    }
+    subnetOf(net) {
+      const n = this.nets[net];
+      if (!n || !n.net) return null;
+      const base = n.subnet ? n.subnet.replace(/\.\d+\/\d+$/, "") : `172.${n.net}.0`;
+      return {
+        subnet: n.subnet || `172.${n.net}.0.0/16`,
+        gateway: `${base}.1`,
+        base,
+        bits: n.subnet ? Number(n.subnet.split("/")[1]) : 16,
+      };
     }
     // the networks a container is attached to: the one it was started on, plus any added by `docker network connect`
     netsOf(c) {
       return [c.network].concat(c.extraNets || []).filter(Boolean);
     }
+    membersOf(net) {
+      return this.containers.filter((c) => this.netsOf(c).includes(net));
+    }
     ipOf(c, net) {
-      return `172.${17 + Math.max(0, this.networks.indexOf(net) - 2)}.0.${2 + this.containers.indexOf(c)}`;
+      return (c.ips && c.ips[net]) || "";
+    }
+    // the first free address of a network
+    giveIp(c, net) {
+      const s = this.subnetOf(net);
+      if (!s) return;
+      if (c.fixedIps && c.fixedIps[net]) return void (c.ips[net] = c.fixedIps[net]);
+      const taken = this.list.filter((x) => x !== c).map((x) => this.ipOf(x, net));
+      let n = 2;
+      while (taken.includes(`${s.base}.${n}`)) n++;
+      c.ips[net] = `${s.base}.${n}`;
+    }
+    connect(net, c, /** @type {any} */ { aliases = [], ip } = {}) {
+      c.extraNets = c.extraNets.concat(net);
+      (c.aliases = c.aliases || {})[net] = aliases;
+      if (ip) (c.fixedIps = c.fixedIps || {})[net] = ip;
+      if (c.status === "running") {
+        this.giveIp(c, net);
+        const v = c.inside.vfs;
+        v.write("/etc/hosts", `${v.read("/etc/hosts") || ""}${this.ipOf(c, net)}\t${c.hostname}\n`);
+      }
+      this.event("network", "connect", net, { container: c.id });
+    }
+    disconnect(net, c) {
+      if (c.network === net) {
+        c.network = c.extraNets[0] || "none";
+        c.extraNets = c.extraNets.slice(1);
+      } else c.extraNets = c.extraNets.filter((n) => n !== net);
+      delete c.ips[net];
+      this.event("network", "disconnect", net, { container: c.id });
+    }
+    removeNetwork(name) {
+      for (const c of this.list) if (this.netsOf(c).includes(name)) this.disconnect(name, c);
+      delete this.nets[name];
+      this.event("network", "destroy", name);
+    }
+    aliasesOf(c, net) {
+      return (net && c.aliases && c.aliases[net]) || [];
     }
     // a name resolves only on user-defined networks (the default bridge has no DNS, as in the real Engine)
     resolveInNet(host, network) {
-      const nets = (Array.isArray(network) ? network : [network]).filter((n) => n && n !== "bridge");
+      const nets = [].concat(network).filter((n) => n && n !== "bridge");
       if (!nets.length) return null;
       return (
-        this.containers.find(
-          (c) =>
-            c.status === "running" &&
-            (c.service === host || c.name === host) &&
-            this.netsOf(c).some((n) => nets.includes(n)),
-        ) || null
+        this.containers.find((c) => {
+          if (c.status !== "running" && c.status !== "paused") return false;
+          const shared = this.netsOf(c).filter((n) => nets.includes(n));
+          return shared.some(
+            (n) =>
+              [c.service, c.name, c.hostname, c.id.slice(0, 12)].includes(host) || this.aliasesOf(c, n).includes(host),
+          );
+        }) || null
       );
     }
-    start(c) {
-      const rt = IG.runtime.evaluate(c.meta, {
-        env: c.env,
-        resolveHost: (h) => !!this.resolveInNet(h, this.netsOf(c)),
-        command: c.cmd && c.cmd.length ? c.cmd : null,
-      });
-      c.startedAt = this.world.stamp();
-      c.rt = rt;
-      c.logs = c.logs.concat(rt.logs || []);
-      if (rt.ok) {
-        c.status = "running";
-        c.exitCode = null;
-      } else {
-        c.status = "exited";
-        c.exitCode = rt.exitCode;
-        c.finishedAt = this.world.now() + 800;
-      }
-      return c;
+    /** The address that a name has for a container. */
+    addressFor(c, name) {
+      const nets = this.netsOf(c);
+      const t = this.resolveInNet(name, nets);
+      if (!t) return null;
+      const net = this.netsOf(t).find((n) => n !== "bridge" && nets.includes(n));
+      return this.ipOf(t, net);
     }
+    /** The host as a container sees it. */
+    gatewayFor(c) {
+      const net = this.subnetOf(this.netsOf(c).find((n) => this.subnetOf(n)));
+      return net ? net.gateway : "172.17.0.1";
+    }
+    byIp(ip) {
+      return this.containers.find((c) => Object.values(c.ips || {}).includes(ip)) || null;
+    }
+
+    /* ------------------------------------------------------------ volumes: folders of the host */
+    addVolume(name, o = {}) {
+      const v = (this.volumes[name] = Object.assign(
+        { name, created: this.world.stamp(), labels: {}, anonymous: false },
+        o,
+      ));
+      this.host.vfs.mkdirp(`${DATA}/${name}/_data`, { ownParents: true, owner: "root" });
+      const top = this.host.vfs.node("/var/lib/docker");
+      if (top) top.mode = 0o710;
+      return v;
+    }
+    volumePath(name) {
+      return `${DATA}/${name}/_data`;
+    }
+    volumeUsers(name) {
+      return this.containers.filter((c) => c.mounts.some((m) => m.type === "volume" && m.name === name));
+    }
+    removeVolume(name) {
+      delete this.volumes[name];
+      const p = `${DATA}/${name}`;
+      if (this.host.vfs.exists(p)) this.host.vfs.remove(p, true);
+    }
+
+    /* ------------------------------------------------------------ containers */
+    get containers() {
+      this.settle();
+      return this.list;
+    }
+    // what has happened since the last look: programs that have ended, restarts
+    settle() {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        for (const c of this.list.slice()) this.catchUp(c, this.world.now());
+      } finally {
+        this.busy = false;
+      }
+    }
+    catchUp(c, now) {
+      for (let turn = 0; ; turn++) {
+        if (c.status === "restarting") {
+          if (now < c.restartAt) return;
+          if (turn > 12) {
+            // it has been failing for long: the same again and again until now
+            const round = Math.max(1000, c.delay + (c.run ? c.run.ms : 0));
+            const n = Math.floor((now - c.restartAt) / round);
+            c.restarts += n;
+            c.restartAt += n * round;
+            if (now < c.restartAt) return;
+          }
+          this.launch(c, c.restartAt);
+          continue;
+        }
+        if (c.status !== "running" || !c.run) return;
+        const end = c.startedAt + c.run.ms;
+        if (!(now >= end)) return;
+        this.ended(c, end, c.run.code);
+      }
+    }
+    // the program of a container has ended by itself
+    ended(c, at, code) {
+      const { name, max } = c.restart;
+      const long = at - c.startedAt >= 10000;
+      this.close(c, at, code);
+      const again =
+        name === "always" ||
+        name === "unless-stopped" ||
+        (name === "on-failure" && code !== 0 && !(max && c.restarts >= max));
+      if (again) {
+        c.delay = long || !c.delay ? 100 : Math.min(60000, c.delay * 2);
+        c.status = "restarting";
+        c.restartAt = at + c.delay;
+        c.restarts++;
+      } else if (c.autoRemove && !c.held) this.remove(c);
+    }
+    close(c, at, code) {
+      c.status = "exited";
+      c.exitCode = code;
+      c.finishedAt = at;
+      c.ips = {};
+      c.log = c.log.filter((l) => l.at <= at); // what a loop would have printed later
+      if (c.inside) c.inside.listen = [];
+      if (c.run && c.run.signal) c.run.signal("KILL");
+      this.event("container", "die", c.name, { image: c.imageRef, exitCode: code });
+    }
+    byName(name) {
+      if (!name) return null;
+      const n = name.replace(/^\//, "");
+      const all = this.containers;
+      return all.find((c) => c.name === n) || all.find((c) => c.id.startsWith(n)) || null;
+    }
+    freeName() {
+      for (let k = 0; ; k++) {
+        const h = U.hash(`name${this.seq}:${k}:${this.world.now()}`);
+        const name = `${LEFT[h % LEFT.length]}_${RIGHT[Math.floor(h / 97) % RIGHT.length]}`;
+        if (!this.list.some((c) => c.name === name) && name !== "boring_wozniak") return name;
+      }
+    }
+    /** A new container. o: {name, image, env, ports, network, cmd, entry, user, workdir, mounts, …} */
     create(o) {
       const id = U.hex("ctr:" + o.name + this.seq++ + this.world.now(), 64);
+      const conf = IG.inside.config(o.image.meta);
       const c = Object.assign(
         {
           id,
           status: "created",
-          logs: [],
-          access: [],
+          log: [], // {at, text, err}: what the program printed
           ports: [],
-          env: {},
           network: "bridge",
+          extraNets: [],
+          ips: {},
           created: this.world.stamp(),
-          cmd: [],
+          restart: { name: "no", max: 0 },
+          restarts: 0,
+          labels: {},
+          mounts: [],
+          hosts: [],
+          exitCode: 0,
         },
         o,
       );
-      c.env = Object.assign({}, o.image.meta.env || {}, o.env || {});
-      c.imageRef = o.image.ref;
+      if (!c.name) c.name = this.freeName();
+      c.hostname = o.hostname || (o.network === "host" ? this.host.name : id.slice(0, 12));
+      c.entry = o.entry || conf.entry;
+      // --entrypoint takes the image's CMD away too
+      c.cmd = o.cmd && o.cmd.length ? o.cmd : o.entry ? [] : conf.cmd;
+      c.env = Object.assign({}, conf.env, o.env || {});
+      c.user = o.user || (conf.user === "root" ? "" : conf.user);
+      c.workdir = o.workdir || conf.workdir;
+      c.labels = Object.assign({}, o.image.meta.labels, o.labels);
+      c.imageRef = o.imageRef || o.image.ref;
+      c.imageId = o.image.id;
       c.meta = o.image.meta;
-      this.containers.push(c);
+      c.health = o.health === undefined ? c.meta.health || null : o.health;
+      for (const at of conf.volumes)
+        if (!c.mounts.some((m) => m.target === at)) {
+          const name = U.hex(`vol:${id}:${at}`, 64);
+          this.addVolume(name, { anonymous: true });
+          c.mounts.push({ type: "volume", name, source: this.volumePath(name), target: at, ro: false });
+        }
+      this.list.push(c);
+      this.event("container", "create", c.name, { image: c.imageRef });
       return c;
+    }
+    /** The container's own small host; made at the first start, its files stay until the container is removed. */
+    open(c, at) {
+      const nets = this.netsOf(c);
+      c.ips = {};
+      for (const n of nets) this.giveIp(c, n);
+      const ip = this.ipOf(c, c.network) || (c.network === "host" ? this.host.ip : "127.0.0.1");
+      const hosts = c.network === "host" ? [] : [[ip, c.hostname]];
+      const resolv = nets.some((n) => !/^(bridge|host|none)$/.test(n))
+        ? "nameserver 127.0.0.11\noptions ndots:0\n"
+        : this.host.vfs.read("/run/systemd/resolve/resolv.conf") || "nameserver 10.0.0.2\nsearch lab.local\n";
+      if (!c.inside) {
+        const main = () => {
+          const p = c.run || {};
+          if (p.server) return p.server.procs;
+          return [
+            [
+              c.inside ? c.inside.account(c.user || "root") || "root" : "root",
+              commandText(c.argv || c.entry.concat(c.cmd)),
+            ],
+          ];
+        };
+        c.inside = new IG.Inside(this.world, {
+          name: c.hostname,
+          container: c.id,
+          ip,
+          image: { ref: c.imageRef, meta: c.meta },
+          env: c.env,
+          user: c.user,
+          workdir: c.workdir,
+          mounts: c.mounts.map((m) => this.mountOf(c, m)),
+          hosts: hosts.concat(c.hosts),
+          resolv,
+          readOnly: c.readOnly,
+          created: at,
+          built: (this.images.find((i) => i.id === c.imageId) || {}).created,
+          on: this.host,
+          procs: main,
+          job: () => c.run,
+          end: (code) => this.ended(c, this.world.now(), code),
+          room: () => c.memory || 0,
+          full: () => {
+            c.oomKilled = true;
+            this.event("container", "oom", c.name, { image: c.imageRef });
+          },
+          since: () => c.startedAt,
+        });
+        if (c.workdir && !c.inside.vfs.exists(c.workdir)) c.inside.vfs.mkdirp(c.workdir);
+      } else {
+        c.inside.ip = ip;
+        c.inside.readdress(hosts.concat(c.hosts), resolv);
+      }
+      const inner = (n) => n === "none" || !!(this.nets[n] || {}).internal;
+      c.inside.isolated = [c.network].concat(c.extraNets).every(inner);
+      const peer = this.peerOf(c);
+      c.inside.net = c.network === "host" ? this.host : peer && peer.inside;
+      return c.inside;
+    }
+    /** The files of a container, running or not. */
+    filesOf(c) {
+      if (c.inside) return c.inside;
+      const box = this.open(c, this.world.stamp());
+      c.ips = {};
+      return box;
+    }
+    // --network container:web: the container whose network this one uses
+    peerOf(c) {
+      const [, of] = /^container:(.*)/.exec(c.network) || [];
+      return of ? this.list.find((x) => x.name === of || x.id.startsWith(of)) || null : null;
+    }
+    // where the files of a mount are: {at, nodes, src, ro, from}
+    mountOf(c, m) {
+      if (m.type === "tmpfs")
+        return { at: m.target, nodes: new VFS({ clock: () => this.world.now() }).nodes, src: "/", type: "tmpfs" };
+      const v = this.host.vfs;
+      if (m.type === "volume" && !this.volumes[m.name]) this.addVolume(m.name);
+      if (!v.exists(m.source)) v.mkdirp(m.source, { owner: "root" }); // docker makes the folder, as root
+      const src = v.real(m.source) || m.source;
+      return { at: m.target, nodes: v.nodes, src, ro: m.ro, from: this.host, fill: m.type === "volume", type: m.type };
+    }
+    /** `docker start`. Returns why the container cannot start, in the words of the daemon, or null. */
+    begin(c) {
+      if (c.status === "running" || c.status === "restarting") return null;
+      if (c.status === "paused") return "cannot start a paused container, try unpause instead";
+      for (const n of this.netsOf(c)) {
+        const [, of] = /^container:(.*)/.exec(n) || [];
+        if (of === undefined) {
+          if (!this.nets[n]) return `network ${n} not found`;
+          continue;
+        }
+        const peer = this.peerOf(c);
+        if (!peer) return `No such container: ${of}`;
+        if (peer.status !== "running") return `cannot join network of a non running container: ${peer.id}`;
+      }
+      const port = this.portProblem(c);
+      if (port) return port;
+      const no = this.start(c);
+      return (
+        no &&
+        (no.text.startsWith("exec: ")
+          ? `failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: ${no.text}: unknown`
+          : no.text)
+      );
+    }
+    /** systemctl stop docker, systemctl start docker: the containers stop with the engine, some start with it again. */
+    power(on) {
+      if (!on)
+        for (const c of this.containers.filter((x) => /^(running|paused|restarting)$/.test(x.status))) {
+          this.stop(c);
+          c.stopped = false;
+        }
+      else
+        for (const c of this.list.slice())
+          if (c.restart.name === "always" || (c.restart.name === "unless-stopped" && !c.stopped)) this.begin(c);
+    }
+    /** Starts the program of a container. Returns why it cannot start: {code, text}, or null. */
+    start(c, at = this.world.stamp()) {
+      c.restarts = 0;
+      c.delay = 0;
+      c.stopped = false;
+      return this.launch(c, at);
+    }
+    launch(c, at) {
+      const again = !!c.startedAt;
+      const h = this.open(c, at);
+      c.oomKilled = false;
+      const argv = IG.inside.commandLine(c.meta, h, c.entry, c.cmd);
+      c.argv = argv;
+      const user = c.user ? h.account(c.user) : "root";
+      const no = !user
+        ? { code: 126, text: `unable to find user ${c.user.split(":")[0]}: no matching entries in passwd file` }
+        : !argv.length
+          ? { code: 125, text: "no command specified" }
+          : h.refuses(argv[0], user, c.workdir, c.env.PATH);
+      if (no) {
+        c.exitCode = no.code;
+        c.ips = {};
+        c.problem = no;
+        return no;
+      }
+      Object.assign(c, {
+        status: "running",
+        exitCode: 0,
+        startedAt: at,
+        finishedAt: null,
+        problem: null,
+        checked: null,
+        run: null,
+      });
+      this.event("container", "start", c.name, { image: c.imageRef });
+      // docker run -it … sh: the terminal reads what is typed, the program goes on until then
+      if (c.tty && IG.inside.reads(argv)) {
+        c.run = { ms: Infinity, code: 0, typed: true };
+        return null;
+      }
+      c.run = IG.processOf(this.world, h, argv, {
+        at,
+        user: c.user,
+        cwd: c.workdir,
+        tty: c.tty,
+        stdin: c.input || "",
+        log: c.log,
+        again,
+      });
+      if (c.log.length > 6000) c.log.splice(0, c.log.length - 6000);
+      return null;
+    }
+    /* `docker stop` asks the program to end (SIGTERM). As process 1 it only does if it is made for that: a shell or
+     * sleep is killed after the ten seconds. Returns how long it took. */
+    stop(c, seconds = 10) {
+      if (!/^(running|paused|restarting)$/.test(c.status)) return 0;
+      c.stopped = true;
+      if (c.status === "restarting") {
+        c.status = "exited";
+        return 0;
+      }
+      const server = c.run && c.run.server;
+      const own = server && server.ask ? server.ask("TERM") : ((server && server.stops) ?? undefined);
+      const code = own === undefined ? (c.init ? 143 : null) : own;
+      if (server && server.bye) server.bye();
+      const ms = code === null ? seconds * 1000 : 200;
+      this.close(c, this.world.now() + ms, code === null ? 137 : code);
+      this.event("container", "stop", c.name, { image: c.imageRef });
+      return ms;
+    }
+    kill(c, signal = "KILL") {
+      const sig = signal.replace(/^SIG/, "").toUpperCase();
+      this.event("container", "kill", c.name, { image: c.imageRef });
+      if (/^(9|KILL)$/.test(sig)) {
+        c.stopped = true;
+        this.close(c, this.world.now(), 137);
+      } else if (/^(HUP|1|USR1|USR2|WINCH|CONT|0)$/.test(sig)) return;
+      else this.stop(c, Infinity);
+    }
+    remove(c, volumes = c.autoRemove) {
+      if (c.run && c.run.signal) c.run.signal("KILL");
+      this.list = this.list.filter((x) => x !== c);
+      if (volumes)
+        for (const m of c.mounts)
+          if (
+            m.type === "volume" &&
+            (this.volumes[m.name] || {}).anonymous &&
+            !this.list.some((x) => x.mounts.some((y) => y.name === m.name))
+          )
+            this.removeVolume(m.name);
+      this.event("container", "destroy", c.name, { image: c.imageRef });
+    }
+    /** The log of a container up to now, line by line: {at, text, err}. */
+    linesOf(c) {
+      this.settle();
+      return IG.inside.linesOf(c.log, this.world.now());
     }
     portInUse(port, except) {
       return this.containers.find(
-        (c) => c !== except && c.status === "running" && c.ports.some((p) => p.host === port),
+        (c) => c !== except && /^(running|paused|restarting)$/.test(c.status) && c.ports.some((p) => p.host === port),
       );
     }
+    /** Why a published port is not free, in the words of the engine. */
+    portProblem(c, ports = c.ports) {
+      for (const p of ports) {
+        const head = `driver failed programming external connectivity on endpoint ${c.name} (${U.hex(c.name, 64)}): `;
+        if (this.portInUse(p.host, c))
+          return `${head}Bind for ${p.ip || "0.0.0.0"}:${p.host} failed: port is already allocated`;
+        const other = this.host
+          .sockets()
+          .find((s) => s.port === p.host && s.svc !== "docker" && s.proto.startsWith("tcp") && !/^127\./.test(s.addr));
+        if (other)
+          return `${head}failed to bind port ${p.ip || "0.0.0.0"}:${p.host}/tcp: Error starting userland proxy: listen tcp4 ${p.ip || "0.0.0.0"}:${p.host}: bind: address already in use`;
+      }
+      return null;
+    }
+    freePort() {
+      let p = 32768;
+      while (this.list.some((c) => c.ports.some((x) => x.host === p))) p++;
+      return p;
+    }
+
+    /* ------------------------------------------------------------ health */
+    /* HEALTHCHECK runs in the container every `interval`: healthy after the first success, unhealthy after
+     * `retries` failures in a row. {status, failing, log} or null. */
+    healthOf(c) {
+      if (!c.health || c.health.none || c.status !== "running") return null;
+      const { interval = 30000, retries = 3, startPeriod = 0, test } = c.health;
+      const past = this.world.now() - c.startedAt;
+      const n = Math.floor(past / interval);
+      if (!c.checked || c.checked.n !== n) {
+        const at = c.startedAt + n * interval;
+        const job = n ? IG.processOf(this.world, c.inside, test, { at, user: c.user, cwd: c.workdir }) : null;
+        const fails = !!job && job.code !== 0;
+        const before = Math.max(0, Math.floor((startPeriod - 1) / interval));
+        const was = c.checked && !c.checked.fails ? c.checked.n : 0;
+        const failing = fails ? Math.max(1, n - Math.max(was, before)) : 0;
+        c.checked = {
+          n,
+          fails,
+          failing,
+          status: !n
+            ? "starting"
+            : !fails
+              ? "healthy"
+              : failing >= retries
+                ? "unhealthy"
+                : was
+                  ? "healthy"
+                  : "starting",
+          log: job ? [{ at, code: job.code, text: job.log.map((l) => l.text).join("") }] : [],
+        };
+      }
+      return c.checked;
+    }
+
+    /* ------------------------------------------------------------ what `docker ps` shows */
     statusText(c) {
-      const ago = (ms) => {
-        const s = Math.max(1, Math.floor(ms / 1000));
-        return s < 60
-          ? `${s} seconds`
-          : s < 3600
-            ? `${Math.floor(s / 60)} minute${s < 120 ? "" : "s"}`
-            : s < 172800
-              ? `${Math.floor(s / 3600)} hours`
-              : `${Math.floor(s / 86400)} days`;
-      };
-      if (c.status === "running") return `Up ${ago(this.world.now() - c.startedAt)}`;
-      if (c.status === "exited")
-        return `Exited (${c.exitCode}) ${ago(this.world.now() - (c.finishedAt || c.startedAt))} ago`;
-      return "Created";
+      const now = this.world.now();
+      if (c.status === "running" || c.status === "paused") {
+        const h = this.healthOf(c);
+        const more =
+          c.status === "paused"
+            ? " (Paused)"
+            : h
+              ? ` (${h.status === "starting" ? "health: starting" : h.status})`
+              : "";
+        return `Up ${duration(now - c.startedAt)}${more}`;
+      }
+      const ago = `${duration(Math.max(0, now - (c.finishedAt || c.startedAt || c.created)))} ago`;
+      if (c.status === "restarting") return `Restarting (${c.exitCode}) ${ago}`;
+      return c.status === "exited" ? `Exited (${c.exitCode}) ${ago}` : "Created";
     }
     portsText(c) {
-      return c.status !== "running" ? "" : c.ports.map((p) => `0.0.0.0:${p.host}->${p.container}/tcp`).join(", ");
+      if (c.status !== "running" && c.status !== "paused") return "";
+      const own = [c.meta.expose || c.meta.port].concat(c.expose || []).filter(Boolean);
+      const out = c.ports.map((p) => `${p.ip || "0.0.0.0"}:${p.host}->${p.container}/${p.proto || "tcp"}`);
+      for (const p of new Set(own)) if (!c.ports.some((x) => x.container === p)) out.push(`${p}/tcp`);
+      return out.join(", ");
     }
-    respond(c, req) {
-      if (c.status !== "running") return null;
-      const r = IG.runtime.respond(c.meta, req.path, { instance: c.id.slice(0, 12) });
-      if (!r) return { error: "curl: (52) Empty reply from server", target: { kind: "container", name: c.name } };
-      c.access.push(
-        `172.17.0.1 - - [${IG.strftime("%d/%b/%Y:%T %z", this.world.now())}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "curl/8.5.0"`,
+    /** What runs in it, as `docker ps` shows it. */
+    commandOf(c, whole = false) {
+      const text = commandText(c.entry.concat(c.cmd));
+      return whole || text.length <= 20 ? text : text.slice(0, 19) + "…";
+    }
+
+    /* ------------------------------------------------------------ requests */
+    // to a port of a container: whatever listens there answers
+    reach(c, port, req, src) {
+      const target = { kind: "container", name: c.name };
+      const no = (text) => ({ error: text, target });
+      if (c.status !== "running")
+        return no(`curl: (28) Failed to connect to ${req.host} port ${req.port} after 10002 ms: Timeout was reached`);
+      const sock = c.inside && c.inside.net ? null : this.socketOf(c, port, src);
+      if (!sock) return null;
+      const r = sock.serve ? sock.serve(Object.assign({}, req, { inner: port }), src) : null;
+      return r ? Object.assign({ target }, r) : no("curl: (52) Empty reply from server");
+    }
+    /** What listens on a port of a container; a program on 127.0.0.1 answers only in the container itself. */
+    socketOf(c, port, src) {
+      if (!c.inside || c.status !== "running") return null;
+      return (
+        (c.inside.net || c.inside)
+          .sockets()
+          .find(
+            (s) => s.port === port && s.proto.startsWith("tcp") && (src === "127.0.0.1" || !/^127\./.test(s.addr)),
+          ) || null
       );
-      return Object.assign({ target: { kind: "container", name: c.name } }, r);
+    }
+    /** A container by the port that it has published: {c, port}, or null. */
+    published(port) {
+      const c = this.enabled && this.portInUse(port);
+      return c ? { c, port: c.ports.find((p) => p.host === port).container } : null;
     }
     hostHttp(req) {
-      if (!this.enabled)
-        return {
-          error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
-        };
-      const c = this.containers.find((x) => x.status === "running" && x.ports.some((p) => p.host === req.port));
-      if (!c)
-        return {
-          error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
-        };
+      const none = {
+        error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
+      };
+      const c = this.enabled && this.portInUse(req.port);
+      if (!c) return none;
       const map = c.ports.find((p) => p.host === req.port);
-      if (c.rt.port !== map.container)
-        return {
+      return (
+        this.reach(c, map.container, req, this.gatewayFor(c)) || {
           error: "curl: (56) Recv failure: Connection reset by peer",
           target: { kind: "container", name: c.name },
-        };
-      return this.respond(c, req);
+        }
+      );
     }
+    /** From one container: itself, the others by name or address, the host by its address on the network. */
     containerNetHttp(req, name) {
-      const from = this.byName(name);
-      if (!from) return null;
+      const me = this.byName(name);
+      if (!me) return null;
+      const refused = {
+        error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
+      };
+      const from = this.peerOf(me) || me;
+      if (from.network === "host") return this.world.route(req, { kind: "host", host: this.host.name });
+      if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/.test(req.host))
+        return this.reach(from, req.port, req, "127.0.0.1") || refused;
+      const nets = this.netsOf(from);
+      const known = from.inside && this.world.hostsFile(from.inside, req.host);
+      const gate = nets.map((n) => this.subnetOf(n)).find((s) => s && s.gateway === (known || req.host));
+      if (gate)
+        return this.world.route(Object.assign({}, req, { host: "localhost" }), { kind: "host", host: this.host.name });
+      const byIp = this.byIp(known || req.host);
       const target =
-        req.host === "localhost" || req.host === "127.0.0.1" ? from : this.resolveInNet(req.host, this.netsOf(from));
+        (byIp && this.netsOf(byIp).some((n) => nets.includes(n)) && byIp) || this.resolveInNet(req.host, nets);
       if (!target) return null;
-      if (target.rt.port !== req.port)
-        return {
-          error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
-        };
-      return this.respond(target, req);
-    }
-
-    /* ------------------------------------------------------------ build */
-    build(ctxDir, dockerfilePath, tag, vfs) {
-      const lines = [];
-      const text = vfs.read(dockerfilePath);
-      if (text === undefined)
-        return {
-          error: `ERROR: failed to solve: failed to read dockerfile: open ${IG.VFS.base(dockerfilePath)}: no such file or directory`,
-        };
-      const instrs = [];
-      let buf = "",
-        startLine = 0;
-      text.split("\n").forEach((raw, i) => {
-        const l = raw.replace(/\r$/, "");
-        if (!buf && (/^\s*#/.test(l) || !l.trim())) return;
-        if (!buf) startLine = i + 1;
-        if (l.endsWith("\\")) {
-          buf += l.slice(0, -1) + " ";
-          return;
-        }
-        buf += l;
-        const m = buf.trim().match(/^(\w+)\s*(.*)$/);
-        instrs.push({ op: m[1].toUpperCase(), arg: m[2].trim(), line: startLine, raw: buf.trim() });
-        buf = "";
-      });
-      const known = [
-        "FROM",
-        "RUN",
-        "CMD",
-        "COPY",
-        "ADD",
-        "WORKDIR",
-        "ENV",
-        "EXPOSE",
-        "USER",
-        "ENTRYPOINT",
-        "ARG",
-        "LABEL",
-        "HEALTHCHECK",
-        "VOLUME",
-      ];
-      const bad = instrs.find((x) => !known.includes(x.op));
-      if (bad)
-        return {
-          error: `ERROR: failed to solve: dockerfile parse error on line ${bad.line}: unknown instruction: ${bad.raw.split(/\s/)[0]}`,
-        };
-      if (!instrs.length || (instrs[0].op !== "FROM" && instrs[0].op !== "ARG"))
-        return { error: "ERROR: failed to solve: no build stage in current context" };
-      const from = instrs.find((x) => x.op === "FROM");
-      const baseRef = from.arg.split(/\s+/)[0];
-      const pull = this.world.pullImage(baseRef, this.logins);
-      const p = IG.images.parse(baseRef);
-      const fq = p.host ? p.full : "docker.io/library/" + p.short;
-      const steps = instrs.filter(
-        (x) =>
-          !["ARG", "LABEL", "EXPOSE", "ENV", "CMD", "ENTRYPOINT", "USER", "HEALTHCHECK", "VOLUME"].includes(x.op) ||
-          x.op === "FROM",
-      );
-      const total = steps.length;
-      const head = [
-        ` => [internal] load build definition from ${IG.VFS.base(dockerfilePath)}`.padEnd(78) + "0.0s",
-        ` => => transferring dockerfile: ${text.length}B`.padEnd(78) + "0.0s",
-        ` => [internal] load metadata for ${fq}`.padEnd(78) + "1.3s",
-        ` => [internal] load .dockerignore`.padEnd(78) + "0.0s",
-      ];
-      if (!pull.ok) {
-        return {
-          error: `[+] Building 1.4s (3/3) FINISHED\n${head.slice(0, 3).join("\n")}\nERROR: failed to solve: ${baseRef}: failed to resolve source metadata for ${fq}: ${fq}: not found`,
-        };
-      }
-      const meta = U.clone(pull.meta);
-      meta.env = Object.assign({}, meta.env || {});
-      let workdir = "/";
-      const copied = {};
-      let cmd = null;
-      let n = 0;
-      lines.push(...head);
-      for (const ins of instrs) {
-        if (ins.op === "FROM") {
-          n++;
-          lines.push(` => [${n}/${total}] FROM ${fq}@${IG.images.digest(baseRef).slice(0, 23)}...`.padEnd(78) + "2.8s");
-          continue;
-        }
-        if (ins.op === "WORKDIR") {
-          workdir = IG.VFS.norm(ins.arg, workdir);
-          n++;
-          lines.push(` => [${n}/${total}] WORKDIR ${ins.arg}`.padEnd(78) + "0.1s");
-          continue;
-        }
-        if (ins.op === "ENV") {
-          const m = ins.arg.match(/^(\w+)(?:=|\s+)(.*)$/);
-          if (m)
-            for (const pair of ins.arg.includes("=") ? ins.arg.match(/(\w+)=("[^"]*"|\S+)/g) : [`${m[1]}=${m[2]}`]) {
-              const i = pair.indexOf("=");
-              meta.env[pair.slice(0, i)] = pair.slice(i + 1).replace(/^"|"$/g, "");
-            }
-          continue;
-        }
-        if (ins.op === "EXPOSE") {
-          meta.expose = Number(ins.arg.split(/[\s/]/)[0]);
-          continue;
-        }
-        if (ins.op === "USER") {
-          meta.root = /^(root|0)$/.test(ins.arg);
-          continue;
-        }
-        if (ins.op === "CMD" || ins.op === "ENTRYPOINT") {
-          try {
-            cmd = /^\[/.test(ins.arg) ? JSON.parse(ins.arg) : ins.arg.split(/\s+/);
-          } catch (e) {
-            cmd = ins.arg.split(/\s+/);
-          }
-          continue;
-        }
-        if (ins.op === "COPY" || ins.op === "ADD") {
-          n++;
-          const parts = ins.arg.split(/\s+/).filter((x) => !x.startsWith("--"));
-          const dest = parts.pop();
-          const label = ` => [${n}/${total}] ${ins.op} ${ins.arg}`;
-          for (const src of parts) {
-            const abs = IG.VFS.norm(src, ctxDir);
-            if (!abs.startsWith(ctxDir === "/" ? "/" : ctxDir) || !vfs.exists(abs)) {
-              lines.push(
-                " => ERROR" + label.slice(3).padEnd(71) + "0.0s",
-                "------",
-                ` > [${n}/${total}] ${ins.op} ${ins.arg}:`,
-                "------",
-                `${IG.VFS.base(dockerfilePath)}:${ins.line}`,
-                "--------------------",
-                `  ${String(ins.line).padStart(2)} | >>> ${ins.raw}`,
-                "--------------------",
-                `ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref ${U.hex(src, 8)}-${U.hex(src + 1, 4)}::${U.hex(src + 2, 24)}: "/${src.replace(/^\.\//, "")}": not found`,
-              );
-              return { error: `[+] Building 4.2s (${n + 3}/${total + 4}) FINISHED\n` + lines.join("\n") };
-            }
-            const destAbs = IG.VFS.norm(dest, workdir);
-            const add = (file, target) => {
-              copied[target] = vfs.read(file);
-            };
-            if (vfs.isDir(abs))
-              for (const f of vfs.walk(abs)) {
-                if (vfs.isFile(f))
-                  add(f, IG.VFS.norm(f.slice(abs.length + 1), dest.endsWith("/") || dest === "." ? destAbs : destAbs));
-              }
-            else
-              add(
-                abs,
-                dest.endsWith("/") || dest === "." || parts.length > 1
-                  ? destAbs.replace(/\/$/, "") + "/" + IG.VFS.base(abs)
-                  : destAbs,
-              );
-          }
-          lines.push(label.padEnd(78) + "0.0s");
-          continue;
-        }
-        if (ins.op === "RUN") {
-          n++;
-          if (/requirements?\.txt/.test(ins.arg)) {
-            const req = Object.keys(copied).find((f) => /requirements?\.txt$/.test(f));
-            if (!req) {
-              lines.push(
-                " => ERROR" + ` [${n}/${total}] RUN ${ins.arg}`.slice(0).padEnd(71) + "1.1s",
-                "------",
-                ` > [${n}/${total}] RUN ${ins.arg}:`,
-                "ERROR: Could not open requirements file: [Errno 2] No such file or directory: 'requirements.txt'",
-                "------",
-                `ERROR: failed to solve: process "/bin/sh -c ${ins.arg}" did not complete successfully: exit code: 1`,
-              );
-              return { error: `[+] Building 5.0s (${n + 3}/${total + 4}) FINISHED\n` + lines.join("\n") };
-            }
-          }
-          lines.push(
-            ` => [${n}/${total}] RUN ${ins.arg}`.slice(0, 74).padEnd(78) +
-              (3 + (U.hash(ins.arg) % 60) / 10).toFixed(1) +
-              "s",
-          );
-        }
-      }
-      // Derive runtime behaviour from what was copied.
-      const src = Object.entries(copied);
-      if (meta.kind === "runtime") {
-        meta.kind = cmd ? "app" : "tool";
-        meta.app = IG.images
-          .parse(tag || "app")
-          .name.split("/")
-          .pop();
-        meta.portEnv = "PORT";
-        const code = src
-          .filter(([f]) => /\.(py|js)$/.test(f))
-          .map(([, c]) => c)
-          .join("\n");
-        const pm = code.match(/["']PORT["']\s*,\s*["']?(\d+)/) || code.match(/port\s*=\s*(\d+)/i);
-        meta.port = pm ? Number(pm[1]) : 8000;
-        meta.requiresEnv = [...new Set([...code.matchAll(/os\.environ\[["'](\w+)["']\]/g)].map((m) => m[1]))];
-        meta.hostEnv = meta.requiresEnv.filter((k) => /_HOST$/.test(k));
-        meta.version = (IG.images.parse(tag || "x:1.0.0").tag || "1.0.0").replace(/^latest$/, "1.0.0");
-        meta.vulns = Object.assign({}, meta.vulns, { low: (meta.vulns.low || 0) + 2 });
-        if (cmd) {
-          const file = cmd.find((x) => /\.(py|js)$/.test(x));
-          if (file && !copied[IG.VFS.norm(file, workdir)]) meta.cmdMissing = file;
-          meta.entry = file;
-          meta.cmd = cmd;
-        }
-      } else if (meta.kind === "web") {
-        const index = src.find(([f]) =>
-          /\/usr\/share\/nginx\/html\/index\.html$|\/usr\/local\/apache2\/htdocs\/index\.html$/.test(f),
-        );
-        if (index) meta.body = index[1];
-      }
-      meta.buildSeed = U.hex(JSON.stringify(src) + baseRef + JSON.stringify(meta.env), 8);
-      meta.imageId = IG.images.id((tag || "dangling") + meta.buildSeed);
-      meta.base = IG.images.parse(baseRef).short;
-      meta.size = meta.size;
-      const ref = tag || `<none>:${meta.imageId.slice(0, 6)}`;
-      const img = this.addLocal(ref, meta);
-      const name = tag
-        ? IG.images.parse(tag).host
-          ? IG.images.parse(tag).full
-          : "docker.io/library/" + IG.images.parse(tag).short
-        : null;
-      lines.push(
-        " => exporting to image".padEnd(78) + "0.4s",
-        " => => exporting layers".padEnd(78) + "0.3s",
-        ` => => writing image sha256:${U.hex("sha" + img.id, 64)} 0.0s`,
-      );
-      if (name) lines.push(` => => naming to ${name}`.padEnd(78) + "0.0s");
-      return {
-        out:
-          `[+] Building ${(8 + (U.hash(text) % 40) / 10).toFixed(1)}s (${total + 4}/${total + 4}) FINISHED${" ".repeat(30)}docker:default\n` +
-          lines.join("\n"),
-        image: img,
-      };
-    }
-
-    /* ------------------------------------------------------------ compose */
-    loadCompose(ctx, file) {
-      const dir = ctx.cwd;
-      const candidates = file
-        ? [ctx.resolve(file)]
-        : ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"].map(
-            (f) => dir.replace(/\/$/, "") + "/" + f,
-          );
-      const path = candidates.find((p) => ctx.vfs.isFile(p));
-      if (!path) return { error: "no configuration file provided: not found" };
-      let doc;
-      try {
-        doc = IG.yaml.parse(ctx.vfs.read(path));
-      } catch (e) {
-        return { error: `${path}: ${e.message}` };
-      }
-      if (!doc || !U.isObj(doc.services)) return { error: `${IG.VFS.base(path)}: services must be a mapping` };
-      const project = (doc.name || IG.VFS.base(IG.VFS.parent(path))).toLowerCase().replace(/[^a-z0-9_-]/g, "");
-      const services = [];
-      for (const [name, s] of Object.entries(doc.services)) {
-        if (!U.isObj(s)) return { error: `services.${name} must be a mapping` };
-        const known = [
-          "image",
-          "build",
-          "ports",
-          "environment",
-          "env_file",
-          "depends_on",
-          "restart",
-          "command",
-          "container_name",
-          "volumes",
-          "networks",
-          "healthcheck",
-          "expose",
-        ];
-        const unknown = Object.keys(s).find((k) => !known.includes(k));
-        if (unknown)
-          return { error: `validating ${path}: services.${name} additional properties '${unknown}' not allowed` };
-        const env = {};
-        if (Array.isArray(s.environment))
-          for (const kv of s.environment) {
-            const i = String(kv).indexOf("=");
-            env[String(kv).slice(0, i)] = String(kv).slice(i + 1);
-          }
-        else if (U.isObj(s.environment))
-          for (const [k, v] of Object.entries(s.environment)) env[k] = v === null ? "" : String(v);
-        const ports = (s.ports || []).map((p) => {
-          const parts = String(p).split(":");
-          return { host: Number(parts[parts.length - 2] || parts[0]), container: Number(parts[parts.length - 1]) };
-        });
-        const deps = Array.isArray(s.depends_on)
-          ? s.depends_on
-          : U.isObj(s.depends_on)
-            ? Object.keys(s.depends_on)
-            : [];
-        services.push({
-          name,
-          image: s.image,
-          build: s.build,
-          env,
-          ports,
-          deps,
-          command: s.command,
-          containerName: s.container_name,
-        });
-      }
-      // order by depends_on
-      const ordered = [],
-        seen = new Set();
-      const visit = (s) => {
-        if (seen.has(s.name)) return;
-        seen.add(s.name);
-        for (const d of s.deps) {
-          const t = services.find((x) => x.name === d);
-          if (t) visit(t);
-        }
-        ordered.push(s);
-      };
-      services.forEach(visit);
-      return { path, project, services: ordered, dir: IG.VFS.parent(path) };
-    }
-  }
-
-  /* ------------------------------------------------------------ CLI */
-  const VF = [
-    "name",
-    "p",
-    "publish",
-    "e",
-    "env",
-    "t",
-    "tag",
-    "f",
-    "file",
-    "u",
-    "username",
-    "password",
-    "tail",
-    "network",
-    "env-file",
-    "format",
-    "filter",
-    "w",
-    "workdir",
-    "platform",
-    "entrypoint",
-    "restart",
-    "n",
-  ];
-  function docker(argv, ctx) {
-    const w = ctx.world,
-      D = w.docker;
-    if (!D || !D.enabled)
-      return fail(
-        IG.t(
-          "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n\nℹ このミッションの踏み台では Docker を使いません。",
-        ),
-      );
-    if (ctx.pod)
-      return fail(
-        `OCI runtime exec failed: exec failed: unable to start container process: exec: "docker": executable file not found in $PATH: unknown`,
-        126,
-      );
-    const sub = argv[0];
-    const rest = argv.slice(1);
-    switch (sub) {
-      case undefined:
-      case "help":
-      case "--help":
-        return ok(
-          "Usage:  docker [OPTIONS] COMMAND\n\nCommon Commands:\n  run         Create and run a new container from an image\n  exec        Execute a command in a running container\n  ps          List containers\n  build       Build an image from a Dockerfile\n  pull        Download an image from a registry\n  push        Upload an image to a registry\n  images      List images\n  login       Log in to a registry\n  logout      Log out from a registry\n  version     Show the Docker version information\n  info        Display system-wide information\n\nManagement / other:\n  compose     Docker Compose (up, down, ps, logs, restart, config)\n  logs, start, stop, restart, rm, rmi, tag, inspect, network (ls, create, connect, disconnect, inspect, rm)",
-        );
-      case "version":
-        return ok(
-          "Client: Docker Engine - Community\n Version:           27.3.1\n API version:       1.47\n Go version:        go1.22.7\n\nServer: Docker Engine - Community\n Engine:\n  Version:          27.3.1\n  API version:      1.47 (minimum version 1.24)\n containerd:\n  Version:          1.7.22",
-        );
-      case "info":
-        return ok(
-          `Client: Docker Engine - Community\n Version:    27.3.1\n Context:    default\n\nServer:\n Containers: ${D.containers.length}\n  Running: ${D.containers.filter((c) => c.status === "running").length}\n  Stopped: ${D.containers.filter((c) => c.status !== "running").length}\n Images: ${D.images.length}\n Server Version: 27.3.1\n Storage Driver: overlay2\n Cgroup Driver: systemd\n Kernel Version: 5.15.0-1066-aws\n Operating System: Ubuntu 22.04.4 LTS\n Registry: https://index.docker.io/v1/${Object.keys(D.logins).length ? "\n Logged in registries: " + Object.keys(D.logins).join(", ") : ""}`,
-        );
-      case "ps": {
-        const a = U.args(rest, VF);
-        const list = D.containers.filter((c) => a.flags.a || a.flags.all || c.status === "running");
-        if (a.flags.q) return ok(list.map((c) => c.id.slice(0, 12)).join("\n"));
-        return ok(
-          U.table(
-            ["CONTAINER ID", "IMAGE", "COMMAND", "CREATED", "STATUS", "PORTS", "NAMES"],
-            list.map((c) => [
-              c.id.slice(0, 12),
-              c.imageRef,
-              `"${cmdText(c)}"`,
-              createdText(w, c.created),
-              D.statusText(c),
-              D.portsText(c),
-              c.name,
-            ]),
-          ),
-        );
-      }
-      case "images":
-      case "image": {
-        if (sub === "image" && rest[0] === "ls") rest.shift();
-        if (sub === "image" && rest[0] && rest[0] !== "ls")
-          return docker([rest[0] === "rm" ? "rmi" : rest[0], ...rest.slice(1)], ctx);
-        return ok(
-          U.table(
-            ["REPOSITORY", "TAG", "IMAGE ID", "CREATED", "SIZE"],
-            D.images
-              .slice()
-              .sort((x, y) => y.created - x.created)
-              .map((i) => {
-                const p = i.ref.lastIndexOf(":");
-                return [i.ref.slice(0, p), i.ref.slice(p + 1), i.id, createdText(w, i.created), i.meta.size || "120MB"];
-              }),
-          ),
-        );
-      }
-      case "pull": {
-        const ref = rest.find((x) => !x.startsWith("-"));
-        if (!ref) return fail('"docker pull" requires exactly 1 argument.');
-        const p = IG.images.parse(ref);
-        const r = D.pull(ref);
-        if (!r.ok)
-          return fail(
-            `Error response from daemon: ${r.reason === "notfound" ? `manifest for ${p.full} not found: manifest unknown: manifest unknown` : r.error}`,
-          );
-        w.emit(`docker pull ${p.full}`);
-        return ok(
-          `${p.tag}: Pulling from ${p.host ? p.name : "library/" + p.name}\n${U.hex(ref, 12)}: Pull complete\n${U.hex(ref + "b", 12)}: Pull complete\nDigest: ${IG.images.digest(ref)}\nStatus: Downloaded newer image for ${p.host ? p.full : p.short}\n${p.host ? p.full : "docker.io/library/" + p.short}`,
-        );
-      }
-      case "run":
-        return dockerRun(rest, ctx);
-      case "start":
-      case "stop":
-      case "restart":
-      case "kill": {
-        if (!rest.length) return fail(`"docker ${sub}" requires at least 1 argument.`);
-        const out = [];
-        for (const n of rest.filter((x) => !x.startsWith("-"))) {
-          const c = D.byName(n);
-          if (!c) return fail(`Error response from daemon: No such container: ${n}`);
-          if (sub === "stop" || sub === "kill") {
-            if (c.status === "running") {
-              c.status = "exited";
-              c.exitCode = sub === "kill" ? 137 : 0;
-              c.finishedAt = w.now();
-            }
-          } else {
-            const clash = c.ports.map((p) => D.portInUse(p.host, c)).find(Boolean);
-            if (clash)
-              return fail(
-                `Error response from daemon: driver failed programming external connectivity on endpoint ${c.name}: Bind for 0.0.0.0:${c.ports.find((p) => D.portInUse(p.host, c)).host} failed: port is already allocated\nError: failed to start containers: ${n}`,
-              );
-            c.logs = [];
-            D.start(c);
-          }
-          w.emit(`docker ${sub} ${c.name} → ${c.status}`, c.status === "running" || sub !== "start" ? "INFO" : "WARN");
-          out.push(n);
-        }
-        return ok(out.join("\n"));
-      }
-      case "rm": {
-        const a = U.args(rest, VF);
-        const out = [];
-        for (const n of a.pos) {
-          const c = D.byName(n);
-          if (!c) return fail(`Error response from daemon: No such container: ${n}`);
-          if (c.status === "running" && !a.flags.f && !a.flags.force)
-            return fail(
-              `Error response from daemon: cannot remove container "/${c.name}": container is running: stop the container before removing or force remove`,
-            );
-          D.containers = D.containers.filter((x) => x !== c);
-          out.push(n);
-        }
-        return ok(out.join("\n"));
-      }
-      case "rmi": {
-        const a = U.args(rest, VF);
-        const out = [];
-        for (const r of a.pos) {
-          const img = D.findImage(r);
-          if (!img) return fail(`Error response from daemon: No such image: ${r}`);
-          const user = D.containers.find((c) => c.imageRef === img.ref);
-          if (user && !a.flags.f)
-            return fail(
-              `Error response from daemon: conflict: unable to remove repository reference "${r}" (must force) - container ${user.id.slice(0, 12)} is using its referenced image ${img.id}`,
-            );
-          D.images = D.images.filter((i) => i !== img);
-          out.push(`Untagged: ${img.ref}`, `Deleted: sha256:${U.hex("sha" + img.id, 64)}`);
-        }
-        return ok(out.join("\n"));
-      }
-      case "logs": {
-        const a = U.args(rest, VF);
-        const c = D.byName(a.pos[0] || "");
-        if (!c) return fail(`Error response from daemon: No such container: ${a.pos[0] || ""}`);
-        let lines = c.logs.concat(c.access);
-        const tail = U.first(a.flags.tail || a.flags.n);
-        if (tail) lines = lines.slice(-Number(tail));
-        return ok(
-          lines.join("\n") + (a.flags.f ? IG.t("\nℹ -f（フォロー）は未対応のため現在までのログを表示しました。") : ""),
-        );
-      }
-      case "inspect": {
-        const a = U.args(rest, VF);
-        const n = a.pos[0];
-        if (!n) return fail('"docker inspect" requires at least 1 argument.');
-        const fmt = U.first(a.flags.f || a.flags.format);
-        const show = (obj) => (fmt ? goTemplate(fmt, obj) : ok(JSON.stringify([obj], null, 4)));
-        const c = D.byName(n);
-        if (c)
-          return show({
-            Id: c.id,
-            Created: new Date(c.created).toISOString(),
-            State: { Status: c.status, Running: c.status === "running", ExitCode: c.exitCode || 0 },
-            Image: "sha256:" + U.hex("sha" + c.meta.imageId, 64),
-            Name: "/" + c.name,
-            Config: {
-              Image: c.imageRef,
-              Env: Object.entries(c.env).map(([k, v]) => `${k}=${v}`),
-              Cmd: c.cmd.length ? c.cmd : c.meta.cmd || null,
-              ExposedPorts: c.meta.port ? { [`${c.meta.port}/tcp`]: {} } : {},
-            },
-            NetworkSettings: {
-              Networks: Object.fromEntries(D.netsOf(c).map((n) => [n, { IPAddress: D.ipOf(c, n) }])),
-              Ports: Object.fromEntries(
-                c.ports.map((p) => [`${p.container}/tcp`, [{ HostIp: "0.0.0.0", HostPort: String(p.host) }]]),
-              ),
-            },
-          });
-        const img = D.findImage(n || "");
-        if (img)
-          return show({
-            Id: "sha256:" + U.hex("sha" + img.id, 64),
-            RepoTags: [img.ref],
-            Created: new Date(img.created).toISOString(),
-            Config: {
-              Env: Object.entries(img.meta.env || {}).map(([k, v]) => `${k}=${v}`),
-              Cmd: img.meta.cmd || null,
-              ExposedPorts: img.meta.expose || img.meta.port ? { [`${img.meta.expose || img.meta.port}/tcp`]: {} } : {},
-              User: img.meta.root === false ? "101" : "",
-            },
-          });
-        return fail(`Error: No such object: ${n}`);
-      }
-      case "exec": {
-        const a = U.args(rest, VF);
-        const c = D.byName(a.pos[0] || "");
-        if (!c) return fail(`Error response from daemon: No such container: ${a.pos[0] || ""}`);
-        if (c.status !== "running") return fail(`Error response from daemon: container ${c.id} is not running`);
-        const cmd = a.pos.slice(1);
-        if (!cmd.length) return fail('"docker exec" requires at least 2 arguments.');
-        if (/^(\/bin\/)?(ba)?sh$/.test(cmd[0]) && cmd.length === 1)
-          return fail(
-            IG.t(`ℹ 対話シェルは未対応です。例: docker exec {0} env / docker exec {1} curl -s http://localhost:{2}/`, {
-              0: c.name,
-              1: c.name,
-              2: c.rt.port,
-            }),
-          );
-        return ctx.shell.runArgv(cmd[0] === "sh" && cmd[1] === "-c" ? IG.shellWords(cmd.slice(2).join(" ")) : cmd, {
-          container: { name: c.name, env: c.env },
-        });
-      }
-      case "tag": {
-        const [src, dst] = rest;
-        if (!src || !dst) return fail('"docker tag" requires exactly 2 arguments.');
-        const img = D.findImage(src);
-        if (!img) return fail(`Error response from daemon: No such image: ${src}`);
-        D.addLocal(dst, U.clone(img.meta), img.created).id = img.id;
-        return ok("");
-      }
-      case "login": {
-        const a = U.args(rest, VF);
-        const host = a.pos[0] || "docker.io";
-        const u = U.first(a.flags.u || a.flags.username);
-        let p = U.first(a.flags.p || a.flags.password);
-        if (a.flags["password-stdin"]) p = (ctx.stdin || "").trim();
-        if (!u || !p)
-          return fail(
-            IG.t(
-              "ℹ 対話入力は未対応です。docker login <registry> -u <user> -p <password>（または --password-stdin）を使ってください。",
-            ),
-          );
-        const warn =
-          a.flags.p || a.flags.password
-            ? "WARNING! Using --password via the CLI is insecure. Use --password-stdin.\n"
-            : "";
-        if (w.harbor && host === w.harbor.host) {
-          if (!w.harbor.auth(u, p))
-            return fail(
-              `${warn}Error response from daemon: Get "https://${host}/v2/": unauthorized: authentication required`,
-            );
-          D.logins[host] = { username: u, password: p };
-          w.emit(`docker login ${host} as ${u}`);
-          return ok(
-            `${warn}WARNING! Your password will be stored unencrypted in /home/operator/.docker/config.json.\nConfigure a credential helper to remove this warning. See\nhttps://docs.docker.com/engine/reference/commandline/login/#credential-stores\n\nLogin Succeeded`,
-          );
-        }
-        return fail(
-          IG.t(
-            `{0}Error response from daemon: Get "https://{1}/v2/": dial tcp: lookup {2}: no such host\n\nℹ この訓練環境はインターネットに出られません。社内レジストリ（Harbor）を使ってください。`,
-            { 0: warn, 1: host === "docker.io" ? "registry-1.docker.io" : host, 2: host },
-          ),
-        );
-      }
-      case "logout": {
-        const host = rest[0] || "docker.io";
-        delete D.logins[host];
-        return ok(`Removing login credentials for ${host}`);
-      }
-      case "push": {
-        const ref = rest.find((x) => !x.startsWith("-"));
-        if (!ref) return fail('"docker push" requires exactly 1 argument.');
-        const img = D.findImage(ref);
-        const p = IG.images.parse(ref);
-        if (!img)
-          return fail(
-            `An image does not exist locally with the tag: ${p.host ? p.full.replace(/:latest$/, "") : p.name}`,
-          );
-        if (!p.host)
-          return fail(
-            IG.t(
-              `The push refers to repository [docker.io/library/{0}]\n{1}: Preparing\ndenied: requested access to the resource is denied\n\nℹ Docker Hub ではなく社内レジストリに push するには、先に docker tag で <registry>/<project>/<repo>:<tag> 形式の名前を付けます。`,
-              { 0: p.name, 1: U.hex(ref, 12) },
-            ),
-          );
-        if (!w.harbor || p.host !== w.harbor.host)
-          return fail(
-            `The push refers to repository [${p.host}/${p.name}]\nGet "https://${p.host}/v2/": dial tcp: lookup ${p.host}: no such host`,
-          );
-        const r = w.harbor.push(p, D.logins[p.host], img.meta);
-        const layers = [U.hex(ref + "l1", 12), U.hex(ref + "l2", 12), U.hex(img.meta.base || "base", 12)];
-        if (!r.ok)
-          return fail(
-            `The push refers to repository [${p.host}/${p.name}]\n${layers.map((l) => l + ": Preparing").join("\n")}\n${r.error}`,
-          );
-        w.emit(`docker push ${p.full} (${r.digest.slice(0, 19)}…)`);
-        return ok(
-          `The push refers to repository [${p.host}/${p.name}]\n${layers.map((l, i) => l + (i === 2 && r.mounted ? ": Mounted from library/base" : ": Pushed")).join("\n")}\n${p.tag}: digest: ${r.digest} size: 1789`,
-        );
-      }
-      case "build":
-      case "buildx": {
-        const args = sub === "buildx" ? rest.slice(1) : rest;
-        const a = U.args(args, VF);
-        const ctxPath = a.pos[0];
-        if (!ctxPath)
-          return fail(
-            "ERROR: \"docker buildx build\" requires exactly 1 argument.\nSee 'docker buildx build --help'.\n\nUsage:  docker buildx build [OPTIONS] PATH | URL | -",
-          );
-        const dir = ctx.resolve(ctxPath);
-        if (!ctx.vfs.isDir(dir)) return fail(`ERROR: unable to prepare context: path "${ctxPath}" not found`);
-        const df = U.first(a.flags.f || a.flags.file);
-        const tag = U.first(a.flags.t || a.flags.tag);
-        const r = D.build(dir, df ? ctx.resolve(df) : dir.replace(/\/$/, "") + "/Dockerfile", tag, ctx.vfs);
-        if (r.error) return fail(r.error);
-        w.emit(`docker build → ${tag || "<none>"}`);
-        return ok(r.out);
-      }
-      case "network":
-        return network(rest, ctx);
-      case "compose":
-        return compose(rest, ctx);
-      case "stats":
-      case "top":
-      case "system":
-        return fail(IG.t(`ℹ docker {0} はこのシミュレータでは未対応です。`, { 0: sub }));
-      default:
-        return fail(`docker: '${sub}' is not a docker command.\nSee 'docker --help'`);
-    }
-  }
-
-  function cmdText(c) {
-    const parts = c.cmd.length
-      ? c.cmd
-      : c.meta.cmd ||
-        (c.meta.kind === "web" ? ["/docker-entrypoint.…"] : c.meta.kind === "db" ? ["docker-entrypoint.s…"] : ["sh"]);
-    const t = parts.join(" ");
-    return t.length > 22 ? t.slice(0, 21) + "…" : t;
-  }
-  function createdText(w, at) {
-    const s = Math.max(1, Math.floor((w.now() - at) / 1000));
-    return s < 60
-      ? `${s} seconds ago`
-      : s < 3600
-        ? `${Math.floor(s / 60)} minutes ago`
-        : s < 172800
-          ? `${Math.floor(s / 3600)} hours ago`
-          : `${Math.floor(s / 86400)} days ago`;
-  }
-
-  // `docker inspect -f`: the parts of Go's template language people type ({{.A.B}}, {{json .A}}, {{range $k, $v := .A}}{{$k}}{{end}})
-  function goTemplate(fmt, obj) {
-    const get = (path, scope) => {
-      if (path === ".") return scope.dot;
-      if (/^\$\w+$/.test(path)) return scope.vars[path];
-      let v = /^\$\w+\./.test(path) ? scope.vars[path.split(".")[0]] : scope.dot;
-      for (const k of path
-        .replace(/^\$\w+/, "")
-        .split(".")
-        .filter(Boolean))
-        v = v == null ? undefined : v[k];
-      return v;
-    };
-    const str = (v) =>
-      v === undefined
-        ? "<no value>"
-        : v === null
-          ? "<nil>"
-          : typeof v === "object"
-            ? Array.isArray(v)
-              ? `[${v.join(" ")}]`
-              : `map[${Object.entries(v)
-                  .map(([k, x]) => `${k}:${str(x)}`)
-                  .join(" ")}]`
-            : String(v);
-    const toks = fmt.split(/(\{\{-?\s*[\s\S]*?\s*-?\}\})/);
-    const run = (i, scope, out) => {
-      for (; i < toks.length; i++) {
-        const t = toks[i];
-        const m = t.match(/^\{\{-?\s*([\s\S]*?)\s*-?\}\}$/);
-        if (!m) {
-          out.push(t);
-          continue;
-        }
-        const e = m[1];
-        if (e === "end") return i;
-        const r = e.match(/^range\s+(?:(\$\w+)\s*,\s*(\$\w+)\s*:=\s*)?(\S+)$/);
-        if (r) {
-          const coll = get(r[3], scope) || {};
-          let endAt = null;
-          const entries = Array.isArray(coll) ? coll.map((v, k) => [k, v]) : Object.entries(coll);
-          if (!entries.length) endAt = run(i + 1, scope, []);
-          for (const [k, v] of entries) {
-            const vars = Object.assign({}, scope.vars);
-            if (r[1]) vars[r[1]] = k;
-            if (r[2]) vars[r[2]] = v;
-            endAt = run(i + 1, { dot: v, vars }, out);
-          }
-          if (endAt === null || endAt >= toks.length) throw new Error("unexpected EOF");
-          i = endAt;
-          continue;
-        }
-        const j = e.match(/^json\s+(\S+)$/);
-        if (j) out.push(JSON.stringify(get(j[1], scope) === undefined ? null : get(j[1], scope)));
-        else if (/^(\.|\$)[\w.$]*$/.test(e)) out.push(str(get(e, scope)));
-        else throw new Error(`function "${e.split(/\s/)[0]}" not defined`);
-      }
-      return i;
-    };
-    try {
-      const out = [];
-      const end = run(0, { dot: obj, vars: { $: obj } }, out);
-      if (end < toks.length) throw new Error("unexpected {{end}}");
-      return ok(out.join(""));
-    } catch (e) {
-      return fail(`template parsing error: template: :1: ${e.message}`);
-    }
-  }
-
-  // docker network ls / create / rm / inspect / connect / disconnect (bridge driver only)
-  function network(rest, ctx) {
-    const w = ctx.world,
-      D = w.docker;
-    const sub = rest[0];
-    const pa = U.args(rest.slice(1), VF);
-    const args = pa.pos;
-    const fmt = U.first(pa.flags.f || pa.flags.format);
-    const builtin = (n) => ["bridge", "host", "none"].includes(n);
-    const id = (n) => U.hex("netfull" + n, 64).slice(0, 12);
-    const find = (n) => D.networks.find((x) => x === n || (n.length >= 3 && id(x).startsWith(n))) || null;
-    const members = (n) => D.containers.filter((c) => D.netsOf(c).includes(n));
-    const usage =
-      "Usage:  docker network COMMAND\n\nManage networks\n\nCommands:\n  connect     Connect a container to a network\n  create      Create a network\n  disconnect  Disconnect a container from a network\n  inspect     Display detailed information on one or more networks\n  ls          List networks\n  rm          Remove one or more networks\n\nRun 'docker network COMMAND --help' for more information on a command.";
-    switch (sub) {
-      case "ls":
-      case "list":
-        return ok(
-          U.table(
-            ["NETWORK ID", "NAME", "DRIVER", "SCOPE"],
-            D.networks.map((n) => [id(n), n, n === "host" ? "host" : n === "none" ? "null" : "bridge", "local"]),
-          ),
-        );
-      case "create": {
-        const n = args[0];
-        if (!n || args.length > 1)
-          return fail(`"docker network create" requires exactly 1 argument.\nSee 'docker network create --help'.`);
-        if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(n))
-          return fail(`Error response from daemon: invalid name ("${n}"), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed`);
-        if (D.networks.includes(n)) return fail(`Error response from daemon: network with name ${n} already exists`);
-        D.networks.push(n);
-        w.emit(`docker network create ${n}`);
-        return ok(U.hex("netfull" + n, 64));
-      }
-      case "rm":
-      case "remove": {
-        if (!args.length)
-          return fail(`"docker network rm" requires at least 1 argument.\nSee 'docker network rm --help'.`);
-        const out = [];
-        for (const a of args) {
-          const n = find(a);
-          if (!n) return fail(out.concat(`Error response from daemon: network ${a} not found`).join("\n"));
-          if (builtin(n))
-            return fail(
-              out.concat(`Error response from daemon: ${n} is a pre-defined network and cannot be removed`).join("\n"),
-            );
-          const used = members(n).filter((c) => c.status === "running");
-          if (used.length)
-            return fail(
-              out
-                .concat(
-                  `Error response from daemon: error while removing network: network ${n} id ${id(n)} has active endpoints`,
-                )
-                .join("\n"),
-            );
-          D.networks = D.networks.filter((x) => x !== n);
-          for (const c of members(n)) {
-            if (c.network === n) c.network = "bridge";
-            c.extraNets = (c.extraNets || []).filter((x) => x !== n);
-          }
-          out.push(a);
-        }
-        return ok(out.join("\n"));
-      }
-      case "inspect": {
-        if (!args.length)
-          return fail(`"docker network inspect" requires at least 1 argument.\nSee 'docker network inspect --help'.`);
-        const res = [];
-        for (const a of args) {
-          const n = find(a);
-          if (!n) return fail(`[]\nError response from daemon: network ${a} not found`);
-          const k = Math.max(0, D.networks.indexOf(n) - 2);
-          res.push({
-            Name: n,
-            Id: U.hex("netfull" + n, 64),
-            Scope: "local",
-            Driver: n === "host" ? "host" : n === "none" ? "null" : "bridge",
-            IPAM:
-              n === "host" || n === "none"
-                ? { Config: [] }
-                : { Config: [{ Subnet: `172.${17 + k}.0.0/16`, Gateway: `172.${17 + k}.0.1` }] },
-            Containers: Object.fromEntries(
-              members(n)
-                .filter((c) => c.status === "running")
-                .map((c) => [c.id, { Name: c.name, IPv4Address: D.ipOf(c, n) + "/16" }]),
-            ),
-            Options: n === "bridge" ? { "com.docker.network.bridge.default_bridge": "true" } : {},
-          });
-        }
-        if (fmt) {
-          const outs = res.map((o) => goTemplate(fmt, o));
-          const bad = outs.find((o) => o.err);
-          return bad || ok(outs.map((o) => o.out).join("\n"));
-        }
-        return ok(JSON.stringify(res, null, 4));
-      }
-      case "connect":
-      case "disconnect": {
-        if (args.length !== 2)
-          return fail(`"docker network ${sub}" requires exactly 2 arguments.\nSee 'docker network ${sub} --help'.`);
-        const n = find(args[0]);
-        if (!n) return fail(`Error response from daemon: network ${args[0]} not found`);
-        const c = D.byName(args[1]);
-        if (!c) return fail(`Error response from daemon: No such container: ${args[1]}`);
-        const on = D.netsOf(c).includes(n);
-        if (sub === "connect") {
-          if (on)
-            return fail(`Error response from daemon: endpoint with name ${c.name} already exists in network ${n}`);
-          if (n === "host" || D.netsOf(c).includes("host") || n === "none" || D.netsOf(c).includes("none"))
-            return fail(
-              `Error response from daemon: container cannot be disconnected from host network or connected to host network`,
-            );
-          c.extraNets = (c.extraNets || []).concat(n);
-        } else {
-          if (!on)
-            return fail(`Error response from daemon: container ${c.id.slice(0, 12)} is not connected to network ${n}`);
-          if (c.network === n) {
-            const rest2 = c.extraNets || [];
-            c.network = rest2[0] || "none";
-            c.extraNets = rest2.slice(1);
-          } else c.extraNets = (c.extraNets || []).filter((x) => x !== n);
-        }
-        w.emit(`docker network ${sub} ${n} ${c.name}`);
-        return ok("");
-      }
-      case undefined:
-      case "--help":
-      case "help":
-        return ok(usage);
-      default:
-        return fail(`docker network: '${sub}' is not a docker command.\nSee 'docker network --help'`);
-    }
-  }
-
-  function dockerRun(rest, ctx) {
-    const w = ctx.world,
-      D = w.docker;
-    // options stop at the image name
-    const opts = [],
-      cmd = [];
-    let image = null;
-    for (let i = 0; i < rest.length; i++) {
-      const x = rest[i];
-      if (image) {
-        cmd.push(x);
-        continue;
-      }
-      if (x.startsWith("-")) {
-        opts.push(x);
-        const key = x.replace(/^-+/, "").split("=")[0];
-        if (
-          !x.includes("=") &&
-          [
-            "name",
-            "p",
-            "publish",
-            "e",
-            "env",
-            "network",
-            "env-file",
-            "restart",
-            "w",
-            "workdir",
-            "entrypoint",
-            "platform",
-            "v",
-            "volume",
-            "m",
-            "memory",
-          ].includes(key)
-        )
-          opts.push(rest[++i]);
-        continue;
-      }
-      image = x;
-    }
-    if (!image) return fail("\"docker run\" requires at least 1 argument.\nSee 'docker run --help'.");
-    const a = U.args(opts, VF.concat(["v", "volume", "m", "memory"]));
-    const name =
-      U.first(a.flags.name) ||
-      ["eager", "quirky", "brave", "calm", "zen"][U.hash(image + D.seq) % 5] +
-        "_" +
-        ["turing", "hopper", "lovelace", "ritchie", "torvalds"][U.hash(image + D.seq + 1) % 5];
-    if (D.containers.find((c) => c.name === name)) {
-      const ex = D.containers.find((c) => c.name === name);
-      return fail(
-        `docker: Error response from daemon: Conflict. The container name "/${name}" is already in use by container "${ex.id}". You have to remove (or rename) that container to be able to reuse that name.\nSee 'docker run --help'.`,
-      );
-    }
-    const ports = [];
-    for (const p of U.list(a.flags.p || a.flags.publish)) {
-      const parts = String(p).split(":");
-      if (parts.length < 2 || parts.some((x) => !/^\d+$/.test(x.replace("/tcp", ""))))
-        return fail(
-          IG.t(
-            `docker: invalid publish opts format (should be name=value but no = found)\nℹ -p <ホスト側ポート>:<コンテナ側ポート> の形式で指定します（例: -p 8080:80）`,
-          ),
-        );
-      ports.push({
-        host: Number(parts[parts.length - 2]),
-        container: Number(parts[parts.length - 1].replace("/tcp", "")),
-      });
-    }
-    const env = {};
-    for (const kv of U.list(a.flags.e || a.flags.env)) {
-      const i = kv.indexOf("=");
-      if (i < 0) continue;
-      env[kv.slice(0, i)] = kv.slice(i + 1);
-    }
-    for (const f of U.list(a.flags["env-file"])) {
-      const content = ctx.vfs.read(ctx.resolve(f));
-      if (content === undefined) return fail(`docker: open ${f}: no such file or directory.`);
-      for (const line of content.split("\n")) {
-        const m = line.match(/^\s*([A-Za-z_]\w*)=(.*)$/);
-        if (m) env[m[1]] = m[2];
-      }
-    }
-    const net = U.first(a.flags.network) || "bridge";
-    if (!D.networks.includes(net))
-      return fail(`docker: Error response from daemon: network ${net} not found.\nSee 'docker run --help'.`, 125);
-    const out = [];
-    let img = D.findImage(image);
-    if (!img) {
-      const p = IG.images.parse(image);
-      out.push(`Unable to find image '${p.host ? p.full : p.short}' locally`);
-      const r = D.pull(image);
-      if (!r.ok)
-        return fail(
-          out
-            .concat(
-              `docker: Error response from daemon: ${r.reason === "notfound" ? `manifest for ${p.full} not found: manifest unknown: manifest unknown` : r.error}.\nSee 'docker run --help'.`,
-            )
-            .join("\n"),
-        );
-      out.push(
-        `${p.tag}: Pulling from ${p.host ? p.name : "library/" + p.name}`,
-        `${U.hex(image, 12)}: Pull complete`,
-        `Digest: ${IG.images.digest(image)}`,
-        `Status: Downloaded newer image for ${p.host ? p.full : p.short}`,
-      );
-      img = r.image;
-    }
-    for (const p of ports) {
-      const clash = D.portInUse(p.host);
-      if (clash) {
-        const c = D.create({ name, image: img, env, ports, network: net, cmd });
-        return fail(
-          out
-            .concat(
-              `${c.id}\ndocker: Error response from daemon: driver failed programming external connectivity on endpoint ${name} (${U.hex(name, 64)}): Bind for 0.0.0.0:${p.host} failed: port is already allocated.`,
-            )
-            .join("\n"),
-        );
-      }
-    }
-    const c = D.create({ name, image: img, env, ports, network: net, cmd });
-    D.start(c);
-    w.emit(
-      `docker run ${name} (${img.ref}) → ${c.status}`,
-      c.status === "running" || c.meta.kind === "tool" ? "INFO" : "WARN",
-    );
-    if (a.flags.rm && c.status !== "running") D.containers = D.containers.filter((x) => x !== c);
-    if (!a.flags.d && !a.flags.detach) {
-      if (c.meta.kind === "tool") {
-        if (cmd.length) {
-          const r = ctx.shell.runArgv(cmd, { container: { name: c.name, env: c.env } });
-          return { out: out.concat(r.out).filter(Boolean).join("\n"), code: r.code };
-        }
-        return ok(out.join("\n"));
-      }
-      if (c.status !== "running") return { out: out.concat(c.logs).join("\n"), code: c.exitCode };
-      return ok(
-        out
-          .concat(
-            c.logs,
-            "",
-            IG.t(
-              `ℹ フォアグラウンド実行はシミュレータでは保持できないため、バックグラウンド（-d 相当）で起動しました。`,
-            ),
-          )
-          .join("\n"),
-      );
-    }
-    return ok(out.concat(c.id).join("\n"));
-  }
-
-  function compose(rest, ctx) {
-    const w = ctx.world,
-      D = w.docker;
-    const a = U.args(rest, VF);
-    const sub = a.pos[0];
-    if (!sub)
-      return ok(
-        "Usage:  docker compose [OPTIONS] COMMAND\n\nCommands:\n  up        Create and start containers (-d)\n  down      Stop and remove containers, networks\n  ps        List containers (-a for all)\n  logs      View output from containers\n  restart   Restart service containers\n  config    Parse, resolve and render compose file",
-      );
-    const cfg = D.loadCompose(ctx, U.first(a.flags.f || a.flags.file));
-    if (cfg.error) return fail(cfg.error);
-    const net = `${cfg.project}_default`;
-    const cname = (s) => s.containerName || `${cfg.project}-${s.name}-1`;
-    const mine = () => D.containers.filter((c) => c.project === cfg.project);
-    const only = a.pos.slice(1);
-    const targets = cfg.services.filter((s) => !only.length || only.includes(s.name));
-    switch (sub) {
-      case "config":
-        return ok(
-          IG.yaml
-            .stringify({
-              name: cfg.project,
-              services: Object.fromEntries(
-                cfg.services.map((s) => [
-                  s.name,
-                  Object.assign(
-                    {},
-                    s.image ? { image: s.image } : { build: s.build },
-                    Object.keys(s.env).length ? { environment: s.env } : {},
-                    s.ports.length
-                      ? {
-                          ports: s.ports.map((p) => ({
-                            mode: "ingress",
-                            target: p.container,
-                            published: String(p.host),
-                            protocol: "tcp",
-                          })),
-                        }
-                      : {},
-                    s.deps.length ? { depends_on: s.deps } : {},
-                  ),
-                ]),
-              ),
-              networks: { default: { name: net } },
-            })
-            .trimEnd(),
-        );
-      case "up": {
-        const lines = [],
-          kept = new Set();
-        if (!D.networks.includes(net)) {
-          D.networks.push(net);
-          lines.push(` ✔ Network ${net}  Created`);
-        }
-        for (const s of targets) {
-          let img;
-          if (s.build) {
-            const dir = IG.VFS.norm(typeof s.build === "string" ? s.build : s.build.context || ".", cfg.dir);
-            const r = D.build(
-              dir,
-              dir.replace(/\/$/, "") + "/" + ((s.build && s.build.dockerfile) || "Dockerfile"),
-              s.image || `${cfg.project}-${s.name}`,
-              ctx.vfs,
-            );
-            if (r.error) return fail(r.error);
-            img = r.image;
-          } else {
-            img = D.findImage(s.image);
-            if (!img) {
-              const r = D.pull(s.image);
-              if (!r.ok)
-                return fail(
-                  `${lines.join("\n")}\n ✘ ${s.name} Error  ${r.error}\nError response from daemon: pull access denied for ${s.image}`,
-                );
-              img = r.image;
-              lines.push(` ✔ ${s.name} Pulled`);
-            }
-          }
-          const existing = D.containers.find((c) => c.name === cname(s));
-          const same =
-            existing &&
-            existing.imageRef === img.ref &&
-            JSON.stringify(existing.env) === JSON.stringify(Object.assign({}, img.meta.env || {}, s.env)) &&
-            JSON.stringify(existing.ports) === JSON.stringify(s.ports);
-          if (same && existing.status === "running") {
-            lines.push(` ✔ Container ${cname(s)}  Running`);
-            kept.add(cname(s));
-            continue;
-          }
-          if (existing) D.containers = D.containers.filter((c) => c !== existing);
-          for (const p of s.ports) {
-            const clash = D.portInUse(p.host);
-            if (clash)
-              return fail(
-                `${lines.join("\n")}\nError response from daemon: driver failed programming external connectivity on endpoint ${cname(s)}: Bind for 0.0.0.0:${p.host} failed: port is already allocated`,
-              );
-          }
-          const c = D.create({
-            name: cname(s),
-            image: img,
-            env: s.env,
-            ports: s.ports,
-            network: net,
-            project: cfg.project,
-            service: s.name,
-            cmd: s.command ? [].concat(s.command) : [],
-          });
-          D.start(c);
-          lines.push(` ✔ Container ${cname(s)}  ${existing ? "Recreated" : "Created"}`);
-        }
-        const started = targets.map((s) => D.byName(cname(s))).filter(Boolean);
-        started.filter((c) => !kept.has(c.name)).forEach((c) => lines.push(` ✔ Container ${c.name}  Started`));
-        w.emit(
-          `docker compose up (${cfg.project}): ${started.map((c) => `${c.service}=${c.status}`).join(", ")}`,
-          started.every((c) => c.status === "running") ? "INFO" : "WARN",
-        );
-        const head = `[+] Running ${lines.length}/${lines.length}`;
-        let txt = [head, ...lines].join("\n");
-        if (!a.flags.d && !a.flags.detach)
-          txt += IG.t(
-            "\nℹ フォアグラウンド実行は保持できないため -d 相当で起動しました。ログは docker compose logs で確認できます。",
-          );
-        return ok(txt);
-      }
-      case "down": {
-        const cs = mine();
-        D.containers = D.containers.filter((c) => c.project !== cfg.project);
-        D.networks = D.networks.filter((n) => n !== net);
-        return ok(
-          `[+] Running ${cs.length + 1}/${cs.length + 1}\n${cs.map((c) => ` ✔ Container ${c.name}  Removed`).join("\n")}\n ✔ Network ${net}  Removed`,
-        );
-      }
-      case "ps": {
-        const cs = mine().filter((c) => a.flags.a || a.flags.all || c.status === "running");
-        return ok(
-          U.table(
-            ["NAME", "IMAGE", "COMMAND", "SERVICE", "CREATED", "STATUS", "PORTS"],
-            cs.map((c) => [
-              c.name,
-              c.imageRef,
-              `"${cmdText(c)}"`,
-              c.service,
-              createdText(w, c.created),
-              D.statusText(c),
-              D.portsText(c),
-            ]),
-          ),
-        );
-      }
-      case "logs": {
-        const cs = mine().filter((c) => !only.length || only.includes(c.service));
-        if (!cs.length) return ok("");
-        const width = Math.max(...cs.map((c) => c.name.length));
-        return ok(cs.flatMap((c) => c.logs.concat(c.access).map((l) => `${c.name.padEnd(width)}  | ${l}`)).join("\n"));
-      }
-      case "restart":
-      case "start":
-      case "stop": {
-        const cs = mine().filter((c) => !only.length || only.includes(c.service));
-        for (const c of cs) {
-          if (sub === "stop") {
-            c.status = "exited";
-            c.exitCode = 0;
-          } else {
-            c.logs = [];
-            D.start(c);
-          }
-        }
-        return ok(
-          `[+] ${sub === "stop" ? "Stopping" : "Restarting"} ${cs.length}/${cs.length}\n${cs.map((c) => ` ✔ Container ${c.name}  ${sub === "stop" ? "Stopped" : "Started"}`).join("\n")}`,
-        );
-      }
-      default:
-        return fail(`unknown docker command: "compose ${sub}"`);
+      const net = this.netsOf(target).find((n) => nets.includes(n));
+      return this.reach(target, req.port, req, this.ipOf(from, net) || "172.17.0.1") || refused;
     }
   }
 
   IG.Docker = Docker;
-  IG.commands.docker = docker;
-  IG.commands["docker-compose"] = (argv, ctx) => compose(argv, ctx);
-  IG.dockerVerbs = [
-    "run",
-    "ps",
-    "images",
-    "pull",
-    "push",
-    "build",
-    "tag",
-    "login",
-    "logout",
-    "logs",
-    "exec",
-    "start",
-    "stop",
-    "restart",
-    "rm",
-    "rmi",
-    "inspect",
-    "compose",
-    "version",
-    "info",
-    "network",
-  ];
+  IG.docker = { duration, size, bytes, layers, digestOf, commandText, DATA };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));
