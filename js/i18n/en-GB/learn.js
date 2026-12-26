@@ -2070,6 +2070,7 @@ IG.i18n.add({
   "このゲームはインフラ運用が中心です。AI / ML / データ系の試験はドメインを掲載し、該当する基礎分野だけ対策できます。": "This game centres on infrastructure operations. AI / ML / data exams list their domains, and only the matching foundation topics can be practised.",
   "旧 SysOps Administrator - Associate": "Formerly SysOps Administrator - Associate",
   "2026-12-31 に提供終了予定（公式告知）": "Due to be retired on 2026-12-31 (official announcement)",
+  "2026-12-31 に提供終了（公式告知）": "Retired on 2026-12-31 (official announcement)",
   "AI 分野はこのゲームの範囲外（地図のみ）": "AI topics are outside this game's scope (map only)",
   "ベータ試験。ビジネス戦略が中心でこのゲームの範囲外": "A beta exam. Centred on business strategy, so outside this game's scope",
   "GenAI アプリ開発。このゲームは基盤・運用の周辺のみ": "GenAI app development. This game covers only the platform and operations around it",

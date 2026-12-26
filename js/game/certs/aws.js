@@ -127,7 +127,10 @@ IG.registerCerts({
       org: "AWS",
       level: "specialty",
       url: "https://docs.aws.amazon.com/aws-certification/latest/advanced-networking-specialty-01/advanced-networking-specialty-01.html",
-      note: "2026-12-31 に提供終了予定（公式告知）",
+      note:
+        Date.now() < Date.UTC(2027, 0, 1)
+          ? "2026-12-31 に提供終了予定（公式告知）"
+          : "2026-12-31 に提供終了（公式告知）",
       domains: [
         { name: "Network Design", weight: 30, units: ["aws:3", "aws:#netadv", "aws:5"] },
         { name: "Network Implementation", weight: 26, units: ["aws:3", "aws:#netadv"] },

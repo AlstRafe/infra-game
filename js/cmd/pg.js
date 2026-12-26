@@ -116,6 +116,23 @@
       }
     }
     if (o.bad === undefined) {
+      // psql "host=db01 port=5432 user=app dbname=shop", also after -d
+      if (o.db && /^postgres(ql)?:\/\/|^\w+ *=/.test(o.db)) {
+        pos.unshift(o.db);
+        o.db = undefined;
+      }
+      if (/^\w+ *=/.test(pos[0] || ""))
+        for (const [, k, v] of pos.shift().matchAll(/(\w+) *= *('(?:[^'\\]|\\.)*'|\S*)/g)) {
+          const key = {
+            host: "host",
+            hostaddr: "host",
+            port: "port",
+            user: "user",
+            password: "password",
+            dbname: "db",
+          }[k];
+          if (key && o[key] === undefined) o[key] = v.replace(/^'(.*)'$/s, "$1").replace(/\\(.)/g, "$1");
+        }
       const uri = pos.find((x) => /^postgres(ql)?:\/\//.test(x));
       if (uri) {
         const m = /^postgres(?:ql)?:\/\/(?:([^:@/]*)(?::([^@/]*))?@)?([^:/?]*)(?::(\d+))?(?:\/([^?]*))?/.exec(uri);

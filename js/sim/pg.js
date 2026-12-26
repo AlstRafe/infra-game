@@ -255,6 +255,17 @@ host    all             all             ::1/128                 scram-sha-256
     } else {
       const name = o.host;
       const local = name === "localhost" || name === "127.0.0.1" || name === from.name || name === from.ip;
+      // ssh -L 5433:localhost:5432 db01: the connection goes on from the tunnel's other end
+      const hole = local && IG.tunnelAt && IG.tunnelAt(from, port);
+      if (hole) {
+        const r = connect(world, hole.from, Object.assign({}, o, { host: hole.host, port: hole.port }));
+        if (r.err)
+          r.err = r.err.replace(
+            /^(connection to server at )"[^"]*" \([^)]*\), port \d+/,
+            `$1"${name}" (127.0.0.1), port ${port}`,
+          );
+        return r;
+      }
       const ip = world.hostsFile ? world.hostsFile(from, name) : null;
       h = local
         ? from

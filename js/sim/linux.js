@@ -173,6 +173,7 @@
     "procps",
     "psmisc",
     "util-linux",
+    "uuid-runtime",
     "iproute2",
     "iputils-ping",
     "iputils-tracepath",
@@ -299,13 +300,17 @@
     "sed": "sed",
     "gawk": "awk gawk",
     "findutils": "find xargs",
+    "plocate": "locate plocate updatedb",
+    "mlocate": "locate updatedb",
+    "ncal": "cal ncal",
+    "uuid-runtime": "uuidgen",
     "tar": "tar",
     "gzip": "gzip gunzip zcat",
     "procps": "ps top free kill pgrep pkill uptime vmstat watch sysctl w pidof pmap",
     "procps-ng": "ps top free kill pgrep pkill uptime vmstat watch sysctl w pidof pmap",
     "psmisc": "killall pstree fuser",
     "util-linux":
-      "lsblk mount umount findmnt fdisk blkid dmesg su more column logger swapon swapoff mkswap wipefs partx fsck mkfs lscpu hwclock last lastb whereis ionice taskset chrt nsenter unshare wall mesg script hexdump",
+      "cal uuidgen lsblk mount umount findmnt fdisk blkid dmesg su more column logger swapon swapoff mkswap wipefs partx fsck mkfs lscpu hwclock last lastb whereis ionice taskset chrt nsenter unshare wall mesg script hexdump",
     "iproute2": "ip ss",
     "iproute": "ip ss",
     "iputils-ping": "ping",
@@ -424,6 +429,8 @@
     "policycoreutils": "restorecon sestatus setsebool semodule",
     "policycoreutils-python-utils": "semanage audit2allow audit2why",
     "audit": "ausearch aureport",
+    "auditd": "ausearch aureport",
+    "selinux-utils": "getenforce setenforce getsebool selinuxenabled matchpathcon",
     "setroubleshoot-server": "sealert",
     "openshift-clients": "oc",
     "awscli": "aws",
@@ -441,6 +448,25 @@
       (CMD_PKGS[c] = CMD_PKGS[c] || []).push(p);
     }
   CMD_PKG.tracepath = "iputils-tracepath";
+  /* Many packages have another name on the other system. */
+  const ONLY = {
+    rhel: "procps-ng iproute iputils bind-utils openssh-clients nmap-ncat cronie shadow-utils vim-minimal vim-common iptables-nft cloud-utils-growpart mtr util-linux-user NetworkManager httpd libselinux-utils audit setroubleshoot-server mlocate cri-o",
+    ubuntu:
+      "procps iproute2 iputils-ping iputils-tracepath iputils-arping bind9-dnsutils openssh-client netcat-openbsd cron login ufw apt dpkg cloud-guest-utils perl-base xxd bsdextrautils mtr-tiny network-manager netplan.io systemd-networkd locales xz-utils build-essential apache2 redis-server postgresql-client mysql-client plocate ncal uuid-runtime auditd selinux-utils",
+  };
+  const elsewhere = { rhel: new Set(ONLY.ubuntu.split(" ")), ubuntu: new Set(ONLY.rhel.split(" ")) };
+  const RED_HAT_UTIL = /^(cal|uuidgen)$/; // in util-linux only there: Ubuntu has them in ncal and uuid-runtime
+  /** The commands that a package brings on a system. */
+  const commandsIn = (pkg, os) =>
+    (PKG[pkg] || "").split(" ").filter((c) => c && !(RED_HAT_UTIL.test(c) && pkg === "util-linux" && os !== "rhel"));
+  /** The package that brings a command on a system: ps is in procps, on Red Hat in procps-ng. */
+  const packageOf = (c, os) =>
+    (CMD_PKGS[c] || []).find(
+      (p) => !elsewhere[os === "rhel" ? "rhel" : "ubuntu"].has(p) && commandsIn(p, os).includes(c),
+    );
+  const SBIN =
+    /^(useradd|usermod|userdel|groupadd|groupdel|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert)$/;
+  const binPath = (c) => (SBIN.test(c) ? "/usr/sbin/" : "/usr/bin/") + c;
   const PKG_VER = {
     "nginx": "1.24.0-2ubuntu7.1",
     "net-tools": "2.10-0.1ubuntu4",
@@ -559,7 +585,6 @@
         this.enabled[s] = true;
         this.pids[s] = ++pidSeed;
       }
-      for (const p of this.pkgs) for (const c of (PKG[p] || "").split(" ")) void c;
       this.vfs = new VFS({
         ownerFor: (p) => this.ownerFor(p),
         onMove: (moves) => IG.selinux && IG.selinux.keepOnMove(this, moves),
@@ -718,6 +743,22 @@
       for (const g of o.groups || []) if (this.groups[g]) this.groups[g].members.add(name);
       if (this.vfs && o.createHome !== false) this.makeHome(name);
       return this.users[name];
+    }
+    /** The account that a service runs as, the way its package makes it (postgres, redis). */
+    addServiceUser(svc) {
+      const name = (SVC[svc] || {}).user;
+      if (!name || this.users[name]) return;
+      const [home, shell, gecos] = {
+        postgres: ["/var/lib/postgresql", "/bin/bash", "PostgreSQL administrator,,,"],
+        redis: ["/var/lib/redis", "/usr/sbin/nologin", ""],
+      }[name] || ["/nonexistent", "/usr/sbin/nologin", ""];
+      const free = (used) => Math.max(109, ...used.filter((id) => id < 999)) + 1; // below the people's numbers
+      if (!this.groups[name])
+        this.groups[name] = { gid: free(Object.values(this.groups).map((g) => g.gid)), members: new Set() };
+      const uid = free(Object.values(this.users).map((u) => u.uid));
+      this.users[name] = { uid, gid: this.groups[name].gid, home, shell, gecos, password: "*", locked: false };
+      this.syncAccounts();
+      if (home !== "/nonexistent") this.vfs.mkdirp(home, { owner: name, group: name, mode: 0o755 });
     }
     makeHome(name) {
       const u = this.users[name];
@@ -916,10 +957,15 @@
         files["/etc/lsb-release"] =
           `DISTRIB_ID=Ubuntu\nDISTRIB_RELEASE=${this.osPretty.includes("24.04") ? "24.04" : "22.04"}\nDISTRIB_DESCRIPTION="${this.osPretty}"\n`;
       for (const [p, c] of Object.entries(files)) v.write(p, c, { mkdirs: true });
-      for (const p of ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"]) {
-        const n = v.node(p);
+      for (const [p, text] of Object.entries(IG.linux.PROC || {}))
+        Object.defineProperty(v.write(p, "", { size: 0, mode: 0o444, mkdirs: true }), "content", {
+          get: () => text(this),
+        });
+      for (const [p, minor] of Object.entries({ null: 3, zero: 5, random: 8, urandom: 9 })) {
+        const n = v.node("/dev/" + p);
         n.mode = 0o666;
         n.dev = true;
+        n.rdev = `1, ${minor}`;
       }
       const logMode = ubuntu ? { owner: "syslog", group: "adm", mode: 0o640 } : { mode: 0o600 };
       for (const p of ubuntu
@@ -1080,13 +1126,9 @@
     // /usr/bin entries for installed commands (so ls /usr/bin, which, type work)
     syncBins() {
       for (const p of this.pkgs)
-        for (const c of (PKG[p] || "").split(" ").filter(Boolean)) {
+        for (const c of commandsIn(p, this.os)) {
           if (c === "[") continue;
-          const sbin =
-            /^(useradd|usermod|userdel|groupadd|groupdel|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert)$/.test(
-              c,
-            );
-          const path = (sbin ? "/usr/sbin/" : "/usr/bin/") + c;
+          const path = binPath(c);
           if (!this.vfs.lexists(path))
             this.vfs.write(path, "\x7fELF", { mode: 0o755, size: 30000 + (U.hash(c) % 900000) });
         }
@@ -1094,6 +1136,7 @@
     hasCommand(c) {
       const ps = CMD_PKGS[c];
       if (!ps) return true; // shell builtins / unknown mapping
+      if (RED_HAT_UTIL.test(c)) return this.pkgs.has(packageOf(c, this.os));
       return ps.some((p) => this.pkgs.has(p)) || (ps.includes("gawk") && this.pkgs.has("mawk"));
     }
 
@@ -1361,6 +1404,8 @@
               svc: "docker",
             });
       }
+      // what the visitor started (nc -l &) is gone when its job has ended
+      this.listen = this.listen.filter((l) => !(l.job && l.job.done));
       for (const l of this.listen) out.push(Object.assign({ proto: "tcp", addr: "0.0.0.0" }, l));
       return out;
     }
@@ -1454,6 +1499,6 @@ alias grep='grep --color=auto'
 alias k='kubectl'
 `;
 
-  IG.linux = { Host, SVC, PKG, CMD_PKG, PKG_VER, SERVICE_OF_PKG, cidrHas, BASHRC };
+  IG.linux = { Host, SVC, PKG, CMD_PKG, PKG_VER, SERVICE_OF_PKG, cidrHas, BASHRC, commandsIn, packageOf, binPath };
   IG.Host = Host;
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

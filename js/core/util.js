@@ -140,6 +140,22 @@
       if (i === 0) return String(Math.round(n));
       return (n < 10 ? n.toFixed(1) : String(Math.round(n))) + u[i];
     },
+    /** What reading /dev/zero or /dev/urandom gives: n characters below 128, so as many bytes. */
+    device(path, n = 1 << 16) {
+      const [, kind] = /^\/dev\/(zero|u?random)$/.exec(path) || [];
+      if (!kind || !(n > 0)) return "";
+      if (kind === "zero") return "\0".repeat(Math.min(n, 1 << 26));
+      const part = Array.from({ length: Math.min(n, 1 << 16) }, () => Math.floor(Math.random() * 128));
+      const block = part.map((c) => String.fromCharCode(c)).join("");
+      return n > block.length ? block.repeat(Math.ceil(Math.min(n, 1 << 24) / block.length)).slice(0, n) : block;
+    },
+    /** A random UUID (version 4). */
+    uuid() {
+      const digits = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16));
+      digits[12] = "4";
+      digits[16] = "89ab"[Math.floor(Math.random() * 4)];
+      return digits.join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+    },
     b64(s) {
       if (typeof btoa === "function") return btoa(unescape(encodeURIComponent(s)));
       return Buffer.from(s, "utf8").toString("base64");

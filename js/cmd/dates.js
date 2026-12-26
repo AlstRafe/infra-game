@@ -398,4 +398,72 @@
       code: 0,
     };
   };
+
+  /* ================================================================ cal, ncal */
+  const today = (text) => `\x1b[7m${text}\x1b[0m`;
+  /* One month as lines of 20 letters: `down` is ncal's way, a line for each day of the week. */
+  function monthLines(y, m, now, { down = false, monday = false, year = true }) {
+    const first = (new Date(Date.UTC(y, m, 1)).getUTCDay() + (monday ? 6 : 0)) % 7;
+    const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const at = new Date(now);
+    const isNow = (d) => at.getUTCFullYear() === y && at.getUTCMonth() === m && at.getUTCDate() === d;
+    const day = (d) => {
+      const text = d > 0 && d <= days ? String(d).padStart(2) : "  ";
+      return isNow(d) ? today(text) : text;
+    };
+    const name = MONTHS[m] + (year ? ` ${y}` : "");
+    const title = name.padStart(Math.floor((20 + name.length) / 2)).padEnd(20);
+    const heads = [...Array(7).keys()].map((i) => DAYS[(i + (monday ? 1 : 0)) % 7].slice(0, 2));
+    const rows = [...Array(6).keys()].map((w) => heads.map((_, i) => day(w * 7 + i - first + 1)));
+    if (!down) return [title, heads.join(" "), ...rows.map((r) => r.join(" "))];
+    return [title, ...heads.map((h, i) => `${h} ${rows.map((r) => r[i]).join(" ")}`)];
+  }
+  const calendar = (down) => (argv, ctx) => {
+    const fail = (text) => ({ stdout: "", stderr: `cal: ${text}\n`, code: 1 });
+    const now = ctx.world.now() + IG.zoneFor(ctx, ctx.world.now()).off * 60e3;
+    let y = new Date(now).getUTCFullYear();
+    let m = new Date(now).getUTCMonth();
+    const words = [];
+    let whole = false;
+    let three = false;
+    let monday = down;
+    for (const a of argv) {
+      if (/^-[a-zA-Z0-9]+$/.test(a))
+        for (const ch of a.slice(1)) {
+          if (ch === "y") whole = true;
+          else if (ch === "3") three = true;
+          else if (ch === "m" || ch === "M") monday = true;
+          else if (ch === "s" || ch === "S") monday = false;
+          else if (!"1hjbw".includes(ch)) return fail(`invalid option -- '${ch}'`);
+        }
+      else words.push(a);
+    }
+    if (words.length) {
+      const last = words.pop();
+      if (words.length) {
+        const word = words.pop().toLowerCase();
+        m = /^\d+$/.test(word) ? Number(word) - 1 : MONTHS.findIndex((x) => x.toLowerCase().startsWith(word));
+        if (!(m >= 0 && m < 12)) return fail(`${word} is neither a month number (1..12) nor a name`);
+      } else whole = true;
+      if (!/^\d+$/.test(last) || +last < 1 || +last > 9999) return fail(`year \`${last}' not in range 1..9999`);
+      y = Number(last);
+    }
+    const from = whole ? 0 : three ? m - 1 : m;
+    const list = Array.from({ length: whole ? 12 : three ? 3 : 1 }, (_, i) => new Date(Date.UTC(y, from + i, 1)));
+    const width = 20;
+    const plain = (t) => t.replace(/\x1b\[\d*m/g, "");
+    const lines = [];
+    if (whole) lines.push(String(y).padStart(32));
+    for (let i = 0; i < list.length; i += 3) {
+      if (i) lines.push("");
+      const months = list
+        .slice(i, i + 3)
+        .map((d) => monthLines(d.getUTCFullYear(), d.getUTCMonth(), now, { down, monday, year: !whole }));
+      for (let k = 0; k < months[0].length; k++)
+        lines.push(months.map((x) => x[k] + " ".repeat(Math.max(0, width - plain(x[k]).length))).join("  "));
+    }
+    return lines.map((l) => l.replace(/ +$/, "")).join("\n") + "\n";
+  };
+  C.cal = calendar(false);
+  C.ncal = calendar(true);
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

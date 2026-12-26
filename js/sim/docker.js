@@ -143,7 +143,7 @@
       const r = IG.runtime.respond(c.meta, req.path, { instance: c.id.slice(0, 12) });
       if (!r) return { error: "curl: (52) Empty reply from server", target: { kind: "container", name: c.name } };
       c.access.push(
-        `172.17.0.1 - - [${new Date(this.world.now()).toUTCString()}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "curl/8.5.0"`,
+        `172.17.0.1 - - [${IG.strftime("%d/%b/%Y:%T %z", this.world.now())}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "curl/8.5.0"`,
       );
       return Object.assign({ target: { kind: "container", name: c.name } }, r);
     }

@@ -2,6 +2,33 @@
   "changes": [
     {
       "day": "2026-12-26",
+      "kind": "new",
+      "pr": [52],
+      "ja": "待ち受けるプログラムとトンネルを試せます。`python3 -m http.server 8000 &`、`nc -l 9000 &`、`kubectl port-forward svc/web 8080:80 &`、`ssh -fN -L 8080:localhost:80 web01` を動かして、`curl` や `ss` で確かめられます。`cal`、`locate`、`uuidgen`、`python3 -m json.tool` も使えます。",
+      "ko": "접속을 기다리는 프로그램과 터널을 써 볼 수 있습니다. `python3 -m http.server 8000 &`, `nc -l 9000 &`, `kubectl port-forward svc/web 8080:80 &`, `ssh -fN -L 8080:localhost:80 web01`을 실행하고 `curl`이나 `ss`로 확인할 수 있습니다. `cal`, `locate`, `uuidgen`, `python3 -m json.tool`도 쓸 수 있습니다.",
+      "en-GB": "You can try programs that wait for connections, and tunnels: run `python3 -m http.server 8000 &`, `nc -l 9000 &`, `kubectl port-forward svc/web 8080:80 &` or `ssh -fN -L 8080:localhost:80 web01`, then check with `curl` and `ss`. `cal`, `locate`, `uuidgen` and `python3 -m json.tool` are there too.",
+      "zh-TW": "可以試用等待連線的程式與通道：執行 `python3 -m http.server 8000 &`、`nc -l 9000 &`、`kubectl port-forward svc/web 8080:80 &`、`ssh -fN -L 8080:localhost:80 web01`，再用 `curl` 或 `ss` 確認。`cal`、`locate`、`uuidgen`、`python3 -m json.tool` 也能用了。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "better",
+      "pr": [52],
+      "ja": "ジョブが本物のように動きます。末尾に `&` を付けたコマンドは裏で動き続け、`jobs`、`fg`、`kill %1`、`wait`、`nohup`、`disown` で扱えます。`time` と `timeout`、`diff <(…) <(…)` のような書き方も使えます。",
+      "ko": "작업(job)이 실제처럼 동작합니다. 끝에 `&`를 붙인 명령은 뒤에서 계속 실행되며 `jobs`, `fg`, `kill %1`, `wait`, `nohup`, `disown`으로 다룰 수 있습니다. `time`과 `timeout`, `diff <(…) <(…)` 같은 표기도 쓸 수 있습니다.",
+      "en-GB": "Jobs work as they do on a real server: a command with `&` at the end keeps running in the background, and `jobs`, `fg`, `kill %1`, `wait`, `nohup` and `disown` deal with it. `time`, `timeout` and forms such as `diff <(…) <(…)` work too.",
+      "zh-TW": "工作（job）的行為比照真正的伺服器。結尾加上 `&` 的指令會在背景繼續執行，可用 `jobs`、`fg`、`kill %1`、`wait`、`nohup`、`disown` 處理。也能使用 `time`、`timeout`，以及 `diff <(…) <(…)` 這類寫法。"
+    },
+    {
+      "day": "2026-12-26",
+      "kind": "fix",
+      "pr": [52],
+      "ja": "`ssh web01 ls -la /`、`tr -dc A-Za-z0-9 < /dev/urandom | head -c 16`、`dd if=a of=b`、`journalctl -u ssh`、`curl -v` の結果が本物と違っていたのを直しました。`apt install postgresql` のあと `sudo -u postgres psql` も使えます。",
+      "ko": "`ssh web01 ls -la /`, `tr -dc A-Za-z0-9 < /dev/urandom | head -c 16`, `dd if=a of=b`, `journalctl -u ssh`, `curl -v`의 결과가 실제와 달랐던 것을 고쳤습니다. `apt install postgresql` 다음에 `sudo -u postgres psql`도 쓸 수 있습니다.",
+      "en-GB": "`ssh web01 ls -la /`, `tr -dc A-Za-z0-9 < /dev/urandom | head -c 16`, `dd if=a of=b`, `journalctl -u ssh` and `curl -v` now answer as the real ones do, and `sudo -u postgres psql` works after `apt install postgresql`.",
+      "zh-TW": "修正了 `ssh web01 ls -la /`、`tr -dc A-Za-z0-9 < /dev/urandom | head -c 16`、`dd if=a of=b`、`journalctl -u ssh`、`curl -v` 與實際不同的結果。執行 `apt install postgresql` 之後，也能用 `sudo -u postgres psql`。"
+    },
+    {
+      "day": "2026-12-26",
       "kind": "better",
       "pr": [51],
       "ja": "ターミナルの日付と時刻を本物に合わせました。障害のログは直近の日時になり、`date -d \"next monday\"`、`TZ=Asia/Tokyo date`、`journalctl --since today`、`timedatectl` で変えたタイムゾーン、`chage` で変えた期限も本物と同じように働きます。`lsb_release` も使えます。",

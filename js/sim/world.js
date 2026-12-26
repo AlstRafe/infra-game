@@ -239,7 +239,7 @@
     // HTTP to a Linux host: firewall → listening socket → web server content.
     hostHttp(h, req, src, local) {
       const target = { kind: "host", name: h.name };
-      const srcIp = src ? src.ip : "10.244.0.1";
+      const srcIp = local ? "127.0.0.1" : src ? src.ip : "10.244.0.1";
       const block = !local && h !== src && h.firewallBlock(req.port, "tcp", srcIp);
       if (block)
         return {
@@ -251,9 +251,7 @@
         };
       const sock = h
         .sockets()
-        .find(
-          (s) => s.port === req.port && s.proto.startsWith("tcp") && (local || h === src || !s.addr.startsWith("127.")),
-        );
+        .find((s) => s.port === req.port && s.proto.startsWith("tcp") && (local || !s.addr.startsWith("127.")));
       if (!sock)
         return {
           error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 0 ms: Couldn't connect to server`,
@@ -261,6 +259,7 @@
         };
       if (sock.svc === "ssh" || sock.svc === "sshd")
         return { error: "curl: (1) Received HTTP/0.9 when not allowed", target };
+      if (sock.serve) return Object.assign({ target }, sock.serve(req, srcIp)); // a program of the visitor (js/cmd/listen.js)
       const def = IG.linux.SVC[sock.svc] || {};
       if (!def.web && !(h.web && h.web.service === sock.svc))
         return { error: "curl: (52) Empty reply from server", target };
@@ -278,7 +277,7 @@
             : "/var/log/apache2/access.log";
       const n = h.vfs.node(log);
       if (n)
-        n.content += `${srcIp} - - [${new Date(this.now()).toUTCString()}] "${req.method} ${req.path} HTTP/1.1" ${res.status} ${res.body.length} "-" "curl/8.5.0"
+        n.content += `${srcIp} - - [${IG.strftime("%d/%b/%Y:%T %z", this.now(), IG.zone(h.tz || "UTC", this.now()))}] "${req.method} ${req.path} HTTP/1.1" ${res.status} ${res.body.length} "-" "curl/8.5.0"
 `;
       return Object.assign({ target }, res);
     }

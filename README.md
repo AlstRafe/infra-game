@@ -114,6 +114,7 @@ js/cmd/bash.js        bash の字句解析・構文木・展開・実行
 js/cmd/shell.js       シェル本体（コマンド実行・権限・ssh/sudo のスタック・Tab 補完）
 js/cmd/dates.js         日付の読み書き（date、strftime、「next monday」などの言い方）とタイムゾーン。サーバーの時計とログは UTC
 js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js   Linux コマンド群
+js/cmd/listen.js      待ち受けるもの（python3 -m http.server、nc -l、kubectl port-forward、ssh -L / -R のトンネル）と python3 -m json.tool
 js/cmd/kubectl.js     kubectl / oc
 js/cmd/jqwasm.js      本物の jq（下の wasm/corelab-jq.wasm）を読み込んで呼ぶ。読み込み前は textproc.js の JS 版 jq が答える
 wasm/jq/              jq の Rust 側（jaq を WebAssembly に。時間 2 秒・メモリ 256 MB・出力 1 MB で止める）

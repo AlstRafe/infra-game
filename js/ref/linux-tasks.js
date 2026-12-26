@@ -91,6 +91,7 @@
       { q: 'SSH を鍵認証でログインできるようにする', k: 'パスワードなし 公開鍵 authorized_keys', do: [['ssh-keygen -t ed25519 -C "alice@work"', '鍵ペアを作る'], ['ssh-copy-id -i ~/.ssh/id_ed25519.pub app@web01', 'サーバーに公開鍵を登録'], ['ssh app@web01', 'パスワードなしで入れるか確認']] },
       { q: 'リモートサーバーでコマンドを実行する', k: 'ssh 一括 複数台', do: [["ssh web01 'df -h /'", '1 台で実行'], ['for h in web01 web02; do echo "== $h"; ssh "$h" uptime; done', '複数台に順に']] },
       { q: '踏み台サーバー経由で接続する', k: 'bastion jump proxyjump', do: [['ssh -J bastion web01', '踏み台を経由'], ['scp -J bastion app.tgz web01:/tmp/', '経由してコピー']] },
+      { q: 'サーバーの中だけで動いている画面や DB に手元からつなぐ', k: 'ssh トンネル ポートフォワード localhost 管理画面', do: [['ssh -fN -L 8080:localhost:80 web01', '手元の 8080 番を web01 の 80 番につなぐ'], ['curl -sI localhost:8080', '手元から開く'], ["pkill -f 'ssh -fN'", 'トンネルを閉じる']], see: 'ssh, kubectl port-forward' },
       { q: 'サーバー再構築後の SSH 接続エラーを直す', k: 'host key verification failed known_hosts', do: [['ssh-keygen -R web01', '古いホスト鍵を削除'], ['ssh-keyscan -t ed25519 web01 >> ~/.ssh/known_hosts', '新しい鍵を登録']], note: '本当に再構築したサーバーか確認してから削除する（なりすましの警告のことがある）。' },
 
       /* ---------------------------------------------------------------- disks & storage */
@@ -133,7 +134,7 @@
       { q: 'Windows で作ったファイルの文字化け・改行コードを直す', k: 'shift_jis crlf ^m 文字コード', do: [['file data.csv', '文字コードと改行の種類を確認'], ['iconv -f SHIFT_JIS -t UTF-8 data.csv > data-utf8.csv', '文字コードを UTF-8 に'], ["tr -d '\\r' < script.sh > script-unix.sh", 'CRLF を LF に']] },
       { q: '日付入りのファイル名を作る', k: 'タイムスタンプ バックアップ名', do: [['cp app.conf app.conf.$(date +%Y%m%d-%H%M)', '日時付きでコピー'], ['tar czf backup-$(date +%F).tgz /etc', '日付付きアーカイブ']] },
       { q: 'ファイルが壊れていないか（改ざん）確認する', k: 'ハッシュ チェックサム 一致', do: [['sha256sum app.tgz', 'ハッシュ値を計算'], ['sha256sum -c SHA256SUMS', '配布元の一覧と照合']] },
-      { q: 'ランダムなパスワードを作る', k: '乱数 生成 文字列', do: [['openssl rand -base64 24', '英数記号の乱数'], ['openssl rand -hex 16', '16 進']] },
+      { q: 'ランダムなパスワードを作る', k: '乱数 生成 文字列', do: [['openssl rand -base64 24', '英数記号の乱数'], ['openssl rand -hex 16', '16 進'], ['tr -dc A-Za-z0-9 < /dev/urandom | head -c 16; echo', '英数字だけの 16 文字']] },
       { q: 'Base64 をエンコード・デコードする', k: 'secret 変換', do: [["echo -n 'p@ss' | base64", 'エンコード（-n で改行なし）'], ["echo 'cEBzcw==' | base64 -d", 'デコード']] },
       { q: 'スクリプトを安全に書く・デバッグする', k: 'エラーで止める set -e デバッグ', do: [['set -euo pipefail', 'エラー・未定義変数・パイプ途中の失敗で止める'], ['bash -n deploy.sh', '文法チェックだけ'], ['bash -x deploy.sh', '実行内容を表示']] },
       { q: 'ファイルを 1 行ずつ読んで処理する', k: 'ループ while read 一括', do: [['while read -r host; do ping -c1 -W1 "$host" >/dev/null && echo "$host OK"; done < hosts.txt', '1 行ずつ'], ['xargs -I{} ssh {} uptime < hosts.txt', 'xargs で']] },
@@ -144,7 +145,7 @@
       { q: 'データベースに接続できるか確認する', k: 'db mysql postgres 接続確認', do: [['nc -zv db01 5432', 'まずポートまで届くか'], ["psql -h db01 -U app -d appdb -c 'select 1'", 'PostgreSQL'], ["mysql -h db01 -u app -p -e 'select 1'", 'MySQL']] },
       { q: 'Redis の疎通とメモリ使用量を確認する', k: 'キャッシュ ping', do: [['redis-cli -h cache01 ping', 'PONG が返れば OK'], ['redis-cli -h cache01 info memory', 'メモリ']] },
       { q: '設定ファイルの変更履歴を管理する', k: 'git 差分 戻す バージョン管理', do: [['git status', '変更されたファイル'], ['git diff', '差分'], ['git log --oneline -5', '履歴'], ['git restore app.conf', '変更を取り消す']] },
-      { q: 'その場で簡単な Web サーバーを立てる', k: 'テスト 動作確認 ファイル配布', do: [['python3 -m http.server 8000', 'カレントディレクトリを 8000 番で公開'], ['nc -l 9000', '9000 番で待ち受けるだけ（疎通確認用）', 1]] },
+      { q: 'その場で簡単な Web サーバーを立てる', k: 'テスト 動作確認 ファイル配布', do: [['python3 -m http.server 8000 &', 'カレントディレクトリを 8000 番で公開'], ['curl -s localhost:8000', '見えるか確かめる'], ['kill %1', '止める'], ['nc -l 9000 &', '9000 番で待ち受けるだけ（疎通確認用）']] },
     ],
   });
 })(globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({}));

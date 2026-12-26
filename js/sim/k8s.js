@@ -856,7 +856,7 @@
           target: { kind: "pod", cluster: this.name, ns: pod.ns, name: pod.name },
         };
       pod.access.push(
-        `10.244.0.1 - - [${new Date(this.world.now()).toUTCString()}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "curl/8.10.1"`,
+        `10.244.0.1 - - [${IG.strftime("%d/%b/%Y:%T %z", this.world.now())}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "curl/8.10.1"`,
       );
       if (pod.access.length > 30) pod.access.shift();
       return Object.assign(

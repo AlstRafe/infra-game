@@ -647,15 +647,15 @@
         start: IG.strftime("%R", now - 600e3),
       });
     });
-    for (const j of ctx.shell.jobs.filter((x) => !x.done))
+    for (const j of ctx.shell.jobs.filter((x) => !x.done && x.host === h.name))
       res.push({
         pid: j.pid,
-        ppid: 4202,
-        user: ctx.user,
-        cmd: j.cmd,
-        tty: "pts/0",
-        stat: "S",
-        start: IG.strftime("%R", now),
+        ppid: 4202 + (j.depth - 1) * 11,
+        user: j.user,
+        cmd: j.proc,
+        tty: `pts/${j.depth - 1}`,
+        stat: j.stopped ? "T" : "S",
+        start: IG.strftime("%R", j.started),
       });
     return res;
   }
@@ -971,7 +971,7 @@
     }
     const job = ctx.shell.jobs.find((j) => j.pid === pid);
     if (job) {
-      job.done = true;
+      job.signal(sig);
       return null;
     }
     if (/bash|sshd: /.test(p.cmd)) return null;
@@ -1016,14 +1016,9 @@
     }
     for (const p of pids) {
       if (p.startsWith("%")) {
-        const j = ctx.shell.jobs.find((x) => x.n === Number(p.slice(1)) || p === "%%" || p === "%+");
-        if (!j) {
-          o.e(`bash: kill: ${p}: no such job`);
-          continue;
-        }
-        j.done = true;
-        o.o(`[${j.n}]+  Terminated              ${j.cmd}\n`);
-        ctx.shell.jobs = ctx.shell.jobs.filter((x) => x !== j);
+        const j = ctx.shell.findJob(p);
+        if (j) j.signal(sig);
+        else o.e(`bash: kill: ${p}: no such job`);
         continue;
       }
       if (!/^-?\d+$/.test(p)) {
@@ -1046,7 +1041,7 @@
       return null;
     }
     return allProcs(ctx, "__self__").filter(
-      (p) => p.cmd !== "__self__" && (!user || p.user === user) && re.test(full ? p.cmd : procName(p)),
+      (p) => p.cmd !== "__self__" && (!user || p.user === user) && re.test(full ? p.cmd : procName(p).slice(0, 15)), // the kernel keeps 15 letters of a name
     );
   }
   const badRegex = (cmd, pattern) => ({
@@ -1065,7 +1060,9 @@
     const ps = matchProcs(ctx, pos[0], f.f, f.u, f.x);
     if (!ps) return badRegex("pgrep", pos[0]);
     return {
-      stdout: join(ps.map((p) => (f.a ? `${p.pid} ${p.cmd}` : f.l ? `${p.pid} ${procName(p)}` : String(p.pid)))),
+      stdout: f.c
+        ? ps.length + "\n"
+        : join(ps.map((p) => (f.a ? `${p.pid} ${p.cmd}` : f.l ? `${p.pid} ${procName(p)}` : String(p.pid)))),
       stderr: "",
       code: ps.length ? 0 : 1,
     };
@@ -1184,20 +1181,29 @@
   C.nohup = (argv, ctx) => {
     if (!argv.length)
       return { stdout: "", stderr: "nohup: missing operand\nTry 'nohup --help' for more information.\n", code: 125 };
-    const r = ctx.shell.runArgv(argv, null);
-    const p = ctx.resolve("nohup.out");
-    if (ctx.io.fd[1] && ctx.io.fd[1].term) {
-      ctx.vfs.write(
-        p,
-        (ctx.vfs.read(p) || "") + (r.out ? r.out + "\n" : ""),
-        ctx.vfs.exists(p) ? {} : { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), mode: 0o600 },
-      );
-      return { stdout: "", stderr: "nohup: ignoring input and appending output to 'nohup.out'\n", code: r.code };
-    }
-    return { stdout: r.out ? r.out + "\n" : "", stderr: "", code: r.code };
+    if (ctx.shell.job) ctx.shell.job.nohup = true;
+    const [was1, was2] = [ctx.io.fd[1], ctx.io.fd[2]];
+    const [term1, term2] = [was1, was2].map((s) => !!(s && s.term));
+    let one = was1;
+    if (term1) {
+      one = ctx.shell.openFile("nohup.out", true);
+      if (one.error) return { stdout: "", stderr: one.error.replace(/^bash/, "nohup"), code: 125 };
+      ctx.vfs.chmod(one.file, 0o600);
+      ctx.err("nohup: ignoring input and appending output to 'nohup.out'\n");
+    } else if (term2) ctx.err("nohup: ignoring input and redirecting stderr to stdout\n");
+    else ctx.err("nohup: ignoring input\n");
+    const fd = { ...ctx.io.fd, 1: one, 2: term2 ? one : was2 };
+    return { stdout: "", stderr: "", code: ctx.shell.invoke(argv, { stdin: IG.bash.mkIn(""), fd }) };
   };
   C.timeout = (argv, ctx) => {
-    const args = argv.filter((a) => !/^-(s|k|-signal|-kill-after)/.test(a));
+    const args = argv.slice();
+    let kill = false;
+    while (/^-/.test(args[0] || "")) {
+      const a = args.shift();
+      if (/^(-s|--signal)$/.test(a)) kill = parseSig(args.shift()) === "KILL";
+      else if (/^(-s|--signal=)./.test(a)) kill = parseSig(a.replace(/^(-s|--signal=)/, "")) === "KILL";
+      else if (/^(-k|--kill-after)$/.test(a)) args.shift();
+    }
     const dur = args.shift();
     if (!dur || !args.length)
       return {
@@ -1205,20 +1211,44 @@
         stderr: "timeout: missing operand\nTry 'timeout --help' for more information.\n",
         code: 125,
       };
-    return { stdout: "", stderr: "", code: ctx.shell.invoke(args, ctx.io) };
+    const ms = IG.duration(dur);
+    if (ms === null)
+      return {
+        stdout: "",
+        stderr: `timeout: invalid time interval ‘${dur}’\nTry 'timeout --help' for more information.\n`,
+        code: 125,
+      };
+    const sh = ctx.shell;
+    const before = sh.deadline;
+    if (ms) sh.deadline = Math.min(before, sh.time() + ms);
+    try {
+      return { stdout: "", stderr: "", code: sh.invoke(args, ctx.io) };
+    } catch (e) {
+      if (!(e instanceof IG.bash.Flow && e.kind === "timeout") || sh.deadline === before) throw e;
+      return { stdout: "", stderr: "", code: kill ? 137 : 124 };
+    } finally {
+      sh.deadline = before;
+    }
   };
   C.watch = (argv, ctx) => {
     let i = 0,
-      n = "2.0";
-    while (argv[i] && argv[i].startsWith("-")) {
-      if (argv[i] === "-n") n = Number(argv[++i]).toFixed(1);
-      i++;
+      every = 2,
+      title = true;
+    for (; argv[i] && argv[i].startsWith("-"); i++) {
+      const [, value] = /^(?:-\w*n|--interval=?)(.*)$/.exec(argv[i]) || [];
+      if (value !== undefined) every = Number(value || argv[++i]);
+      else if (/^(-\w*t|--no-title)/.test(argv[i])) title = false;
     }
+    if (!(every >= 0)) return { stdout: "", stderr: `watch: failed to parse argument: '${argv[i - 1]}'\n`, code: 1 };
+    const n = Math.max(0.1, every).toFixed(1);
     const cmd = argv.slice(i).join(" ");
     if (!cmd) return { stdout: "", stderr: "Usage:\n watch [options] command\n", code: 1 };
     const r = ctx.shell.exec(cmd, ctx.pod ? { pod: ctx.pod } : null);
     return {
-      stdout: `Every ${n}s: ${cmd}${" ".repeat(Math.max(1, 60 - cmd.length))}${ctx.host.hostname}: ${IG.strftime("%a %b %e %T %Y", ctx.world.now())}\n\n${r.out}\n`,
+      stdout:
+        (title
+          ? `Every ${n}s: ${cmd}${" ".repeat(Math.max(1, 60 - cmd.length))}${ctx.host.hostname}: ${IG.strftime("%a %b %e %T %Y", ctx.world.now(), IG.zoneFor(ctx, ctx.world.now()))}\n\n`
+          : "") + `${r.out}\n`,
       stderr: IG.t(
         "ℹ watch は画面を更新し続けるコマンドです。シミュレータでは 1 回分を表示しました（もう一度実行すると最新状態になります）。\n",
       ),
@@ -1226,13 +1256,9 @@
     };
   };
   C.time = (argv, ctx) => {
+    const from = ctx.shell.time();
     const code = argv.length ? ctx.shell.invoke(argv, ctx.io) : 0;
-    const r = (Math.random() * 0.05 + 0.002).toFixed(3);
-    return {
-      stdout: "",
-      stderr: `\nreal\t0m${r}s\nuser\t0m0.00${Math.floor(Math.random() * 9)}s\nsys\t0m0.00${Math.floor(Math.random() * 9)}s\n`,
-      code,
-    };
+    return { stdout: "", stderr: ctx.shell.timing(ctx.shell.time() - from), code };
   };
   C.lsof = (argv, ctx) => {
     const h = ctx.host;
@@ -1243,10 +1269,10 @@
       const spec = argv.find((a) => a.startsWith("-i")).slice(2) || (typeof f.i === "string" ? f.i : "");
       const port = (spec.match(/:(\d+)/) || [])[1];
       if (port) socks = socks.filter((s) => String(s.port) === port);
-      if (!root(ctx)) socks = socks.filter(() => false);
+      if (!root(ctx)) socks = socks.filter((s) => s.job && s.job.user === ctx.user);
       const rows = socks.map(
         (s) =>
-          `${s.proc.slice(0, 9).padEnd(9)} ${String(s.pid).padStart(5)} ${"root".padStart(8)}    6u  IPv${s.proto === "tcp6" ? 6 : 4} ${String(20000 + s.port).padStart(6)}      0t0  ${s.proto.startsWith("udp") ? "UDP" : "TCP"} ${s.addr === "0.0.0.0" ? "*" : s.addr}:${s.port}${s.proto.startsWith("udp") ? "" : " (LISTEN)"}`,
+          `${s.proc.slice(0, 9).padEnd(9)} ${String(s.pid).padStart(5)} ${(s.job ? s.job.user : "root").slice(0, 8).padStart(8)}    6u  IPv${s.proto === "tcp6" ? 6 : 4} ${String(20000 + s.port).padStart(6)}      0t0  ${s.proto.startsWith("udp") ? "UDP" : "TCP"} ${s.addr === "0.0.0.0" ? "*" : s.addr}:${s.port}${s.proto.startsWith("udp") ? "" : " (LISTEN)"}`,
       );
       return { stdout: rows.length ? join([header].concat(rows)) : "", stderr: "", code: rows.length ? 0 : 1 };
     }
@@ -1293,6 +1319,42 @@
   };
 
   /* ================================================================ memory / cpu / kernel */
+  /* Files of /proc that tell the state of the moment: the same figures as free, uptime and mount. */
+  IG.linux.PROC = {
+    "/proc/cmdline": (h) =>
+      `BOOT_IMAGE=/boot/vmlinuz-${h.kernel} root=PARTUUID=${U.hex("root" + h.name, 8)}-01 ro console=tty1 console=ttyS0 nvme_core.io_timeout=4294967295 panic=-1\n`,
+    "/proc/loadavg": (h) => {
+      const n = h.processes().length;
+      const load = h.loadavg().map((x) => x.toFixed(2));
+      return `${load.join(" ")} 1/${n + 96} ${4300 + n}\n`;
+    },
+    "/proc/meminfo": (h) => {
+      const m = memInfo(h);
+      const swap = IG.swapKiB ? IG.swapKiB(h) : 0;
+      const buffers = Math.round(m.buff * 0.11);
+      const rows = {
+        MemTotal: m.total,
+        MemFree: m.free,
+        MemAvailable: m.avail,
+        Buffers: buffers,
+        Cached: m.buff - buffers,
+        SwapCached: 0,
+        SwapTotal: swap,
+        SwapFree: swap,
+        Dirty: 84,
+        Writeback: 0,
+        Shmem: m.shared,
+      };
+      return join(Object.entries(rows).map(([k, v]) => `${(k + ":").padEnd(16)}${String(v).padStart(8)} kB`));
+    },
+    "/proc/sys/kernel/random/uuid": () => U.uuid() + "\n",
+    "/proc/mounts": (h) =>
+      join((IG.mounts ? IG.mounts(h) : []).map((m) => `${m.src} ${m.target} ${m.type} ${m.opts} 0 0`)),
+    "/proc/uptime": (h) => {
+      const s = (h.vfs.clock() - h.bootAt) / 1000;
+      return `${s.toFixed(2)} ${(s * h.cpus * 0.98).toFixed(2)}\n`;
+    },
+  };
   C.free = (argv, ctx) => {
     const m = memInfo(ctx.host);
     const sw = IG.swapKiB ? IG.swapKiB(ctx.host) : 0;
@@ -1315,7 +1377,7 @@
       ["Swap:", fmt(sw), fmt(0), fmt(sw)],
     ];
     if (/-t/.test(k)) rows.push(["Total:", fmt(m.total), fmt(m.used), fmt(m.free)]);
-    const w = [6, 12, 12, 12, 12, 12, 12];
+    const w = [8, 12, 12, 12, 12, 12, 12];
     return join(
       rows.map((r) =>
         r
@@ -1633,14 +1695,16 @@
   }
   const agoText = (ms) => `${spanText(ms)} ago`;
   /** systemctl list-timers: the server's two daily timers, at their next and last times */
-  function timersTable(now, zone) {
+  // the timers of a server: the time of the day they run at
+  const timers = (h) => [
+    { at: 0, unit: "logrotate" },
+    { at: (6 * 60 + 41) * 60e3 + 12e3, unit: h.os === "rhel" ? "dnf-makecache" : "apt-daily-upgrade" },
+  ];
+  function timersTable(h, now, zone) {
     const day = (t) => IG.strftime("%a %F %T %Z", t, zone(t));
-    const rows = [
-      [0, "logrotate"],
-      [6 * 3600e3 + 41 * 60e3 + 12e3, "apt-daily-upgrade"],
-    ]
-      .map(([at, unit]) => {
-        const next = now - ((now - Number(at)) % 86400e3) + 86400e3;
+    const rows = timers(h)
+      .map(({ at, unit }) => {
+        const next = now - ((now - at) % 86400e3) + 86400e3;
         return { next, unit };
       })
       .sort((a, b) => a.next - b.next)
@@ -1691,7 +1755,7 @@
         procs.forEach((p, i) => lines2.push(`             ${i === procs.length - 1 ? "└─" : "├─"}${p.pid} "${p.cmd}"`));
       }
     }
-    const j = (h.journal[s] || []).slice(-10);
+    const j = unitLines(h, s).slice(-10);
     if (j.length) lines2.push("", ...j.map((l) => local(ctx, l)));
     if (changedOnDisk(h, s))
       lines2.splice(
@@ -1711,8 +1775,19 @@
       };
     const h = ctx.host;
     const o = out();
-    const flags = argv.filter((a) => a.startsWith("-"));
-    const pos = argv.filter((a) => !a.startsWith("-"));
+    const flags = [];
+    const pos = [];
+    const props = []; // -p ActiveState,SubState · --property=MainPID
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      const [, name, value] = /^(-p|-P|--property)=?(.*)$/.exec(a) || [];
+      if (name) {
+        props.push(...(value || argv[++i] || "").split(","));
+        if (name === "-P") flags.push("--value");
+      } else if (/^(-[ntoH]|--(lines|type|state|output|host|signal|kill-whom|job-mode|what|root))$/.test(a))
+        flags.push(`${a}=${argv[++i] ?? ""}`);
+      else (a.startsWith("-") ? flags : pos).push(a);
+    }
     const [verb, ...units] = pos;
     if (!verb || verb === "list-units") {
       const failedOnly = flags.includes("--failed") || flags.some((f) => /--state=failed/.test(f));
@@ -1739,6 +1814,13 @@
       );
       return o.r();
     }
+    if (verb === "list-unit-files" && flags.some((x) => /=timer$/.test(x)))
+      return join([
+        "UNIT FILE                STATE   VENDOR PRESET",
+        ...timers(h).map((t) => `${(t.unit + ".timer").padEnd(24)} enabled enabled`),
+        "",
+        `${timers(h).length} unit files listed.`,
+      ]);
     if (verb === "list-unit-files")
       return join(
         ["UNIT FILE                              STATE           VENDOR PRESET"].concat(
@@ -1769,7 +1851,7 @@
       }
       return o.r();
     }
-    if (verb === "list-timers") return timersTable(ctx.world.now(), (t) => IG.zoneFor(ctx, t));
+    if (verb === "list-timers") return timersTable(h, ctx.world.now(), (t) => IG.zoneFor(ctx, t));
     if (["reboot", "poweroff", "halt"].includes(verb)) return C.reboot([], ctx);
     if (["get-default"].includes(verb)) return "multi-user.target";
     if (!units.length) {
@@ -1826,7 +1908,7 @@
         }
         case "show": {
           const i = unitInfo(h, s);
-          const props = {
+          const all = {
             Id: s + ".service",
             Description: i.desc,
             LoadState: "loaded",
@@ -1838,15 +1920,9 @@
             Restart: i.restart || "no",
             User: i.user || "",
           };
-          const want = flags.find((f) => f.startsWith("-p") || f.startsWith("--property"));
-          const keys = want ? (want.split("=")[1] || pos[pos.indexOf(u) - 1] || "").split(",") : Object.keys(props);
-          o.o(
-            join(
-              keys
-                .filter((k) => k in props)
-                .map((k) => (flags.includes("--value") ? String(props[k]) : `${k}=${props[k]}`)),
-            ),
-          );
+          // in systemd's own order, whatever order they were asked in
+          const keys = Object.keys(all).filter((k) => !props.length || props.includes(k));
+          o.o(join(keys.map((k) => (flags.includes("--value") ? String(all[k]) : `${k}=${all[k]}`))));
           break;
         }
         case "start":
@@ -2181,6 +2257,30 @@
     }
     return IG.parseDate(t, now, zone);
   };
+  /* What the journal has about a unit: its own lines, and what syslog and the log of the logins tell about it
+   * (every server starts with a few lines of ssh and cron there). */
+  function unitLines(h, unit) {
+    const own = h.journal[unit === "sshd" && h.journal.ssh ? "ssh" : unit] || [];
+    const proc = ((L.SVC[unit] || {}).proc || unit).split(/[\s:]/)[0].split("/").pop().toLowerCase();
+    const files =
+      h.os === "ubuntu" ? ["/var/log/syslog", "/var/log/auth.log"] : ["/var/log/messages", "/var/log/secure"];
+    const told = files
+      .flatMap((f) => lines(h.vfs.read(f) || ""))
+      .filter((l) => {
+        const m = /^\w{3} +\d+ [\d:]+ \S+ ([^\s:[]+)(?:\[\d+\])?: (.*)$/.exec(l);
+        if (!m || own.includes(l)) return false;
+        return m[1] === "systemd" ? m[2].includes(` ${unit}.service`) : m[1].toLowerCase() === proc;
+      });
+    return told.length ? inOrder(h, own.concat(told)) : own;
+  }
+  // log lines in the order of the clock (a line without a time stays with the line before it)
+  function inOrder(h, ls) {
+    let t = 0;
+    return ls
+      .map((l) => ({ l, t: (t = U.stampTime(l, h.vfs.clock()) || t) }))
+      .sort((a, b) => a.t - b.t)
+      .map((x) => x.l);
+  }
   const journalBase = (argv, ctx) => {
     const h = ctx.host;
     const { f } = opts(argv, "unpSUt", ["unit", "lines", "priority", "since", "until", "identifier", "output"]);
@@ -2199,10 +2299,7 @@
     }
     const units = [].concat(f.u || f.unit || []).map((u) => String(u).replace(/\.service$/, ""));
     let entries;
-    if (units.length)
-      entries = units.flatMap((u) =>
-        (h.journal[u === "sshd" && h.journal.ssh ? "ssh" : u] || []).map((l) => ({ l, u })),
-      );
+    if (units.length) entries = units.flatMap((u) => unitLines(h, u).map((l) => ({ l, u })));
     else if (f.k || f.dmesg)
       entries = lines(C.dmesg([], { host: h, user: "root", world: ctx.world }).toString()).map((l) => ({
         l: `${stamp(h.bootAt)} ${h.hostname} kernel: ${l.replace(/^\[[\d.\s]+\]\s*/, "")}`,
@@ -2591,7 +2688,13 @@
             )
             .join("\n") +
           "\n" +
-          all.map((n) => `Setting up ${n} (${L.PKG_VER[n] || "1.0-1ubuntu1"}) ...`).join("\n") +
+          all
+            .map(
+              (n) =>
+                `Setting up ${n} (${L.PKG_VER[n] || "1.0-1ubuntu1"}) ...` +
+                (n === "plocate" ? "\nInitializing plocate database; this may take some time... done" : ""),
+            )
+            .join("\n") +
           "\nProcessing triggers for man-db (2.10.2-1) ...\n",
       );
     }
@@ -2603,6 +2706,7 @@
         h.services[name] = rhel ? "inactive" : "active";
         h.enabled[name] = !rhel;
         h.pids[name] = 3500 + (U.hash(name) % 400);
+        h.addServiceUser(name);
         h.writeUnit(name);
         if (name === "nginx") h.installNginxFiles();
         if (name === "postgresql" && IG.pg && h.os === "ubuntu") IG.pg.install(h);
@@ -2629,6 +2733,7 @@
       );
     }
     h.syncBins();
+    if (fresh.includes("plocate")) C.updatedb([], ctx); // Ubuntu makes the list at once, Red Hat waits for updatedb
     ctx.world.emit(`${h.hostname}: installed ${fresh.join(", ")}`);
     ctx.world.reconcile();
     return o.r();
@@ -2685,7 +2790,7 @@
     );
     for (const n of present) {
       h.pkgs.delete(n);
-      for (const c of (L.PKG[n] || "").split(" "))
+      for (const c of L.commandsIn(n, h.os))
         for (const d of ["/usr/bin/", "/usr/sbin/"]) if (ctx.vfs.lexists(d + c)) ctx.vfs.remove(d + c);
       const svc = L.SERVICE_OF_PKG[n];
       if (svc && h.services[svc]) {
@@ -2714,10 +2819,8 @@
       code: 100,
     };
     const yes = f.y || f.yes || f["assume-yes"];
-    const warn =
-      ctx.name === "apt" && !(ctx.io.fd[1] && ctx.io.fd[1].term)
-        ? "\nWARNING: apt does not have a stable CLI interface. Use with caution in scripts.\n\n"
-        : "";
+    if (ctx.name === "apt" && !(ctx.io.fd[1] && ctx.io.fd[1].term) && /^(list|search|show|policy)$/.test(verb))
+      ctx.err("\nWARNING: apt does not have a stable CLI interface. Use with caution in scripts.\n\n");
     switch (verb) {
       case "update":
         if (!root(ctx))
@@ -2753,21 +2856,17 @@
         return aptRemove(ctx, pkgs, verb === "purge" || f.purge, false);
       case "list": {
         if (f.upgradable)
-          return (
-            warn +
-            "Listing... Done\ncurl/jammy-updates 7.81.0-1ubuntu1.18 amd64 [upgradable from: 7.81.0-1ubuntu1.17]\nopenssl/jammy-updates 3.0.2-0ubuntu1.18 amd64 [upgradable from: 3.0.2-0ubuntu1.17]"
-          );
+          return "Listing... Done\ncurl/jammy-updates 7.81.0-1ubuntu1.18 amd64 [upgradable from: 7.81.0-1ubuntu1.17]\nopenssl/jammy-updates 3.0.2-0ubuntu1.18 amd64 [upgradable from: 3.0.2-0ubuntu1.17]";
         const names = f.installed ? [...h.pkgs].sort() : Object.keys(L.PKG).sort();
         const pat = pkgs[0] ? IG.bash.globRe(pkgs[0]) : null;
         return (
-          warn +
           "Listing... Done\n" +
           join(
             names
               .filter((n) => !pat || pat.test(n))
               .map(
                 (n) =>
-                  `${n}/jammy-updates,now ${L.PKG_VER[n] || "1.0-1ubuntu1"} amd64${h.pkgs.has(n) ? " [installed]" : ""}`,
+                  `${n}/jammy-updates${h.pkgs.has(n) ? ",now" : ""} ${L.PKG_VER[n] || "1.0-1ubuntu1"} amd64${h.pkgs.has(n) ? " [installed]" : ""}`,
               ),
           )
         );
@@ -2780,7 +2879,6 @@
           return { stdout: "", stderr: "E: Regex compilation error - Invalid regular expression\n", code: 100 };
         }
         return (
-          warn +
           "Sorting... Done\nFull Text Search... Done\n" +
           Object.keys(L.PKG)
             .filter((n) => re.test(n) || re.test(L.PKG[n]))
@@ -2837,17 +2935,17 @@
       const n = argv[1];
       if (!h.pkgs.has(n)) return { stdout: "", stderr: `dpkg-query: package '${n}' is not installed\n`, code: 1 };
       return join(
-        ["/.", "/usr", "/usr/bin"].concat(
-          (L.PKG[n] || "").split(" ").map((c) => "/usr/bin/" + c),
-          [`/usr/share/doc/${n}`, `/usr/share/doc/${n}/copyright`],
-        ),
+        ["/.", "/usr", "/usr/bin"].concat(L.commandsIn(n, h.os).map(L.binPath), [
+          `/usr/share/doc/${n}`,
+          `/usr/share/doc/${n}/copyright`,
+        ]),
       );
     }
     if (a === "-S") {
       const c = VFS.base(argv[1] || "");
-      const p = L.CMD_PKG[c];
+      const p = L.packageOf(c, h.os);
       return p && h.pkgs.has(p)
-        ? `${p}: /usr/bin/${c}`
+        ? `${p}: ${L.binPath(c)}`
         : { stdout: "", stderr: `dpkg-query: no path found matching pattern ${argv[1]}\n`, code: 1 };
     }
     if (a === "-s" || a === "--status") {
@@ -2941,9 +3039,9 @@
       case "provides":
       case "whatprovides": {
         const c = VFS.base(pkgs[0] || "");
-        const p = L.CMD_PKG[c];
+        const p = L.packageOf(c, h.os);
         return p
-          ? `${p}-1.0-1.el9.x86_64 : provides ${L.PKG[p]}\nRepo        : rhel-9-for-x86_64-baseos-rpms\nMatched from:\nFilename    : /usr/bin/${c}`
+          ? `${p}-1.0-1.el9.x86_64 : provides ${L.commandsIn(p, h.os).join(" ")}\nRepo        : rhel-9-for-x86_64-baseos-rpms\nMatched from:\nFilename    : ${L.binPath(c)}`
           : { stdout: "", stderr: `Error: No matches found.\n`, code: 1 };
       }
       default:
@@ -2960,14 +3058,14 @@
         ? `${argv[1]}-${L.PKG_VER[argv[1]] || "1.0"}-1.el9.x86_64`
         : { stdout: `package ${argv[1]} is not installed\n`, stderr: "", code: 1 };
     if (a === "-qf") {
-      const p = L.CMD_PKG[VFS.base(argv[1] || "")];
+      const p = L.packageOf(VFS.base(argv[1] || ""), h.os);
       return p && h.pkgs.has(p)
         ? `${p}-1.0-1.el9.x86_64`
         : { stdout: `file ${argv[1]} is not owned by any package\n`, stderr: "", code: 1 };
     }
     if (a === "-ql")
       return h.pkgs.has(argv[1])
-        ? join((L.PKG[argv[1]] || "").split(" ").map((c) => "/usr/bin/" + c))
+        ? join(L.commandsIn(argv[1], h.os).map(L.binPath))
         : { stdout: `package ${argv[1]} is not installed\n`, stderr: "", code: 1 };
     if (a === "-qi")
       return h.pkgs.has(argv[1])
@@ -3403,22 +3501,6 @@
   };
 
   /* ================================================================ misc tools / honest stubs */
-  C.python3 = (argv, ctx) => {
-    if (argv[0] === "--version" || argv[0] === "-V") return ctx.host.os === "rhel" ? "Python 3.9.18" : "Python 3.10.12";
-    if (argv[0] === "-m" && argv[1] === "http.server")
-      return {
-        stdout: "",
-        stderr: IG.t(
-          "ℹ python3 -m http.server はシミュレーションしていません。Web サーバーは nginx / apache2 をインストールして試せます。\n",
-        ),
-        code: 1,
-      };
-    return {
-      stdout: "",
-      stderr: IG.t("ℹ Python の実行はこのシミュレータでは未対応です（bash スクリプトは実行できます）。\n"),
-      code: 1,
-    };
-  };
   C.python = (argv, ctx) => ({
     stdout: "",
     stderr:

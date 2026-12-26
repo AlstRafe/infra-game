@@ -56,7 +56,10 @@ IG.i18n.add({
   "ℹ .deb ファイルの直接インストールは未対応です。apt install <パッケージ名> を使ってください。\n": "ℹ .deb 파일의 직접 설치는 지원하지 않습니다. apt install <패키지 이름>을 사용하세요.\n",
   "Command 'dnf' not found, but can be installed with:\nsudo apt install dnf\nℹ Ubuntu では apt を使います。\n": "Command 'dnf' not found, but can be installed with:\nsudo apt install dnf\nℹ Ubuntu에서는 apt를 사용합니다.\n",
   "RPM version 4.16.1.3\nℹ rpm -qa / -q / -qf / -ql / -qi に対応しています。\n": "RPM version 4.16.1.3\nℹ rpm -qa / -q / -qf / -ql / -qi를 지원합니다.\n",
-  "ℹ python3 -m http.server はシミュレーションしていません。Web サーバーは nginx / apache2 をインストールして試せます。\n": "ℹ python3 -m http.server는 시뮬레이션하지 않습니다. 웹 서버는 nginx / apache2를 설치해서 시험할 수 있습니다.\n",
+  "ℹ 端末が 1 つなので、ログイン中のトンネルは使えません。トンネルだけを張るには -fN を付けます（例: ssh -fN -L 8080:localhost:80 {0}）。止めるときは pkill -f 'ssh -fN' です。\n":
+    "ℹ 단말이 하나뿐이라 로그인 중에는 터널을 쓸 수 없습니다. 터널만 만들려면 -fN을 붙입니다(예: ssh -fN -L 8080:localhost:80 {0}). 멈추려면 pkill -f 'ssh -fN'입니다.\n",
+  "ℹ 待ち受けている間はほかのコマンドを打てないため、ここで Ctrl+C を押した扱いにしました。末尾に & を付けると待ち受けを続けます（例: {0} &）。止めるときは kill %1 です。\n":
+    "ℹ 연결을 기다리는 동안에는 다른 명령을 입력할 수 없으므로, 여기서 Ctrl+C를 누른 것으로 처리했습니다. 끝에 &를 붙이면 계속 기다립니다(예: {0} &). 멈출 때는 kill %1 을 입력합니다.\n",
   "ℹ Python の実行はこのシミュレータでは未対応です（bash スクリプトは実行できます）。\n": "ℹ Python 실행은 이 시뮬레이터에서 지원하지 않습니다 (bash 스크립트는 실행할 수 있습니다).\n",
   "ℹ Perl の実行はこのシミュレータでは未対応です（bash スクリプトや sed / awk は実行できます）。\n": "ℹ Perl 실행은 이 시뮬레이터에서 지원하지 않습니다 (bash 스크립트나 sed / awk는 실행할 수 있습니다).\n",
   "ℹ Node.js の実行はこのシミュレータでは未対応です。\n": "ℹ Node.js 실행은 이 시뮬레이터에서 지원하지 않습니다.\n",
@@ -94,7 +97,6 @@ IG.i18n.add({
   "ℹ この訓練環境はインターネットに出られません。\n": "ℹ 이 훈련 환경은 인터넷에 나갈 수 없습니다.\n",
   "ℹ 対話モードは未対応です。nslookup <名前> の形で使ってください。\n": "ℹ 대화형 모드는 지원하지 않습니다. nslookup <이름> 형태로 사용하세요.\n",
   "ℹ curl が失敗しました（exit {0}）。-s を外すとエラー内容が表示されます。\n": "ℹ curl이 실패했습니다 (exit {0}). -s를 빼면 오류 내용이 표시됩니다.\n",
-  "ℹ nc -l（待ち受け）はこのシミュレータでは未対応です。待ち受け中のポートは ss -tlnp で確認できます。\n": "ℹ nc -l(대기)은 이 시뮬레이터에서 지원하지 않습니다. 대기 중인 포트는 ss -tlnp로 확인할 수 있습니다.\n",
   "ℹ telnet <ホスト> <ポート> の形式で使ってください。\n": "ℹ telnet <호스트> <포트> 형식으로 사용하세요.\n",
   "Trying {0}...\nConnected to {1}.\nEscape character is '^]'.\n{2}Connection closed by foreign host.\nℹ 接続確認だけを行いました（対話入力は再現していません）。": "Trying {0}...\nConnected to {1}.\nEscape character is '^]'.\n{2}Connection closed by foreign host.\nℹ 연결 확인만 했습니다 (대화형 입력은 재현하지 않습니다).",
   "ssh: connect to host {0} port 22: Connection timed out\nℹ この訓練では EC2 へのログインは扱いません。AWS CLI で調査してください。": "ssh: connect to host {0} port 22: Connection timed out\nℹ 이 훈련에서는 EC2 로그인을 다루지 않습니다. AWS CLI로 조사하세요.",
@@ -254,7 +256,6 @@ IG.i18n.add({
   "ℹ TLS Secret の作成はこのシミュレータでは未対応です。": "ℹ TLS Secret 생성은 이 시뮬레이터에서 지원하지 않습니다.",
   "Error from server (Forbidden): namespaces is forbidden: User \"{0}\" cannot create resource \"namespaces\" (oc new-project を使ってください)": "Error from server (Forbidden): namespaces is forbidden: User \"{0}\" cannot create resource \"namespaces\" (oc new-project를 사용하세요)",
   "ℹ ノードの削除はこのシミュレータでは無効化されています。": "ℹ 노드 삭제는 이 시뮬레이터에서 비활성화되어 있습니다.",
-  "ℹ port-forward はこのシミュレータでは未対応です。クラスタ内からの確認は `kubectl exec <pod> -- curl http://<service>:<port>` を使ってください。": "ℹ port-forward는 이 시뮬레이터에서 지원하지 않습니다. 클러스터 안에서 확인하려면 `kubectl exec <pod> -- curl http://<service>:<port>`를 사용하세요.",
   "ℹ 対話シェル{0}はこのシミュレータでは未対応です。\n  例: kubectl exec {1} -- curl -s http://<service>:<port>/health": "ℹ 대화형 셸{0}은 이 시뮬레이터에서 지원하지 않습니다.\n  예: kubectl exec {1} -- curl -s http://<service>:<port>/health",
   "You must specify the type of resource to explain. 例: kubectl explain deployment.spec.replicas": "You must specify the type of resource to explain. 예: kubectl explain deployment.spec.replicas",
   "ℹ このシミュレータに \"{0}\" の説明は収録されていません。実環境では kubectl explain {1} で API スキーマを確認できます。": "ℹ 이 시뮬레이터에는 \"{0}\"의 설명이 수록되어 있지 않습니다. 실제 환경에서는 kubectl explain {1}로 API 스키마를 확인할 수 있습니다.",

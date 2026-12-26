@@ -15,6 +15,8 @@
       this.code = code;
     }
   }
+  // the ends of what does not end by itself: a job goes on for ever, the time of `timeout` is up
+  const STOPS = new Set(["endless", "timeout"]);
   // stdin is a consumable stream so `while read` loops and `cat` share one input
   const mkIn = (data, tty) => ({ data: String(data || ""), pos: 0, tty: !!tty });
   const readAll = (s) => {
@@ -70,6 +72,78 @@
   ]);
 
   /* ================================================================ lexer */
+  /* The end of a quoted or bracketed piece of `src`: `j` is the place after the opening sign, the answer
+   * the place after the closing one. */
+  function balanced(src, j, open, close) {
+    let depth = 1;
+    while (j < src.length) {
+      const c = src[j];
+      if (c === "\\") {
+        j += 2;
+        continue;
+      }
+      if (c === "'" && open !== "{") {
+        const k = src.indexOf("'", j + 1);
+        if (k < 0) throw new Incomplete();
+        j = k + 1;
+        continue;
+      }
+      if (c === '"') {
+        j = dquote(src, j + 1);
+        continue;
+      }
+      if (c === "`") {
+        const k = src.indexOf("`", j + 1);
+        if (k < 0) throw new Incomplete();
+        j = k + 1;
+        continue;
+      }
+      if (c === "$" && src[j + 1] === "(") {
+        j = balanced(src, j + 2, "(", ")");
+        continue;
+      }
+      if (c === "$" && src[j + 1] === "{") {
+        j = balanced(src, j + 2, "{", "}");
+        continue;
+      }
+      if (c === open && open !== "{") depth++;
+      else if (c === close) {
+        depth--;
+        if (!depth) return j + 1;
+      }
+      j++;
+    }
+    throw new Incomplete();
+  }
+  function dquote(src, j) {
+    while (j < src.length) {
+      const c = src[j];
+      if (c === "\\") {
+        j += 2;
+        continue;
+      }
+      if (c === '"') return j + 1;
+      if (c === "$" && src[j + 1] === "(") {
+        j = balanced(src, j + 2, "(", ")");
+        continue;
+      }
+      if (c === "$" && src[j + 1] === "{") {
+        j = balanced(src, j + 2, "{", "}");
+        continue;
+      }
+      if (c === "`") {
+        const k = src.indexOf("`", j + 1);
+        if (k < 0) throw new Incomplete();
+        j = k + 1;
+        continue;
+      }
+      j++;
+    }
+    throw new Incomplete();
+  }
+  // <(commands) and >(commands): a file name that stands for the output or the input of the commands
+  const isProcSub = (s, i) => (s[i] === "<" || s[i] === ">") && s[i + 1] === "(";
+
   function lex(src) {
     const toks = [];
     const heredocs = [];
@@ -80,74 +154,6 @@
       const t = toks[toks.length - 1];
       return t && t.t === "w" && !RESERVED.has(t.v);
     };
-    // scan a balanced construct starting after `open`, returning index after the close
-    function balanced(j, open, close) {
-      let depth = 1;
-      while (j < n) {
-        const c = src[j];
-        if (c === "\\") {
-          j += 2;
-          continue;
-        }
-        if (c === "'" && open !== "{") {
-          const k = src.indexOf("'", j + 1);
-          if (k < 0) throw new Incomplete();
-          j = k + 1;
-          continue;
-        }
-        if (c === '"') {
-          j = dquote(j + 1);
-          continue;
-        }
-        if (c === "`") {
-          const k = src.indexOf("`", j + 1);
-          if (k < 0) throw new Incomplete();
-          j = k + 1;
-          continue;
-        }
-        if (c === "$" && src[j + 1] === "(") {
-          j = balanced(j + 2, "(", ")");
-          continue;
-        }
-        if (c === "$" && src[j + 1] === "{") {
-          j = balanced(j + 2, "{", "}");
-          continue;
-        }
-        if (c === open && open !== "{") depth++;
-        else if (c === close) {
-          depth--;
-          if (!depth) return j + 1;
-        }
-        j++;
-      }
-      throw new Incomplete();
-    }
-    function dquote(j) {
-      while (j < n) {
-        const c = src[j];
-        if (c === "\\") {
-          j += 2;
-          continue;
-        }
-        if (c === '"') return j + 1;
-        if (c === "$" && src[j + 1] === "(") {
-          j = balanced(j + 2, "(", ")");
-          continue;
-        }
-        if (c === "$" && src[j + 1] === "{") {
-          j = balanced(j + 2, "{", "}");
-          continue;
-        }
-        if (c === "`") {
-          const k = src.indexOf("`", j + 1);
-          if (k < 0) throw new Incomplete();
-          j = k + 1;
-          continue;
-        }
-        j++;
-      }
-      throw new Incomplete();
-    }
     function readHeredocs() {
       // i points just after a newline
       for (const h of heredocs.splice(0)) {
@@ -166,7 +172,17 @@
         h.tok.body = lines.length ? lines.join("\n") + "\n" : "";
       }
     }
+    // the place of each token in the text: a background job is listed by its own words
+    let from = 0;
+    const place = () => {
+      for (let k = toks.length - 1; k >= 0 && toks[k].end === undefined; k--) {
+        toks[k].at = from;
+        toks[k].end = i;
+      }
+      from = i;
+    };
     while (i < n) {
+      place();
       const c = src[i];
       if (c === " " || c === "\t") {
         i++;
@@ -188,7 +204,7 @@
       }
       // (( arithmetic command ))
       if (c === "(" && src[i + 1] === "(" && !prevIsWordish()) {
-        const end = balanced(i + 2, "(", ")");
+        const end = balanced(src, i + 2, "(", ")");
         if (src[end] !== ")") {
           /* not arithmetic: treat as subshell */
         } else {
@@ -207,7 +223,7 @@
         if (op === "<<" || op === "<<-") pendingHeredoc(op);
         continue;
       }
-      const op = OPS.find((o) => src.startsWith(o, i));
+      const op = (inCond || !isProcSub(src, i)) && OPS.find((o) => src.startsWith(o, i));
       if (op) {
         toks.push({ t: "op", v: op });
         i += op.length;
@@ -219,6 +235,10 @@
       while (i < n) {
         const d = src[i];
         if (d === " " || d === "\t" || d === "\n") break;
+        if (!inCond && isProcSub(src, i)) {
+          i = balanced(src, i + 2, "(", ")");
+          continue;
+        }
         if ("|&;()<>".includes(d)) {
           // inside [[ ]], ( ) | < > that are part of a word (e.g. a regex) stay in the word
           if (inCond && i > s && d !== ";" && src.slice(i, i + 2) !== "&&" && src.slice(i, i + 2) !== "||") {
@@ -239,7 +259,7 @@
           continue;
         }
         if (d === '"') {
-          i = dquote(i + 1);
+          i = dquote(src, i + 1);
           continue;
         }
         if (d === "`") {
@@ -249,11 +269,11 @@
           continue;
         }
         if (d === "$" && src[i + 1] === "(") {
-          i = balanced(i + 2, "(", ")");
+          i = balanced(src, i + 2, "(", ")");
           continue;
         }
         if (d === "$" && src[i + 1] === "{") {
-          i = balanced(i + 2, "{", "}");
+          i = balanced(src, i + 2, "{", "}");
           continue;
         }
         i++;
@@ -264,6 +284,7 @@
       else if (word === "]]") inCond = false;
     }
     if (heredocs.length) throw new Incomplete();
+    place();
     return toks;
 
     function pendingHeredoc(op) {
@@ -322,7 +343,9 @@
         if (stops && isW(t) && stops.includes(t.v)) break;
         if (isOp(t, ")") || isOp(t, ";;")) break;
         if (isW(t, "}") && stops && stops.includes("}")) break;
+        const start = t.at;
         const node = andOr();
+        const end = toks[p - 1].end;
         let op = ";";
         const nx = peek();
         if (isOp(nx, ";") || isOp(nx, "&")) {
@@ -332,7 +355,7 @@
           p++;
         } else if (nx && !(stops && isW(nx) && stops.includes(nx.v)) && !isOp(nx, ")") && !isOp(nx, ";;"))
           throw err(nx);
-        items.push({ node, op });
+        items.push(op === "&" ? { node, op, text: src.slice(start, end) } : { node, op });
         skipNl();
       }
       return { type: "list", items };
@@ -350,6 +373,15 @@
       return rest.length ? { type: "andor", first, rest } : first;
     }
     function pipeline() {
+      // `time` before a pipeline or a compound command; alone it is a command
+      const nx = toks[p + 1];
+      if (isW(peek(), "time") && nx && nx.t !== "nl" && (nx.t !== "op" || nx.v === "(")) {
+        p++;
+        const posix = isW(peek(), "-p");
+        if (posix) p++;
+        if (!peek()) throw new Incomplete();
+        return { type: "time", posix, node: pipeline() };
+      }
       let bang = false;
       if (isW(peek(), "!")) {
         bang = true;
@@ -879,10 +911,37 @@
   }
 
   /* ================================================================ interpreter */
+  // `tail -f log | grep x` goes on, `ping host | head -3` ends: these commands read only so much
+  const readsSome = (node) => {
+    if (node.type !== "simple") return false;
+    const [name, ...rest] = node.words;
+    if (name === "grep") return rest.some((w) => /^-\w*[qm]/.test(w));
+    if (name === "sed") return rest.some((w) => /^['"]?[\d$/].*q['"]?$/.test(w));
+    return name === "head";
+  };
+  // `while true` with nothing in it that leaves the loop
+  const isForever = (node) => {
+    const cond = node.type === "while" && node.cond.items.length === 1 ? node.cond.items[0].node : null;
+    const said =
+      cond && (cond.type === "simple" ? cond.words.join(" ") : cond.type === "arith" ? cond.expr.trim() : "");
+    const always = node.type === "cfor" ? !node.cond.trim() : node.until ? said === "false" : /^(true|:|1)$/.test(said);
+    return always && !/"(break|exit|return|exec|read)"/.test(JSON.stringify(node.body));
+  };
+  const ROUNDS = 10; // so often such a loop runs
+  // how ps shows a job: the words of its last command (nohup becomes the command), "-bash" for a loop or ( )
+  const procOf = (node) => {
+    if (node.type === "andor") return procOf(node.rest[node.rest.length - 1].node);
+    if (node.type === "pipe") return procOf(node.cmds[node.cmds.length - 1]);
+    if (node.type !== "simple" || !node.words.length) return "-bash";
+    const words = node.words.map((w) => w.replace(/['"]/g, ""));
+    return (words[0] === "nohup" ? words.slice(1) : words).join(" ") || "-bash";
+  };
+
   class Interp {
     constructor(shell) {
       this.sh = shell;
       this.steps = 0;
+      this.fds = []; // the files that stand for <( ) and >( ) in the command that runs now
     }
 
     // ---------------- expansion
@@ -903,6 +962,10 @@
         }
         if (c === "'" || c === '"') {
           q = c;
+          continue;
+        }
+        if ((c === "$" && word[i + 1] === "(") || isProcSub(word, i)) {
+          i = balanced(word, i + 2, "(", ")") - 1;
           continue;
         }
         if (c === "$" && word[i + 1] === "{") {
@@ -1062,6 +1125,12 @@
           i++;
           continue;
         }
+        if (isProcSub(s, i)) {
+          const end = balanced(s, i + 2, "(", ")");
+          pushLit(this.procSub(c, s.slice(i + 2, end - 1)), true);
+          i = end;
+          continue;
+        }
         if (c === "$" || c === "`") {
           const r = this.dollar(s, i, false);
           if (r.atFields)
@@ -1162,19 +1231,8 @@
         return { value: String(this.arith(this.expandText(expr))), end: j };
       }
       if (c === "(") {
-        let d = 1,
-          j = i + 2,
-          q = null;
-        while (j < s.length && d) {
-          const ch = s[j];
-          if (q) {
-            if (ch === q) q = null;
-          } else if (ch === "'" || ch === '"') q = ch;
-          else if (ch === "(") d++;
-          else if (ch === ")") d--;
-          j++;
-        }
-        return { value: this.capture(s.slice(i + 2, j - 1)), end: j };
+        const end = balanced(s, i + 2, "(", ")");
+        return { value: this.capture(s.slice(i + 2, end - 1)), end };
       }
       if (c === "{") {
         let d = 1,
@@ -1312,19 +1370,60 @@
         (n, v) => this.sh.setVar(n, v),
       );
     }
+    // $( ): what the commands print, without the line ends at its end
     capture(src) {
-      const sub = this.sh.subshell();
       const buf = { text: "" };
+      this.inSubshell(src, { stdin: mkIn(""), fd: { 1: { buf }, 2: this.io ? this.io.fd[2] : { term: "err" } } });
+      return buf.text.replace(/\n+$/, "");
+    }
+    inSubshell(src, io) {
+      const sub = this.sh.subshell();
       try {
-        const ast = parse(src);
-        sub.interp.run(ast, { stdin: mkIn(""), fd: { 1: { buf }, 2: this.io ? this.io.fd[2] : { term: "err" } } });
+        sub.interp.run(parse(src), io);
       } catch (e) {
+        if (e instanceof Flow && STOPS.has(e.kind)) throw e;
         if (e instanceof Flow && e.kind === "exit") {
           /* $(exit 3) */ this.sh.lastCode = e.code;
         } else if (!(e instanceof Flow)) this.sh.writeErr(`bash: ${e.message}\n`);
       }
       this.sh.lastCode = sub.lastCode;
-      return buf.text.replace(/\n+$/, "");
+    }
+    /* <(cmd) is a file with what cmd prints, >(cmd) one whose content cmd reads: the name of the file. It lives
+     * as long as the command that uses it. */
+    procSub(sign, src) {
+      const sh = this.sh;
+      const fs = sh.vfs();
+      let n = 63;
+      while (fs.exists(`/dev/fd/${n}`)) n--;
+      const path = `/dev/fd/${n}`;
+      const own = { mkdirs: true, owner: sh.user, mode: 0o600 };
+      fs.write(path, "", own);
+      this.fds.push({ fs, path, src: sign === ">" ? src : null });
+      if (sign === "<") {
+        const buf = { text: "" };
+        const code = sh.lastCode;
+        this.inSubshell(src, { stdin: mkIn(""), fd: { 1: { buf }, 2: this.io ? this.io.fd[2] : { term: "err" } } });
+        sh.lastCode = code;
+        fs.write(path, buf.text, own);
+      }
+      return path;
+    }
+    // runs `fn`; the files of its <( ) and >( ) go afterwards, and the commands in >( ) read what they got
+    withProcSubs(io, fn) {
+      const from = this.fds.length;
+      try {
+        return fn();
+      } finally {
+        for (const f of this.fds.splice(from)) {
+          const text = f.fs.read(f.path) || "";
+          f.fs.remove(f.path);
+          if (f.src !== null) {
+            const code = this.sh.lastCode;
+            this.inSubshell(f.src, { stdin: mkIn(text), fd: io.fd });
+            this.sh.lastCode = code;
+          }
+        }
+      }
     }
 
     // ---------------- execution
@@ -1348,7 +1447,7 @@
           let code = 0;
           for (const it of node.items) {
             if (it.op === "&") {
-              code = this.background(it.node, io);
+              code = this.background(it, io);
               continue;
             }
             code = this.exec(it.node, io);
@@ -1369,7 +1468,13 @@
         case "pipe":
           return this.pipe(node, io);
         case "simple":
-          return this.simple(node, io);
+          return this.withProcSubs(io, () => this.simple(node, io));
+        case "time": {
+          const from = sh.time();
+          const code = this.exec(node.node, io);
+          sh.writeTo(io, 2, sh.timing(sh.time() - from, node.posix));
+          return code;
+        }
         case "func":
           sh.funcs[node.name] = node.body;
           return 0;
@@ -1406,8 +1511,10 @@
         }
         case "while": {
           let code = 0;
-          for (;;) {
+          const forever = isForever(node);
+          for (let round = 0; ; round++) {
             this.step();
+            if (forever && round === ROUNDS) this.goesOn();
             const c = this.condExec(node.cond, io, true);
             if (node.until ? c === 0 : c !== 0) break;
             try {
@@ -1442,8 +1549,10 @@
         case "cfor": {
           let code = 0;
           if (node.init.trim()) this.arith(node.init);
-          for (;;) {
+          const forever = isForever(node);
+          for (let round = 0; ; round++) {
             this.step();
+            if (forever && round === ROUNDS) this.goesOn();
             if (node.cond.trim() && !this.arith(node.cond)) break;
             try {
               code = this.exec(node.body, io);
@@ -1482,6 +1591,11 @@
       }
       return 0;
     }
+    // a job goes on with what has no end; in the foreground somebody has to stop it
+    goesOn() {
+      this.sh.pass(Infinity);
+      throw new Flow("abort", 0, 130);
+    }
     loopFlow(e) {
       if (!(e instanceof Flow) || (e.kind !== "break" && e.kind !== "continue")) return false;
       if (e.n > 1) {
@@ -1490,23 +1604,28 @@
       }
       return true;
     }
-    background(node, io) {
+    /* cmd &: a subshell does the work at once, but the time it needs (sleep) passes only for the job: until then,
+     * or until somebody ends it, it is listed as running, and what it prints after a sleep comes later. */
+    background(item, io) {
       const sh = this.sh;
-      const job = sh.addJob(node);
-      sh.writeTo(io, 2, `[${job.n}] ${job.pid}\n`);
+      const sub = sh.subshell();
+      const job = sh.addJob(item.text, procOf(item.node));
+      sub.job = job;
+      if (sh.interactive) sh.writeTo(io, 2, `[${job.n}] ${job.pid}\n`);
       try {
-        this.exec(node, io);
+        job.code = sub.interp.run(item.node, { stdin: mkIn(""), fd: io.fd });
       } catch (e) {
         if (!(e instanceof Flow)) throw e;
+        if (e.kind === "exit") job.code = e.code;
+        else job.ms = Infinity; // a loop or a command without an end
       }
-      job.done = true;
-      sh.setVar("!", String(job.pid));
       return 0;
     }
     pipe(node, io) {
       const sh = this.sh;
       let input = io.stdin;
       let code = 0;
+      let endless = null;
       const codes = [];
       node.cmds.forEach((c, k) => {
         const last = k === node.cmds.length - 1;
@@ -1515,27 +1634,32 @@
         const sub = !last && sh.opts.lastpipe !== true ? this : this; // simplified: same shell state
         try {
           code = sub.exec(c, { stdin: input, fd });
+          if (readsSome(c)) endless = null;
         } catch (e) {
           if (e instanceof Flow && e.kind === "exit") code = e.code;
+          else if (e instanceof Flow && STOPS.has(e.kind)) endless = e;
           else throw e;
         }
         codes.push(code);
         input = mkIn(buf.text);
       });
+      if (endless) throw endless;
       if (sh.opts.pipefail) code = codes.reverse().find((c) => c !== 0) || 0;
       if (node.bang) code = code === 0 ? 1 : 0;
-      sh.setVar("PIPESTATUS", codes.join(" "));
+      sh.arraySet("PIPESTATUS", codes.map(String));
       return code;
     }
     // apply redirections for compound commands
     withRedirs(node, io, fn) {
       if (!node.redirs || !node.redirs.length) return fn(io);
-      const rio = this.redirect(node.redirs, io);
-      if (rio.error) {
-        this.sh.writeTo(io, 2, rio.error);
-        return 1;
-      }
-      return fn(rio);
+      return this.withProcSubs(io, () => {
+        const rio = this.redirect(node.redirs, io);
+        if (rio.error) {
+          this.sh.writeTo(io, 2, rio.error);
+          return 1;
+        }
+        return fn(rio);
+      });
     }
     redirect(redirs, io) {
       const sh = this.sh;
@@ -1576,7 +1700,7 @@
           if (!fs.exists(p)) return { error: `bash: ${target}: No such file or directory\n` };
           if (fs.isDir(p)) return { error: `bash: ${target}: Is a directory\n` };
           if (!sh.canRead(p)) return { error: `bash: ${target}: Permission denied\n` };
-          stdin = mkIn(fs.read(p) || "");
+          stdin = mkIn(fs.read(p) || IG.util.device(p));
           continue;
         }
         const f = sh.openFile(target, r.op === ">>" || r.op === "&>>");
@@ -1772,5 +1896,5 @@
   }
   const BIN = ["=", "==", "!=", "=~", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef"];
 
-  IG.bash = { lex, parse, Interp, Flow, Incomplete, BashSyntax, globRe, arith, mkIn, readAll };
+  IG.bash = { lex, parse, Interp, Flow, STOPS, Incomplete, BashSyntax, globRe, arith, mkIn, readAll };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));
