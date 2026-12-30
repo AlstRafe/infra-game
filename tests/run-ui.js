@@ -424,7 +424,9 @@ const ODD_HASHES = [
           const input = /** @type {HTMLInputElement} */ (document.getElementById("termInput"));
           const clipboardData = new DataTransfer();
           clipboardData.setData("text/plain", t);
-          input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+          const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+          Object.defineProperty(event, "clipboardData", { value: clipboardData }); // Firefox takes none as an option
+          input.dispatchEvent(event);
           return input.value;
         }, text);
       const last = () => page.locator("#termOut .out").last().innerText();
