@@ -1,0 +1,487 @@
+# Kubernetes: as a real cluster (v1.37) answers
+@ sandbox
+
+## a Deployment and its versions
+$ kubectl create deployment web --image=nginx:1.27 --replicas=2
+deployment.apps/web created
+$ kubectl rollout status deploy/web
+Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
+deployment "web" successfully rolled out
+$ kubectl get deploy,rs,pods -l app=web
+NAME                  READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/web   2/2     2            2           2s
+
+NAME                             DESIRED   CURRENT   READY   AGE
+replicaset.apps/web-d28cfkm2wv   2         2         2       2s
+
+NAME                       READY   STATUS    RESTARTS   AGE
+pod/web-d28cfkm2wv-gjgh8   1/1     Running   0          2s
+pod/web-d28cfkm2wv-t7298   1/1     Running   0          2s
+$ kubectl set image deploy/web nginx=nginx:1.28 && kubectl rollout status deploy/web
+deployment.apps/web image updated
+Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
+deployment "web" successfully rolled out
+$ kubectl annotate deploy web kubernetes.io/change-cause='nginx 1.28'
+deployment.apps/web annotated
+$ kubectl rollout history deploy/web
+deployment.apps/web
+REVISION  CHANGE-CAUSE
+1         <none>
+2         nginx 1.28
+$ kubectl rollout undo deploy/web; kubectl rollout status deploy/web; kubectl get deploy web -o wide
+deployment.apps/web rolled back
+Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
+deployment "web" successfully rolled out
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES       SELECTOR
+web    2/2     2            2           6s    nginx        nginx:1.27   app=web
+$ kubectl set resources deploy/web --requests=cpu=50m --limits=memory=64Mi
+deployment.apps/web resource requirements updated
+$ kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[0].resources}{"\n"}'
+{"limits":{"memory":"64Mi"},"requests":{"cpu":"50m"}}
+$ kubectl patch deploy web -p '{"spec":{"replicas":"three"}}'
+The request is invalid: patch: Invalid value: "map[spec:map[replicas:three]]": unrecognized type: int32
+$ kubectl scale deploy web --replicas=3 --current-replicas=1
+error: Expected replicas to be 1, was 2
+$ kubectl autoscale deploy/web --min=2 --max=5 --cpu=70%; sleep 20; kubectl get hpa
+horizontalpodautoscaler.autoscaling/web autoscaled
+NAME   REFERENCE        TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+web    Deployment/web   cpu: <unknown>/70%   2         5         2          20s
+$ kubectl describe deploy web
+Name:                   web
+Namespace:              lab
+CreationTimestamp:      Wed, 01 Apr 2026 09:00:00 +0000
+Labels:                 app=web
+Annotations:            deployment.kubernetes.io/revision: 4
+Selector:               app=web
+Replicas:               2 desired | 2 updated | 2 total | 2 available | 0 unavailable
+StrategyType:           RollingUpdate
+MinReadySeconds:        0
+RollingUpdateStrategy:  25% max unavailable, 25% max surge
+Pod Template:
+  Labels:  app=web
+  Containers:
+   nginx:
+    Image:      nginx:1.27
+    Port:       <none>
+    Host Port:  <none>
+    Limits:
+      memory:  64Mi
+    Requests:
+      cpu:         50m
+    Environment:   <none>
+    Mounts:        <none>
+  Volumes:         <none>
+  Node-Selectors:  <none>
+  Tolerations:     <none>
+Conditions:
+  Type           Status  Reason
+  ----           ------  ------
+  Available      True    MinimumReplicasAvailable
+  Progressing    True    NewReplicaSetAvailable
+OldReplicaSets:  web-fgdwgl6z65 (0/0 replicas created), web-d28cfkm2wv (0/0 replicas created)
+NewReplicaSet:   web-ljzpvpvhq7 (2/2 replicas created)
+Events:
+  Type    Reason             Age                From                   Message
+  ----    ------             ----               ----                   -------
+  Normal  ScalingReplicaSet  26s                deployment-controller  Scaled up replica set web-d28cfkm2wv from 0 to 2
+  Normal  ScalingReplicaSet  24s                deployment-controller  Scaled up replica set web-fgdwgl6z65 from 0 to 1
+  Normal  ScalingReplicaSet  24s                deployment-controller  Scaled up replica set web-fgdwgl6z65 from 1 to 2
+  Normal  ScalingReplicaSet  22s                deployment-controller  Scaled up replica set web-d28cfkm2wv from 0 to 1
+  Normal  ScalingReplicaSet  22s                deployment-controller  Scaled up replica set web-d28cfkm2wv from 1 to 2
+  Normal  ScalingReplicaSet  22s                deployment-controller  Scaled down replica set web-fgdwgl6z65 from 2 to 0
+  Normal  ScalingReplicaSet  20s (x2 over 24s)  deployment-controller  Scaled down replica set web-d28cfkm2wv from 2 to 0
+  Normal  ScalingReplicaSet  20s                deployment-controller  Scaled up replica set web-ljzpvpvhq7 from 0 to 1
+  Normal  ScalingReplicaSet  20s                deployment-controller  Scaled up replica set web-ljzpvpvhq7 from 1 to 2
+$ kubectl delete deploy,hpa web
+deployment.apps "web" deleted from lab namespace
+horizontalpodautoscaler.autoscaling "web" deleted from lab namespace
+
+## what a manifest must say
+$ cat > web.yaml <<'END'
+> apiVersion: apps/v1
+> kind: Deployment
+> metadata:
+>   name: web
+> spec:
+>   replica: 2
+>   selector:
+>     matchLabels: { app: web }
+>   template:
+>     metadata:
+>       labels: { app: site }
+>     spec:
+>       containers:
+>         - name: web
+>           image: nginx:1.27
+>           ports: [{ containerPort: 80 }]
+> END
+$ kubectl apply -f web.yaml
+Error from server (BadRequest): error when creating "web.yaml": Deployment in version "v1" cannot be handled as a Deployment: strict decoding error: unknown field "spec.replica"
+$ sed -i 's/replica:/replicas:/' web.yaml; kubectl apply -f web.yaml
+The Deployment "web" is invalid: spec.template.metadata.labels: Invalid value: {"app":"site"}: `selector` does not match template `labels`
+$ sed -i 's/app: site/app: web/' web.yaml; kubectl apply -f web.yaml --dry-run=server
+deployment.apps/web created (server dry run)
+$ kubectl diff -f web.yaml | grep '^+ ' | head -5
++  creationTimestamp: "2026-04-01T09:00:00Z"
++  generation: 1
++  name: web
++  namespace: lab
++  uid: cd206525-acf4-4372-a77d-92d9059804dc
+$ kubectl apply -f web.yaml; kubectl apply -f web.yaml
+deployment.apps/web created
+deployment.apps/web unchanged
+$ sed -i 's/replicas: 2/replicas: 3/' web.yaml; kubectl diff -f web.yaml | tail -n +3; kubectl apply -f web.yaml
++++ /tmp/MERGED-4382044636/apps.v1.Deployment.lab.web	2026-04-01 09:00:00.000000000 +0000
+@@ -6,14 +6,14 @@
+     kubectl.kubernetes.io/last-applied-configuration: |
+       {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"name":"web","namespace":"lab"},"spec":{"replicas":2,"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"image":"nginx:1.27","name":"web","ports":[{"containerPort":80}]}]}}}}
+   creationTimestamp: "2026-04-01T09:00:00Z"
+-  generation: 1
++  generation: 2
+   name: web
+   namespace: lab
+   resourceVersion: "1609"
+   uid: cd206525-acf4-4372-a77d-92d9059804dc
+ spec:
+   progressDeadlineSeconds: 600
+-  replicas: 2
++  replicas: 3
+   revisionHistoryLimit: 10
+   selector:
+     matchLabels:
+deployment.apps/web configured
+$ sed -i 's/ports:/ ports:/' web.yaml; kubectl apply -f web.yaml
+error: error parsing web.yaml: error converting YAML to JSON: yaml: line 16: mapping values are not allowed in this context
+$ kubectl explain deployment.spec.replicas
+GROUP:      apps
+KIND:       Deployment
+VERSION:    v1
+
+FIELD: replicas <integer>
+
+
+DESCRIPTION:
+    Number of desired pods. This is a pointer to distinguish between explicit
+    zero and not specified. Defaults to 1.
+
+$ kubectl create deploy x --image=nginx --dry-run=client -o yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: x
+  name: x
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: x
+  strategy: {}
+  template:
+    metadata:
+      labels:
+        app: x
+    spec:
+      containers:
+      - image: nginx
+        name: nginx
+        resources: {}
+status: {}
+$ kubectl get po -o custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[0].image -l app=web
+NAME                   IMAGE
+web-pj57px98wd-84csd   nginx:1.27
+web-pj57px98wd-f8ttt   nginx:1.27
+web-pj57px98wd-jmskm   nginx:1.27
+
+## work that ends
+$ kubectl create job hello --image=busybox -- sh -c 'echo "good morning"'; kubectl wait --for=condition=complete job/hello
+job.batch/hello created
+job.batch/hello condition met
+$ kubectl logs job/hello; kubectl get job,pod -l job-name=hello
+good morning
+NAME              STATUS     COMPLETIONS   DURATION   AGE
+job.batch/hello   Complete   1/1           1s         2s
+
+NAME              READY   STATUS      RESTARTS   AGE
+pod/hello-dx5v4   0/1     Completed   0          2s
+$ kubectl create cronjob tick --image=busybox --schedule='*/5 * * * *' -- date
+cronjob.batch/tick created
+$ kubectl create job now --from=cronjob/tick; sleep 5; kubectl logs job/now
+job.batch/now created
+Wed Apr  1 09:00:03 UTC 2026
+$ kubectl create cronjob bad --image=busybox --schedule='61 * * * *' -- date
+error: failed to create cronjob: CronJob.batch "bad" is invalid: spec.schedule: Invalid value: "61 * * * *": end of range (61) above maximum (59): 61
+$ kubectl create job fails --image=busybox -- sh -c 'exit 3'; sleep 15; kubectl get pods -l job-name=fails
+job.batch/fails created
+NAME          READY   STATUS   RESTARTS   AGE
+fails-twnr9   0/1     Error    0          15s
+fails-xbkwj   0/1     Error    0          4s
+$ kubectl describe job fails | sed -n '/^Pods Statuses/p; /^Events/,$p'
+Pods Statuses:    0 Active (0 Ready) / 0 Succeeded / 2 Failed
+Events:
+  Type    Reason            Age   From            Message
+  ----    ------            ----  ----            -------
+  Normal  SuccessfulCreate  15s   job-controller  Created pod: fails-twnr9
+  Normal  SuccessfulCreate  4s    job-controller  Created pod: fails-xbkwj
+
+## who may do what
+$ kubectl create serviceaccount ci
+serviceaccount/ci created
+$ kubectl create role deployer --verb=get,list,patch --resource=deployments
+role.rbac.authorization.k8s.io/deployer created
+$ kubectl create rolebinding ci-deployer --role=deployer --serviceaccount=lab:ci
+rolebinding.rbac.authorization.k8s.io/ci-deployer created
+$ kubectl auth can-i patch deployments --as=system:serviceaccount:lab:ci
+yes
+$ kubectl auth can-i delete pods --as=system:serviceaccount:lab:ci
+no
+$ kubectl get pods --as=system:serviceaccount:lab:ci
+Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:lab:ci" cannot list resource "pods" in API group "" in the namespace "lab"
+$ kubectl describe role deployer
+Name:         deployer
+Labels:       <none>
+Annotations:  <none>
+PolicyRule:
+  Resources         Non-Resource URLs  Resource Names  Verbs
+  ---------         -----------------  --------------  -----
+  deployments.apps  []                 []              [get list patch]
+$ kubectl get rolebinding ci-deployer -o wide
+NAME          ROLE            AGE   USERS   GROUPS   SERVICEACCOUNTS
+ci-deployer   Role/deployer   0s                     lab/ci
+$ kubectl auth whoami
+ATTRIBUTE                                           VALUE
+Username                                            kubernetes-admin
+Groups                                              [kubeadm:cluster-admins system:authenticated]
+Extra: authentication.kubernetes.io/credential-id   [X509SHA256=8a52572ce77f40c1fcca9bd7ed605182998a068f6114f1bffa1c60e31ee1bd45]
+
+## disks that stay
+$ cat > db.yaml <<'END'
+> apiVersion: v1
+> kind: Service
+> metadata: { name: db }
+> spec: { clusterIP: None, selector: { app: db }, ports: [{ port: 5432 }] }
+> ---
+> apiVersion: apps/v1
+> kind: StatefulSet
+> metadata: { name: db }
+> spec:
+>   serviceName: db
+>   replicas: 2
+>   selector: { matchLabels: { app: db } }
+>   template:
+>     metadata: { labels: { app: db } }
+>     spec:
+>       containers:
+>         - name: db
+>           image: busybox:1.36
+>           command: ["sh", "-c", "hostname >> /data/seen; sleep infinity"]
+>           volumeMounts: [{ name: data, mountPath: /data }]
+>   volumeClaimTemplates:
+>     - metadata: { name: data }
+>       spec:
+>         accessModes: [ReadWriteOnce]
+>         resources: { requests: { storage: 1Gi } }
+> END
+$ kubectl apply -f db.yaml; sleep 15; kubectl get sts,pvc,pods -l app=db
+service/db created
+statefulset.apps/db created
+NAME                              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/data-db-0   Bound    pvc-8f8ac20e-685d-47a5-a24d-679ca1ec76d0   1Gi        RWO            local-path     <unset>                 15s
+persistentvolumeclaim/data-db-1   Bound    pvc-45713055-1816-4c33-a9e9-6eb7227c3fb1   1Gi        RWO            local-path     <unset>                 11s
+
+NAME       READY   STATUS    RESTARTS   AGE
+pod/db-0   1/1     Running   0          15s
+pod/db-1   1/1     Running   0          11s
+$ kubectl delete pod db-0; sleep 5; kubectl exec db-0 -- cat /data/seen
+pod "db-0" deleted from lab namespace
+db-0
+db-0
+$ kubectl exec db-0 -- nslookup db-1.db.lab.svc.cluster.local
+Server:		10.96.0.10
+Address:	10.96.0.10:53
+
+Name:	db-1.db.lab.svc.cluster.local
+Address: 10.244.2.99
+
+$ kubectl scale sts db --replicas=1; sleep 35; kubectl get pods,pvc -l app=db
+statefulset.apps/db scaled
+NAME       READY   STATUS    RESTARTS   AGE
+pod/db-0   1/1     Running   0          40s
+
+NAME                              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/data-db-0   Bound    pvc-8f8ac20e-685d-47a5-a24d-679ca1ec76d0   1Gi        RWO            local-path     <unset>                 85s
+persistentvolumeclaim/data-db-1   Bound    pvc-45713055-1816-4c33-a9e9-6eb7227c3fb1   1Gi        RWO            local-path     <unset>                 81s
+$ kubectl apply -f db.yaml
+service/db unchanged
+statefulset.apps/db configured
+
+## Service and Ingress
+$ kubectl create deployment api --image=nginx:1.27 --port=80; kubectl expose deploy api; sleep 3
+deployment.apps/api created
+service/api exposed
+$ kubectl describe svc api
+Name:                     api
+Namespace:                lab
+Labels:                   app=api
+Annotations:              <none>
+Selector:                 app=api
+Type:                     ClusterIP
+IP Family Policy:         SingleStack
+IP Families:              IPv4
+IP:                       10.96.166.177
+IPs:                      10.96.166.177
+Port:                     <unset>  80/TCP
+TargetPort:               80/TCP
+Endpoints:                10.244.3.93:80
+Session Affinity:         None
+Internal Traffic Policy:  Cluster
+Events:                   <none>
+$ kubectl create ingress api --rule='api.lab.local/*=api:80'; kubectl get ingress
+ingress.networking.k8s.io/api created
+NAME   CLASS     HOSTS           ADDRESS               PORTS   AGE
+api    traefik   api.lab.local   10.0.1.12,10.0.1.13   80      0s
+$ kubectl scale deploy api --replicas=0; sleep 3; kubectl get endpointslices -l kubernetes.io/service-name=api
+deployment.apps/api scaled
+NAME        ADDRESSTYPE   PORTS     ENDPOINTS   AGE
+api-kc7tb   IPv4          <unset>   <unset>     6s
+$ kubectl run tmp --rm -it --restart=Never --image=busybox -- wget -qO- -T 2 http://api
+wget: can't connect to remote host (10.96.166.177): Connection refused
+pod "tmp" deleted from lab namespace
+pod lab/tmp terminated (Error)
+
+## names in the cluster
+$ kubectl create deployment web --image=nginx; kubectl expose deployment web --port=80; sleep 5
+deployment.apps/web created
+service/web exposed
+$ kubectl run dns --image=alpine --command -- sleep 3600; sleep 5; kubectl exec dns -- nslookup web; echo $?
+pod/dns created
+Server:		10.96.0.10
+Address:	10.96.0.10:53
+
+Name:	web.lab.svc.cluster.local
+Address: 10.96.140.155
+
+
+** server can't find web.svc.cluster.local: NXDOMAIN
+
+** server can't find web.svc.cluster.local: NXDOMAIN
+
+** server can't find web.cluster.local: NXDOMAIN
+
+** server can't find web.cluster.local: NXDOMAIN
+
+command terminated with exit code 1
+1
+$ kubectl exec dns -- nslookup web.lab.svc.cluster.local; echo $?
+Server:		10.96.0.10
+Address:	10.96.0.10:53
+
+Name:	web.lab.svc.cluster.local
+Address: 10.96.140.155
+
+
+0
+$ kubectl exec dns -- apk add -q bind-tools; kubectl exec dns -- nslookup web
+Server:		10.96.0.10
+Address:	10.96.0.10#53
+
+Name:	web.lab.svc.cluster.local
+Address: 10.96.140.155
+$ kubectl exec dns -- dig web.lab.svc.cluster.local
+
+; <<>> DiG 9.18.35 <<>> web.lab.svc.cluster.local
+;; global options: +cmd
+;; Got answer:
+;; WARNING: .local is reserved for Multicast DNS
+;; You are currently testing what happens when an mDNS query is leaked to DNS
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 44284
+;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+;; WARNING: recursion requested but not available
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; QUESTION SECTION:
+;web.lab.svc.cluster.local.	IN	A
+
+;; ANSWER SECTION:
+web.lab.svc.cluster.local. 5	IN	A	10.96.140.155
+
+;; Query time: 1 msec
+;; SERVER: 10.96.0.10#53(10.96.0.10) (UDP)
+;; WHEN: Wed Apr 01 09:00:10 UTC 2026
+;; MSG SIZE  rcvd: 95
+$ kubectl exec dns -- dig +short web; kubectl exec dns -- dig +search +short web; kubectl exec dns -- dig +short -x 10.96.0.1
+10.96.140.155
+kubernetes.default.svc.cluster.local.
+$ kubectl exec dns -- dig +noall +answer srv web.lab.svc.cluster.local; kubectl exec dns -- host nope
+web.lab.svc.cluster.local. 5	IN	SRV	0 100 80 web.lab.svc.cluster.local.
+Host nope not found: 3(NXDOMAIN)
+command terminated with exit code 1
+$ printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: quiet}\nspec: {podSelector: {}, policyTypes: [Egress]}\n' | kubectl apply -f -
+networkpolicy.networking.k8s.io/quiet created
+$ kubectl exec dns -- wget -T 3 -qO- http://web; kubectl exec dns -- host web
+wget: bad address 'web'
+command terminated with exit code 1
+;; connection timed out; no servers could be reached
+command terminated with exit code 1
+
+## a node that is cleared
+$ kubectl create deployment web --image=nginx:1.27 --replicas=2; kubectl rollout status deploy/web
+deployment.apps/web created
+Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
+deployment "web" successfully rolled out
+$ kubectl create pdb web --selector=app=web --min-available=2
+poddisruptionbudget.policy/web created
+$ kubectl drain worker-1 --ignore-daemonsets --timeout=3s
+node/worker-1 cordoned
+Warning: ignoring DaemonSet-managed Pods: kube-system/calico-node-2wpv8, kube-system/kube-proxy-9rf68, kube-system/traefik-s659d
+evicting pod kube-system/calico-kube-controllers-pdjsv6br42-kvht8
+evicting pod kube-system/coredns-q9gthphdgj-zznxf
+evicting pod kube-system/local-path-provisioner-hsgml4jgzf-rrn8p
+evicting pod kube-system/metrics-server-k9f9w64578-crq2x
+evicting pod lab/hello-mhp7kmqt22-mpx7x
+evicting pod lab/web-d28cfkm2wv-t7298
+error when evicting pods/"web-d28cfkm2wv-t7298" -n "lab" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+pod/calico-kube-controllers-pdjsv6br42-kvht8 evicted
+pod/coredns-q9gthphdgj-zznxf evicted
+pod/local-path-provisioner-hsgml4jgzf-rrn8p evicted
+pod/metrics-server-k9f9w64578-crq2x evicted
+pod/hello-mhp7kmqt22-mpx7x evicted
+error: unable to drain node "worker-1" due to error: global timeout reached: 3s, continuing command...
+There are pending nodes to be drained:
+ worker-1
+global timeout reached: 3s
+$ kubectl delete pdb web; kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data
+poddisruptionbudget.policy "web" deleted from lab namespace
+node/worker-1 already cordoned
+Warning: ignoring DaemonSet-managed Pods: kube-system/calico-node-2wpv8, kube-system/kube-proxy-9rf68, kube-system/traefik-s659d
+evicting pod lab/web-d28cfkm2wv-t7298
+pod/web-d28cfkm2wv-t7298 evicted
+node/worker-1 drained
+$ kubectl get nodes
+NAME       STATUS                     ROLES           AGE   VERSION
+cp-1       Ready                      control-plane   40d   v1.37.4
+worker-1   Ready,SchedulingDisabled   <none>          40d   v1.37.4
+worker-2   Ready                      <none>          40d   v1.37.4
+$ kubectl uncordon worker-1; kubectl taint node worker-1 dedicated=gpu:NoSchedule; kubectl describe node worker-1 | grep -i taint
+node/worker-1 uncordoned
+node/worker-1 tainted
+Taints:             dedicated=gpu:NoSchedule
+
+## what Tab offers
+$ kubectl rollout <Tab>
+kubectl rollout
+  history  pause  restart  resume  status  undo
+$ kubectl get deploy -n <Tab>
+kubectl get deploy -n
+  default  kube-node-lease  kube-public  kube-system  lab
+$ kubectl get pods --sho<Tab>
+kubectl get pods --show-
+  --show-kind  --show-labels  --show-managed-fields
+$ kubectl create secret <Tab>
+kubectl create secret
+  docker-registry  generic  tls
+$ kubectl -o js<Tab>
+kubectl -o js

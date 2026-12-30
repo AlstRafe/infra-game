@@ -1,95 +1,29 @@
-/* Kubernetes / OpenShift cluster model. Desired state lives in `objects` (plain manifests);
- * pods are derived by reconcile() and their status is computed from the world on demand. */
+/* A Kubernetes, EKS or OpenShift cluster: its objects as they were sent (`objects`), what the API server does with a new
+ * or a changed one, and what is in kube-system from the start. What happens by itself is in workloads.js, what can be seen
+ * of it in kubelive.js, the network in kubenet.js, the rules in policy.js and the insides of the pods in pods.js. */
 (function (IG) {
   "use strict";
   const U = IG.util;
   const { stable } = U;
-
-  const KINDS = {
-    Namespace: { plural: "namespaces", api: "v1", ns: false, display: "namespace" },
-    Deployment: { plural: "deployments", api: "apps/v1", ns: true, display: "deployment.apps" },
-    Service: { plural: "services", api: "v1", ns: true, display: "service" },
-    ConfigMap: { plural: "configmaps", api: "v1", ns: true, display: "configmap" },
-    Secret: { plural: "secrets", api: "v1", ns: true, display: "secret" },
-    Pod: { plural: "pods", api: "v1", ns: true, display: "pod" },
-    Route: {
-      plural: "routes",
-      api: "route.openshift.io/v1",
-      ns: true,
-      display: "route.route.openshift.io",
-      openshift: true,
-    },
-  };
-  const KNOWN_FIELDS = {
-    "Deployment.spec": [
-      "replicas",
-      "selector",
-      "template",
-      "strategy",
-      "minReadySeconds",
-      "revisionHistoryLimit",
-      "paused",
-      "progressDeadlineSeconds",
-    ],
-    "Service.spec": [
-      "selector",
-      "ports",
-      "type",
-      "clusterIP",
-      "clusterIPs",
-      "sessionAffinity",
-      "externalTrafficPolicy",
-      "ipFamilies",
-      "ipFamilyPolicy",
-      "internalTrafficPolicy",
-      "loadBalancerSourceRanges",
-    ],
-    "container": [
-      "name",
-      "image",
-      "ports",
-      "env",
-      "envFrom",
-      "resources",
-      "command",
-      "args",
-      "readinessProbe",
-      "livenessProbe",
-      "startupProbe",
-      "imagePullPolicy",
-      "volumeMounts",
-      "securityContext",
-      "workingDir",
-      "lifecycle",
-      "stdin",
-      "stdinOnce",
-      "tty",
-      "restartPolicy",
-      "resizePolicy",
-      "terminationMessagePath",
-      "terminationMessagePolicy",
-      "volumeDevices",
-    ],
-    "metadata": [
-      "name",
-      "namespace",
-      "labels",
-      "annotations",
-      "creationTimestamp",
-      "uid",
-      "resourceVersion",
-      "generation",
-      "generateName",
-      "ownerReferences",
-      "finalizers",
-      "managedFields",
-    ],
-  };
+  const { KINDS, LIST, selects, fill, fieldProblems, problems, upgraded, canonical } = IG.kinds;
+  const { iso, SYSTEM } = IG.workloads;
+  const DAY = 86400e3;
+  const LAST = "kubectl.kubernetes.io/last-applied-configuration";
+  /** Kinds whose changes are counted (metadata.generation). */
+  const COUNTED =
+    /^(Deployment|ReplicaSet|StatefulSet|DaemonSet|Job|CronJob|HorizontalPodAutoscaler|PodDisruptionBudget|PriorityClass|Ingress|IngressClass|NetworkPolicy|CustomResourceDefinition)$/;
+  /** What the API server and the controllers write into the metadata. */
+  const OWN = ["creationTimestamp", "uid", "resourceVersion", "generation", "managedFields", "selfLink"];
+  const CONTROLLED = /^(deployment\.kubernetes\.io\/revision|deprecated\.daemonset\.template\.generation)$/;
+  const KEEPS_PODS = /^(Deployment|ReplicaSet|StatefulSet|DaemonSet|Job)$/;
+  /** The state of a new object, before any controller has looked at it. */
+  const UNSEEN = Object.assign({}, IG.kinds.BLANK, {
+    Namespace: { phase: "Active" },
+    PersistentVolumeClaim: { phase: "Pending" },
+  });
 
   const matches = (selector, labels) =>
-    !!selector &&
-    Object.keys(selector).length > 0 &&
-    Object.entries(selector).every(([k, v]) => labels && labels[k] === v);
+    !!selector && Object.keys(selector).length > 0 && selects({ matchLabels: selector }, labels);
 
   /** What kubectl apply makes of an object: `next` is the manifest, `last` the one before, `live` what is there. A list
    * of things with names (containers, env, ports, volumes) is put together by the names. */
@@ -100,21 +34,373 @@
       for (const k of Object.keys(next)) out[k] = merged(U.isObj(last) ? last[k] : undefined, next[k], live[k]);
       return out;
     }
-    const named = (l) => Array.isArray(l) && l.length > 0 && l.every((x) => U.isObj(x) && x.name);
-    if (named(next) && named(live)) {
-      const before = named(last) ? last : [];
-      const of = (l, n) => l.find((x) => x.name === n);
+    const lists = Array.isArray(next) && Array.isArray(live) && next.length > 0;
+    const by =
+      lists &&
+      ["name", "mountPath", "containerPort", "port", "ip"].find((k) =>
+        next.concat(live).every((x) => U.isObj(x) && x[k] !== undefined),
+      );
+    if (by) {
+      const before = Array.isArray(last) ? last : [];
+      const of = (l, x) => l.find((y) => U.isObj(y) && y[by] === x[by]);
       return next
-        .map((x) => merged(of(before, x.name), x, of(live, x.name)))
-        .concat(live.filter((x) => !of(next, x.name) && !of(before, x.name)));
+        .map((x) => merged(of(before, x), x, of(live, x)))
+        .concat(live.filter((x) => !of(next, x) && !of(before, x)));
     }
     return next;
   }
 
-  class ApiError extends Error {}
+  /** What the API server refuses, in the words of kubectl. reason: "NotFound", "Invalid" …; why: the server's own words. */
+  class ApiError extends Error {
+    constructor(text, reason = "", why = text) {
+      super(text);
+      Object.assign(this, { reason, why });
+    }
+  }
+  /** file: the manifest that it came from. */
+  /** What a manifest lacks to be one, in the words of kubectl's check, or "". */
+  function lacks(m) {
+    if (!U.isObj(m)) return "invalid object to validate";
+    const none = [m.apiVersion ? "" : "apiVersion not set", m.kind ? "" : "kind not set"].filter(Boolean);
+    return none.length > 1 ? `[${none.join(", ")}]` : none[0] || "";
+  }
+  const refusal = (reason, why, file, doing = "creating") =>
+    new ApiError(`Error from server (${reason}): ${file ? `error when ${doing} "${file}": ` : ""}${why}`, reason, why);
+  /** An object with mistakes in it. kubectl shows a single one as a list, several with the file that each is from. */
+  const invalid = ({ kind, group }, name, list, file, doing = "creating") => {
+    const words = list.length > 1 ? list.map((p) => `\n* ${p}`).join("") : list[0];
+    const what = `${kind}${group ? "." + group : ""} "${name}" is invalid: `;
+    const why = what + (list.length > 1 ? `[${list.join(", ")}]` : list[0]);
+    return Object.assign(new ApiError(`The ${kind} "${name}" is invalid: ${words}`, "Invalid", why), {
+      many: refusal("Invalid", why, file, doing).message,
+    });
+  };
 
-  /** What is in the containers of its pods is in sim/pods.js (PodBoxes). */
-  class Cluster extends IG.PodBoxes {
+  /* ================================================================ what is in a cluster from the start */
+  const critical = (more) => Object.assign({ priorityClassName: "system-cluster-critical" }, more);
+  const everywhere = (more) =>
+    Object.assign(
+      { hostNetwork: true, priorityClassName: "system-node-critical", tolerations: [{ operator: "Exists" }] },
+      more,
+    );
+  const asks = (cpu, memory, limit) =>
+    Object.assign(
+      { requests: Object.assign({ cpu }, memory ? { memory } : {}) },
+      limit ? { limits: { memory: limit } } : {},
+    );
+  const port = (name, containerPort, more) => Object.assign({ name, containerPort }, more);
+  const CONTROL = { key: "node-role.kubernetes.io/control-plane", effect: "NoSchedule", operator: "Exists" };
+  const COREFILE = `.:53 {
+    errors
+    health {
+       lameduck 5s
+    }
+    ready
+    kubernetes cluster.local in-addr.arpa ip6.arpa {
+       pods insecure
+       fallthrough in-addr.arpa ip6.arpa
+       ttl 30
+    }
+    prometheus :9153
+    forward . /etc/resolv.conf {
+       max_concurrent 1000
+    }
+    cache 30
+    loop
+    reload
+    loadbalance
+}
+`;
+  const DNS = (image) => ({
+    name: "coredns",
+    image,
+    args: ["-conf", "/etc/coredns/Corefile"],
+    ports: [port("dns", 53, { protocol: "UDP" }), port("dns-tcp", 53), port("metrics", 9153)],
+    resources: asks("100m", "70Mi", "170Mi"),
+    livenessProbe: { httpGet: { path: "/health", port: 8080 }, initialDelaySeconds: 60 },
+    readinessProbe: { httpGet: { path: "/ready", port: 8181 } },
+    volumeMounts: [{ name: "config-volume", mountPath: "/etc/coredns", readOnly: true }],
+  });
+  const dnsSpec = (image) =>
+    critical({
+      serviceAccountName: "coredns",
+      nodeSelector: { "kubernetes.io/os": "linux" },
+      tolerations: [{ key: "CriticalAddonsOnly", operator: "Exists" }, CONTROL],
+      containers: [DNS(image)],
+      volumes: [
+        { name: "config-volume", configMap: { name: "coredns", items: [{ key: "Corefile", path: "Corefile" }] } },
+      ],
+    });
+  const METRICS = critical({
+    serviceAccountName: "metrics-server",
+    nodeSelector: { "kubernetes.io/os": "linux" },
+    containers: [
+      {
+        name: "metrics-server",
+        image: "registry.k8s.io/metrics-server/metrics-server:v0.8.1",
+        args: ["--cert-dir=/tmp", "--secure-port=10250", "--kubelet-insecure-tls", "--metric-resolution=15s"],
+        ports: [port("https", 10250)],
+        resources: asks("100m", "200Mi"),
+      },
+    ],
+  });
+  /** [kind, namespace, name, replicas (or null), labels, pod spec] */
+  const WORKS = {
+    kubernetes: [
+      [
+        "Deployment",
+        "kube-system",
+        "coredns",
+        2,
+        { "k8s-app": "kube-dns" },
+        dnsSpec("registry.k8s.io/coredns/coredns:v1.14.3"),
+      ],
+      ["Deployment", "kube-system", "metrics-server", 1, { "k8s-app": "metrics-server" }, METRICS],
+      [
+        "Deployment",
+        "kube-system",
+        "local-path-provisioner",
+        1,
+        { app: "local-path-provisioner" },
+        {
+          serviceAccountName: "local-path-provisioner-service-account",
+          containers: [
+            {
+              name: "local-path-provisioner",
+              image: "rancher/local-path-provisioner:v0.0.36",
+              command: ["local-path-provisioner", "start", "--config", "/etc/config/config.json"],
+            },
+          ],
+        },
+      ],
+      [
+        "DaemonSet",
+        "kube-system",
+        "traefik",
+        null,
+        { "app.kubernetes.io/name": "traefik" },
+        {
+          serviceAccountName: "traefik",
+          containers: [
+            {
+              name: "traefik",
+              image: "traefik:v3.8.1",
+              args: [
+                "--entryPoints.web.address=:8000/tcp",
+                "--entryPoints.websecure.address=:8443/tcp",
+                "--providers.kubernetesingress",
+              ],
+              ports: [port("web", 8000, { hostPort: 80 }), port("websecure", 8443, { hostPort: 443 })],
+            },
+          ],
+        },
+      ],
+      [
+        "DaemonSet",
+        "kube-system",
+        "kube-proxy",
+        null,
+        { "k8s-app": "kube-proxy" },
+        everywhere({
+          serviceAccountName: "kube-proxy",
+          containers: [
+            {
+              name: "kube-proxy",
+              image: "registry.k8s.io/kube-proxy:v1.37.4",
+              command: ["/usr/local/bin/kube-proxy", "--config=/var/lib/kube-proxy/config.conf"],
+            },
+          ],
+        }),
+      ],
+      [
+        "DaemonSet",
+        "kube-system",
+        "calico-node",
+        null,
+        { "k8s-app": "calico-node" },
+        everywhere({
+          serviceAccountName: "calico-node",
+          containers: [
+            { name: "calico-node", image: "quay.io/calico/node:v3.32.1", resources: { requests: { cpu: "250m" } } },
+          ],
+        }),
+      ],
+      [
+        "Deployment",
+        "kube-system",
+        "calico-kube-controllers",
+        1,
+        { "k8s-app": "calico-kube-controllers" },
+        critical({
+          serviceAccountName: "calico-kube-controllers",
+          tolerations: [{ key: "CriticalAddonsOnly", operator: "Exists" }, CONTROL],
+          containers: [{ name: "calico-kube-controllers", image: "quay.io/calico/kube-controllers:v3.32.1" }],
+        }),
+      ],
+    ],
+    eks: [
+      [
+        "Deployment",
+        "kube-system",
+        "coredns",
+        2,
+        { "k8s-app": "kube-dns" },
+        dnsSpec("602401143452.dkr.ecr.ap-northeast-1.amazonaws.com/eks/coredns:v1.14.3-eksbuild.1"),
+      ],
+      ["Deployment", "kube-system", "metrics-server", 1, { "k8s-app": "metrics-server" }, METRICS],
+      [
+        "Deployment",
+        "kube-system",
+        "ebs-csi-controller",
+        2,
+        { app: "ebs-csi-controller" },
+        critical({
+          serviceAccountName: "ebs-csi-controller-sa",
+          containers: [
+            {
+              name: "ebs-plugin",
+              image: "602401143452.dkr.ecr.ap-northeast-1.amazonaws.com/eks/aws-ebs-csi-driver:v1.56.0",
+              resources: asks("10m", "40Mi", "256Mi"),
+            },
+          ],
+        }),
+      ],
+      [
+        "DaemonSet",
+        "kube-system",
+        "aws-node",
+        null,
+        { "k8s-app": "aws-node" },
+        everywhere({
+          serviceAccountName: "aws-node",
+          containers: [
+            {
+              name: "aws-node",
+              image: "602401143452.dkr.ecr.ap-northeast-1.amazonaws.com/amazon-k8s-cni:v1.21.1-eksbuild.7",
+              resources: asks("25m"),
+            },
+            {
+              name: "aws-eks-nodeagent",
+              image:
+                "602401143452.dkr.ecr.ap-northeast-1.amazonaws.com/amazon/aws-network-policy-agent:v1.3.1-eksbuild.1",
+              resources: asks("25m"),
+            },
+          ],
+        }),
+      ],
+      [
+        "DaemonSet",
+        "kube-system",
+        "kube-proxy",
+        null,
+        { "k8s-app": "kube-proxy" },
+        everywhere({
+          serviceAccountName: "kube-proxy",
+          containers: [
+            {
+              name: "kube-proxy",
+              image: "602401143452.dkr.ecr.ap-northeast-1.amazonaws.com/eks/kube-proxy:v1.37.1-minimal-eksbuild.2",
+              resources: asks("100m"),
+            },
+          ],
+        }),
+      ],
+    ],
+    openshift: [
+      [
+        "DaemonSet",
+        "openshift-dns",
+        "dns-default",
+        null,
+        { "dns.operator.openshift.io/daemonset-dns": "default" },
+        {
+          priorityClassName: "system-node-critical",
+          serviceAccountName: "dns",
+          tolerations: [CONTROL],
+          containers: [
+            {
+              name: "dns",
+              image: "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:0f1c5b4a",
+              ports: [port("dns", 5353, { protocol: "UDP" }), port("dns-tcp", 5353)],
+              resources: asks("50m", "70Mi"),
+            },
+          ],
+        },
+      ],
+      [
+        "Deployment",
+        "openshift-ingress",
+        "router-default",
+        2,
+        { "ingresscontroller.operator.openshift.io/deployment-ingresscontroller": "default" },
+        critical({
+          serviceAccountName: "router",
+          containers: [
+            {
+              name: "router",
+              image: "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:7c2d9e61",
+              ports: [port("http", 80), port("https", 443), port("metrics", 1936)],
+              resources: asks("100m", "256Mi"),
+            },
+          ],
+        }),
+      ],
+      [
+        "Deployment",
+        "openshift-monitoring",
+        "metrics-server",
+        2,
+        { "app.kubernetes.io/name": "metrics-server" },
+        critical({
+          serviceAccountName: "metrics-server",
+          containers: [
+            {
+              name: "metrics-server",
+              image: "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:b84f03aa",
+              ports: [port("https", 10250)],
+              resources: asks("1m", "40Mi"),
+            },
+          ],
+        }),
+      ],
+    ],
+  };
+  /** What the kubelet of a control-plane node starts from the files in /etc/kubernetes/manifests: [name, CPU, command]. */
+  const STATIC = [
+    ["etcd", "registry.k8s.io/etcd:3.7.0-0", "100m", "--data-dir=/var/lib/etcd"],
+    ["kube-apiserver", "registry.k8s.io/kube-apiserver:v1.37.4", "250m", "--authorization-mode=Node,RBAC"],
+    ["kube-controller-manager", "registry.k8s.io/kube-controller-manager:v1.37.4", "200m", "--leader-elect=true"],
+    ["kube-scheduler", "registry.k8s.io/kube-scheduler:v1.37.4", "100m", "--leader-elect=true"],
+  ];
+  const CLASSES = {
+    kubernetes: ["local-path", "rancher.io/local-path", true, {}],
+    eks: ["gp2", "kubernetes.io/aws-ebs", false, { fsType: "ext4", type: "gp2" }],
+    openshift: ["gp3-csi", "ebs.csi.aws.com", true, { encrypted: "true", type: "gp3" }],
+  };
+  const LOGS = {
+    "coredns": (at, w) => [
+      [at, ".:53"],
+      [at, `[INFO] plugin/reload: Running configuration SHA512 = ${U.hex("corefile" + w, 128)}`],
+      [at, "CoreDNS-1.14.3"],
+      [at, "linux/amd64, go1.26.11, a6fde3f"],
+    ],
+    "kube-proxy": (at) =>
+      ["Using iptables proxy", "Successfully retrieved node IP(s)", "Caches are synced for service config"].map(
+        (t, i) => [
+          at + i * 40,
+          `I${IG.strftime("%m%d %H:%M:%S", at + i * 40)}.${String(200000 + i * 40000)}       1 server_linux.go:${132 + i}] "${t}"`,
+        ],
+      ),
+    "metrics-server": (at) =>
+      ["Generated self-signed cert (/tmp/apiserver.crt, /tmp/apiserver.key)", "Serving securely on [::]:10250"].map(
+        (t, i) => [
+          at + i * 300,
+          `I${IG.strftime("%m%d %H:%M:%S", at + i * 300)}.${String(135175 + i * 142000)}       1 serving.go:${405 + i}] ${t}`,
+        ],
+      ),
+  };
+
+  class Cluster extends IG.Reach {
     constructor(world, o) {
       super();
       this.world = world;
@@ -122,18 +408,27 @@
       this.server = o.server || `https://${o.name}.lab.local:6443`;
       this.openshift = !!o.openshift;
       this.flavor = o.flavor || (o.openshift ? "openshift" : "kubernetes");
-      this.version = o.version || (o.openshift ? "v1.29.8+f10c92d" : "v1.30.4");
+      const eks = this.flavor === "eks";
+      this.version = o.version || (o.openshift ? "v1.36.7" : eks ? "v1.37.1-eks-3a7c5f2" : "v1.37.4");
+      [, this.minor] = /^v(\d+\.\d+)/.exec(this.version) || [null, "1.37"];
+      this.engine = o.openshift
+        ? "cri-o://1.36.4-3.rhaos5.0.git2a9f1c7.el10"
+        : eks
+          ? "containerd://2.1.5"
+          : "containerd://2.3.8";
+      this.osImage = o.openshift
+        ? "Red Hat Enterprise Linux CoreOS 10.2.20261213-1"
+        : eks
+          ? "Amazon Linux 2023.9.20251117"
+          : "Ubuntu 22.04.4 LTS";
       this.appsDomain = o.appsDomain || "apps." + o.name + ".lab.local";
       this.users = o.users || { admin: { admin: true } };
-      this.created = world.now() - 40 * 86400e3;
+      this.created = world.now() - 40 * DAY;
       this.objects = new Map();
-      this.pods = [];
-      this.history = new Map();
-      this.events = [];
-      this.anyuid = new Set();
-      this.applied = new Map(); // what kubectl apply has sent, by object
-      this.byHand = new Set(); // made by kubectl create, run, expose
-      this.projectsOf = {}; // openshift: user -> Set(ns)
+      this.applied = new Map(); // the manifests that a mission began with, as kubectl apply has sent them
+      this.lives = {}; // how often an object of a name has been deleted
+      this.hushed = {}; // namespace → until when its events have been deleted
+      this.podOf = new WeakMap(); // an object that has been given out → its pod
       this.seq = 1;
       this.rr = 0;
       this.nodes = (o.nodes || [{ name: "worker-1" }, { name: "worker-2" }]).map((n, i) =>
@@ -145,17 +440,17 @@
             ready: true,
             cordoned: false,
             labels: {},
-            taints: [],
+            taints: n.role === "control-plane" ? [{ effect: CONTROL.effect, key: CONTROL.key }] : [],
             ip: `10.0.${o.subnet || 1}.${11 + i}`,
             index: i + 1,
             created: this.created,
+            images: {}, // what has been pulled: image → {at, pod}
           },
           n,
         ),
       );
-      for (const ns of ["default", "kube-system", "kube-public"].concat(o.namespaces || []))
-        this.ensureNamespace(ns, true);
-      this.systemPods = this.makeSystemPods();
+      this.found();
+      for (const ns of o.namespaces || []) this.ensureNamespace(ns, true);
     }
 
     /* ------------------------------------------------------------ objects */
@@ -163,268 +458,588 @@
       return `${kind}/${KINDS[kind] && KINDS[kind].ns ? ns : ""}/${name}`;
     }
     get(kind, ns, name) {
+      if (IG.policy.RBAC.test(kind)) this.seedRoles();
       return this.objects.get(this.key(kind, ns, name)) || null;
     }
     list(kind, ns) {
+      if (IG.policy.RBAC.test(kind)) this.seedRoles();
       const out = [];
       for (const o of this.objects.values())
         if (o.kind === kind && (ns == null || !KINDS[kind].ns || o.metadata.namespace === ns)) out.push(o);
-      return out.sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
+      return out.sort((a, b) => (a.metadata.name < b.metadata.name ? -1 : a.metadata.name > b.metadata.name ? 1 : 0));
     }
+    /** The id of an object: always the same for the same name, until it is deleted and made again. */
+    uidOf(kind, ns, name) {
+      const seed = `${this.name}/${kind}/${ns || ""}/${name}`;
+      const h = U.hex("uid:" + seed, 32);
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+    }
+    /** The id that an object of this name gets now. */
+    freshUid(kind, ns, name) {
+      const n = this.lives[this.key(kind, ns, name)];
+      return this.uidOf(kind, ns, n ? `${name}#${n}` : name);
+    }
+    /** A namespace with what every one gets. */
     ensureNamespace(name, system) {
       if (this.get("Namespace", null, name)) return;
-      this.store(
-        { apiVersion: "v1", kind: "Namespace", metadata: { name, labels: { "kubernetes.io/metadata.name": name } } },
-        system ? this.created : null,
-      );
+      const at = system ? this.created : undefined;
+      const labels = { "kubernetes.io/metadata.name": name };
+      this.store({ apiVersion: "v1", kind: "Namespace", metadata: { name, labels } }, at);
+      this.furnish(name, at);
     }
+    furnish(ns, at) {
+      const make = (kind, name, more) => {
+        if (!this.get(kind, ns, name))
+          this.store(Object.assign({ apiVersion: "v1", kind, metadata: { name, namespace: ns } }, more), at);
+      };
+      const cert = `-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgII${U.hex(this.name + "ca", 44)}\n-----END CERTIFICATE-----\n`;
+      make("ServiceAccount", "default");
+      for (const name of this.openshift ? ["builder", "deployer"] : []) make("ServiceAccount", name);
+      make("ConfigMap", "kube-root-ca.crt", { data: { "ca.crt": cert } });
+      if (!this.openshift) return;
+      make("ConfigMap", "openshift-service-ca.crt", { data: { "service-ca.crt": cert } });
+      this.bindAccounts(ns, at);
+      const { metadata: md } = this.get("Namespace", null, ns);
+      const { annotations, labels } = this.marksOf(ns);
+      md.annotations = Object.assign({}, annotations, md.annotations);
+      md.labels = Object.assign({}, labels, md.labels);
+    }
+    /** What the API server keeps. created: when it was made, if not now. */
     store(obj, created) {
       const md = obj.metadata;
-      const prev = this.get(obj.kind, md.namespace, md.name);
-      md.creationTimestamp = prev
-        ? prev.metadata.creationTimestamp
-        : new Date(created || this.world.stamp()).toISOString();
-      md.uid = prev
-        ? prev.metadata.uid
-        : U.hex("uid:" + this.name + obj.kind + md.namespace + md.name, 8) +
-          "-" +
-          U.hex(md.name, 4) +
-          "-4" +
-          U.hex(md.name + 1, 3) +
-          "-a" +
-          U.hex(md.name + 2, 3) +
-          "-" +
-          U.hex(md.name + 3, 12);
+      const prev = this.objects.get(this.key(obj.kind, md.namespace, md.name));
+      md.creationTimestamp = prev ? prev.metadata.creationTimestamp : iso(created || this.world.stamp());
+      md.uid = prev ? prev.metadata.uid : this.freshUid(obj.kind, md.namespace, md.name);
       md.resourceVersion = String(1000 + this.seq++ * 7);
-      if (obj.kind === "Deployment")
-        md.generation = prev ? (prev.metadata.generation || 1) + (stable(prev.spec) !== stable(obj.spec) ? 1 : 0) : 1;
+      if (COUNTED.test(obj.kind)) {
+        const same = prev && stable([prev.spec, prev.value]) === stable([obj.spec, obj.value]);
+        md.generation = prev ? (prev.metadata.generation || 1) + (same ? 0 : 1) : 1;
+      }
       this.objects.set(this.key(obj.kind, md.namespace, md.name), obj);
+      this.moves++;
       return obj;
     }
-    remove(kind, ns, name) {
-      const k = this.key(kind, ns, name);
-      if (!this.objects.has(k)) return false;
-      this.objects.delete(k);
-      if (kind === "Deployment") {
-        this.pods = this.pods.filter((p) => !(p.ns === ns && p.owner === name));
-        this.history.delete(ns + "/" + name);
-      }
-      if (kind === "Pod") this.pods = this.pods.filter((p) => !(p.ns === ns && p.name === name));
-      if (kind === "Namespace") {
-        for (const [key, o] of [...this.objects]) if (o.metadata.namespace === name) this.objects.delete(key);
-        this.pods = this.pods.filter((p) => p.ns !== name);
-      }
-      return true;
+    /** An object that a controller makes: as if it had been sent. */
+    admitted(obj) {
+      return this.store(this.prepared(fill(obj), null));
     }
-    stripForCompare(o) {
-      const c = U.clone(o);
-      delete c.status;
-      if (c.metadata) {
-        for (const k of ["creationTimestamp", "uid", "resourceVersion", "generation", "managedFields"])
-          delete c.metadata[k];
-        if (c.metadata.annotations) delete c.metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"];
-      }
-      return c;
-    }
-
-    // Validate + store a manifest. Returns "<display>/<name> created|configured|unchanged".
-    apply(manifest, defaultNs, opt = {}) {
-      if (!U.isObj(manifest)) throw new ApiError("error: unable to decode: Object 'Kind' is missing");
-      const kind = manifest.kind;
-      const spec = KINDS[kind];
-      if (!kind)
-        throw new ApiError(
-          `error: unable to decode "${opt.file || "-"}": Object 'Kind' is missing in '${JSON.stringify(manifest).slice(0, 80)}'`,
-        );
-      if (!spec || (spec.openshift && !this.openshift) || manifest.apiVersion !== spec.api) {
-        throw new ApiError(
-          `error: resource mapping not found for name: "${manifest.metadata && manifest.metadata.name}" namespace: "${(manifest.metadata && manifest.metadata.namespace) || ""}" from "${opt.file || "-"}": no matches for kind "${kind}" in version "${manifest.apiVersion}"\nensure CRDs are installed first`,
-        );
-      }
-      const md = (manifest.metadata = manifest.metadata || {});
-      if (!md.name)
-        throw new ApiError(
-          `error: error when retrieving current configuration of:\nResource: "${spec.plural}", GroupVersionKind: "${kind}"\nName: "", Namespace: "${defaultNs}"\nfrom server for: "${opt.file || "-"}": resource name may not be empty`,
-        );
-      if (spec.ns) {
-        md.namespace = md.namespace || defaultNs;
-        if (!this.get("Namespace", null, md.namespace))
-          throw new ApiError(
-            `Error from server (NotFound): error when creating "${opt.file || "-"}": namespaces "${md.namespace}" not found`,
-          );
-      } else delete md.namespace;
-      this.validate(manifest, opt);
-      const prev = this.get(kind, md.namespace, md.name);
-      if (opt.create && prev)
-        throw new ApiError(
-          `Error from server (AlreadyExists): error when creating "${opt.file || "-"}": ${spec.plural.replace(/s$/, "")}s "${md.name}" already exists`,
-        );
-      const label = `${spec.display}/${md.name}`;
-      const key = this.key(kind, md.namespace, md.name);
-      if (opt.merge) {
-        // kubectl apply remembers what it has sent: what others have added since then stays
-        if (prev && this.byHand.has(key) && opt.warn)
-          opt.warn(
-            `Warning: resource ${spec.plural}/${md.name} is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.`,
-          );
-        this.byHand.delete(key);
-        const last = this.applied.get(key);
-        this.applied.set(key, U.clone(manifest));
-        if (prev && last) manifest = merged(last, manifest, this.stripForCompare(prev));
-      } else if (opt.create && !this.world.bootstrap) this.byHand.add(key);
-      if (prev && kind === "Deployment" && stable(prev.spec.selector) !== stable(manifest.spec.selector)) {
-        throw new ApiError(
-          `The Deployment "${md.name}" is invalid: spec.selector: Invalid value: v1.LabelSelector{MatchLabels:map[string]string{${Object.entries(
-            manifest.spec.selector.matchLabels || {},
-          )
-            .map(([k, v]) => `"${k}":"${v}"`)
-            .join(", ")}}}: field is immutable`,
-        );
-      }
-      const obj = U.clone(manifest);
-      delete obj.status;
+    /** What the API server and its controllers add to an object at once. */
+    prepared(obj, prev) {
+      const { kind, metadata: md, spec } = obj;
+      const finalizer = { PersistentVolumeClaim: "pvc", PersistentVolume: "pv" }[kind];
+      if (finalizer && !prev) md.finalizers = [`kubernetes.io/${finalizer}-protection`];
       if (kind === "Service") this.prepareService(obj, prev);
       if (kind === "Route") this.prepareRoute(obj);
-      if (kind === "Secret" && obj.stringData) {
-        obj.data = Object.assign({}, obj.data || {});
-        for (const [k, v] of Object.entries(obj.stringData)) obj.data[k] = U.b64(String(v));
-        delete obj.stringData;
+      if (kind === "Namespace") {
+        md.labels = Object.assign({ "kubernetes.io/metadata.name": md.name }, md.labels);
+        delete obj.spec;
       }
-      if (kind === "Secret" && !obj.type) obj.type = "Opaque";
-      if (prev && stable(this.stripForCompare(prev)) === stable(this.stripForCompare(obj))) return `${label} unchanged`;
-      if (kind === "Namespace" && this.openshift && opt.user)
-        (this.projectsOf[opt.user] = this.projectsOf[opt.user] || new Set()).add(md.name);
-      this.store(obj);
-      if (kind === "Pod") this.createBarePod(obj);
-      this.reconcile();
-      if (!this.world.bootstrap) this.world.emit(`${label} ${prev ? "configured" : "created"} (${this.name})`);
-      return `${label} ${prev ? "configured" : "created"}`;
-    }
-    validate(m, opt) {
-      const where = `error validating "${opt.file || "-"}": error validating data`;
-      const unknown = (path, obj, allowed) => {
-        if (!U.isObj(obj)) return;
-        for (const k of Object.keys(obj))
-          if (!allowed.includes(k)) {
-            throw new ApiError(
-              `Error from server (BadRequest): error when creating "${opt.file || "-"}": ${m.kind} in version "${m.apiVersion.split("/").pop()}" cannot be handled as a ${m.kind}: strict decoding error: unknown field "${path}.${k}"`,
-            );
-          }
-      };
-      unknown("metadata", m.metadata, KNOWN_FIELDS.metadata);
-      if (m.kind === "Deployment") {
-        const s = m.spec;
-        if (!U.isObj(s))
-          throw new ApiError(
-            `error: ${where}: ValidationError(Deployment): missing required field "spec" in io.k8s.api.apps.v1.Deployment`,
-          );
-        unknown("spec", s, KNOWN_FIELDS["Deployment.spec"]);
-        if (s.replicas !== undefined && !Number.isInteger(s.replicas))
-          throw new ApiError(
-            `error: ${where}: ValidationError(Deployment.spec.replicas): invalid type for io.k8s.api.apps.v1.DeploymentSpec.replicas: got "${typeof s.replicas}", expected "integer"`,
-          );
-        if (!s.selector)
-          throw new ApiError(
-            `error: ${where}: ValidationError(Deployment.spec): missing required field "selector" in io.k8s.api.apps.v1.DeploymentSpec`,
-          );
-        if (!s.template || !U.isObj(s.template.spec))
-          throw new ApiError(
-            `error: ${where}: ValidationError(Deployment.spec): missing required field "template" in io.k8s.api.apps.v1.DeploymentSpec`,
-          );
-        const tl = (s.template.metadata && s.template.metadata.labels) || {};
-        if (!matches(s.selector.matchLabels, tl)) {
-          throw new ApiError(
-            `The Deployment "${m.metadata.name}" is invalid: spec.template.metadata.labels: Invalid value: map[string]string{${Object.entries(
-              tl,
-            )
-              .map(([k, v]) => `"${k}":"${v}"`)
-              .join(", ")}}: \`selector\` does not match template \`labels\``,
-          );
-        }
-        this.validatePodSpec(s.template.spec, "spec.template.spec", m, where);
+      if (kind === "PersistentVolumeClaim" && spec.storageClassName === undefined && !prev)
+        spec.storageClassName = this.defaultClass();
+      if (kind === "Ingress" && !spec.ingressClassName && !(md.annotations || {})["kubernetes.io/ingress.class"]) {
+        const c = this.list("IngressClass").find(
+          (x) => (x.metadata.annotations || {})["ingressclass.kubernetes.io/is-default-class"] === "true",
+        );
+        if (c) spec.ingressClassName = c.metadata.name;
       }
-      if (m.kind === "Pod") this.validatePodSpec(m.spec || {}, "spec", m, where);
-      if (m.kind === "Service") {
-        const s = m.spec || {};
-        unknown("spec", s, KNOWN_FIELDS["Service.spec"]);
-        if (!Array.isArray(s.ports) || !s.ports.length)
-          throw new ApiError(`The Service "${m.metadata.name}" is invalid: spec.ports: Required value`);
-        s.ports.forEach((p, i) => {
-          if (!Number.isInteger(p.port))
-            throw new ApiError(
-              `The Service "${m.metadata.name}" is invalid: spec.ports[${i}].port: Invalid value: ${JSON.stringify(p.port)}: must be between 1 and 65535, inclusive`,
-            );
-        });
+      if (kind === "Job" && !prev && !spec.manualSelector) {
+        const uid = this.freshUid("Job", md.namespace, md.name);
+        const B = "batch.kubernetes.io/";
+        const own = {
+          [B + "controller-uid"]: uid,
+          [B + "job-name"]: md.name,
+          "controller-uid": uid,
+          "job-name": md.name,
+        };
+        const t = spec.template;
+        t.metadata = Object.assign({}, t.metadata, { labels: Object.assign({}, (t.metadata || {}).labels, own) });
+        if (!md.labels || !Object.keys(md.labels).length) md.labels = Object.assign({}, t.metadata.labels);
+        spec.selector = { matchLabels: { [B + "controller-uid"]: uid } };
+        spec.manualSelector = false;
       }
-      if (m.kind === "Route" && !(m.spec && m.spec.to && m.spec.to.name))
-        throw new ApiError(`The Route "${m.metadata.name}" is invalid: spec.to.name: Required value`);
-    }
-    validatePodSpec(ps, path, m, where) {
-      if (!Array.isArray(ps.containers) || !ps.containers.length)
-        throw new ApiError(`The ${m.kind} "${m.metadata.name}" is invalid: ${path}.containers: Required value`);
-      const bad = (at, text) => {
-        throw new ApiError(`The ${m.kind} "${m.metadata.name}" is invalid: ${path}.${at}: ${text}`);
-      };
-      const volumes = (ps.volumes || []).map((v) => v && v.name);
-      [
-        ["initContainers", ps.initContainers || []],
-        ["containers", ps.containers],
-      ].forEach(([list, all]) =>
-        all.forEach((c, i) =>
-          ((c && c.volumeMounts) || []).forEach((v, j) => {
-            const at = `${list}[${i}].volumeMounts[${j}]`;
-            if (!v.mountPath) bad(`${at}.mountPath`, "Required value");
-            if (!volumes.includes(v.name)) bad(`${at}.name`, `Not found: "${v.name}"`);
-            if (c.volumeMounts.findIndex((o) => o.mountPath === v.mountPath) < j)
-              bad(`${at}.mountPath`, `Invalid value: "${v.mountPath}": must be unique`);
-          }),
-        ),
-      );
-      ps.containers.forEach((c, i) => {
-        if (!U.isObj(c))
-          throw new ApiError(
-            `error: ${where}: ValidationError(${m.kind}.${path}.containers[${i}]): invalid type, expected "object"`,
-          );
-        for (const k of Object.keys(c))
-          if (!KNOWN_FIELDS.container.includes(k)) {
-            throw new ApiError(
-              `Error from server (BadRequest): error when creating "-": ${m.kind} in version "${m.apiVersion.split("/").pop()}" cannot be handled as a ${m.kind}: strict decoding error: unknown field "${path}.containers[${i}].${k}"`,
-            );
-          }
-        if (!c.name)
-          throw new ApiError(
-            `The ${m.kind} "${m.metadata.name}" is invalid: ${path}.containers[${i}].name: Required value`,
-          );
-        if (!c.image)
-          throw new ApiError(
-            `The ${m.kind} "${m.metadata.name}" is invalid: ${path}.containers[${i}].image: Required value`,
-          );
-        (c.ports || []).forEach((p, j) => {
-          if (!Number.isInteger(p.containerPort))
-            throw new ApiError(
-              `The ${m.kind} "${m.metadata.name}" is invalid: ${path}.containers[${i}].ports[${j}].containerPort: Required value`,
-            );
-        });
-      });
+      return obj;
     }
     prepareService(obj, prev) {
       const s = obj.spec;
-      s.type = s.type || "ClusterIP";
-      s.clusterIP =
-        (prev && prev.spec.clusterIP) ||
-        s.clusterIP ||
-        `10.96.${(U.hash(obj.metadata.namespace + obj.metadata.name) % 200) + 10}.${(U.hash(obj.metadata.name) % 240) + 10}`;
-      s.ports = s.ports.map((p) => Object.assign({ protocol: "TCP" }, p, { targetPort: p.targetPort ?? p.port }));
-      if (s.type === "NodePort" || s.type === "LoadBalancer")
-        s.ports.forEach((p, i) => {
-          if (!p.nodePort) p.nodePort = 30000 + (U.hash(obj.metadata.name + i) % 2700);
-        });
+      const { name, namespace } = obj.metadata;
+      if (s.type === "ExternalName") {
+        for (const k of ["clusterIP", "clusterIPs", "ipFamilies", "ipFamilyPolicy", "internalTrafficPolicy"])
+          delete s[k];
+        return;
+      }
+      const taken = new Set(
+        this.list("Service")
+          .filter((x) => x !== prev)
+          .map((x) => x.spec.clusterIP),
+      );
+      if (!s.clusterIP) {
+        s.clusterIP = prev && prev.spec.clusterIP;
+        for (let i = 0; !s.clusterIP || (taken.has(s.clusterIP) && s.clusterIP !== "None"); i++)
+          s.clusterIP = `10.96.${(U.hash(namespace + name + (i || "")) % 200) + 10}.${(U.hash(name + (i || "")) % 240) + 10}`;
+      }
+      Object.assign(s, { clusterIPs: [s.clusterIP], ipFamilies: ["IPv4"], ipFamilyPolicy: "SingleStack" });
+      const open = /^(NodePort|LoadBalancer)$/.test(s.type);
+      const used = new Set(
+        this.list("Service")
+          .filter((x) => x !== prev)
+          .flatMap((x) => (x.spec.ports || []).map((p) => p.nodePort)),
+      );
+      s.ports = (s.ports || []).map((p, i) => {
+        const out = Object.assign({}, p, { protocol: p.protocol || "TCP", targetPort: p.targetPort || p.port });
+        if (!open) delete out.nodePort;
+        else if (!out.nodePort) {
+          const old = prev && (prev.spec.ports || []).find((x) => x.port === p.port);
+          let n = (old && old.nodePort) || 30000 + (U.hash(name + i) % 2700);
+          while (used.has(n)) n++;
+          out.nodePort = n;
+        }
+        used.add(out.nodePort);
+        return out;
+      });
+      if (!s.ports.length) delete s.ports;
+      if (!open) delete s.externalTrafficPolicy;
     }
     prepareRoute(obj) {
       const md = obj.metadata;
-      obj.spec.host = obj.spec.host || `${md.name}-${md.namespace}.${this.appsDomain}`;
+      if (!obj.spec.host) {
+        obj.spec.host = `${md.name}-${md.namespace}.${this.appsDomain}`;
+        md.annotations = Object.assign({}, md.annotations, { "openshift.io/host.generated": "true" });
+      }
       obj.spec.to = Object.assign({ kind: "Service", weight: 100 }, obj.spec.to);
       obj.spec.wildcardPolicy = obj.spec.wildcardPolicy || "None";
+    }
+    /** An object without what the server writes itself: to see whether something has changed. */
+    stripForCompare(o) {
+      const c = U.clone(o);
+      delete c.status;
+      const md = c.metadata || {};
+      for (const k of OWN) delete md[k];
+      for (const k of Object.keys(md.annotations || {})) if (k === LAST || CONTROLLED.test(k)) delete md.annotations[k];
+      for (const k of ["annotations", "labels"]) if (md[k] && !Object.keys(md[k]).length) delete md[k];
+      return c;
+    }
+
+    /* ------------------------------------------------------------ sending an object */
+    /** Sends a manifest as kubectl apply -f or create -f does. Returns "deployment.apps/web created" (configured,
+     * unchanged). Throws ApiError in the words of kubectl. */
+    apply(manifest, defaultNs, opt = {}) {
+      const { label, verb } = this.send(manifest, defaultNs, opt);
+      return `${label} ${verb}`;
+    }
+    /** opt: {file, create: it must be new, replace: it must be there, merge: kubectl apply (only what the manifest says
+     * is changed), dry: nothing is kept, validate: "strict" | "warn" | "ignore", warn: (text), user}.
+     * Returns {label, verb, object (as it is then), changed, before}. */
+    send(manifest, defaultNs, opt = {}) {
+      const { file } = opt;
+      const K = this.kindOf(manifest, opt);
+      const { kind } = K;
+      const raw = upgraded(U.clone(manifest));
+      let sent = raw;
+      const md = (sent.metadata = sent.metadata || {});
+      if (!md.name && md.generateName && opt.create)
+        md.name = md.generateName + U.suffix(md.generateName + this.seq++, 5);
+      if (!md.name) throw nameless(K, md, defaultNs, opt);
+      if (K.ns) md.namespace = md.namespace || defaultNs;
+      else delete md.namespace;
+      const { name, namespace: ns } = md;
+      const label = `${K.display}/${name}`;
+      const from = opt.quiet ? "" : file; // the words of "kubectl run" do not name a file
+      if (K.ns && !this.get("Namespace", null, ns)) throw refusal("NotFound", `namespaces "${ns}" not found`, from);
+      this.catchUp();
+      const doing = opt.replace ? "replacing" : "creating";
+      const whole = canonical(raw); // kubectl apply also writes down what the API server does not know
+      const { unknown, wrong } = fieldProblems(sent);
+      if (wrong || (unknown.length && !/^(warn|ignore)$/.test(opt.validate || ""))) {
+        const why = wrong || `strict decoding error: ${unknown.map((u) => `unknown field "${u}"`).join(", ")}`;
+        throw refusal(
+          "BadRequest",
+          `${kind} in version "${K.version}" cannot be handled as a ${kind}: ${why}`,
+          from,
+          doing,
+        );
+      }
+      if (unknown.length) {
+        if (opt.validate === "warn" && opt.warn) for (const u of unknown) opt.warn(`Warning: unknown field "${u}"`);
+        sent = IG.kinds.known(sent);
+      }
+      sent = canonical(sent);
+      const there = this.living(kind, ns, name);
+      const prev = opt.create ? null : there;
+      if (opt.replace && !prev) throw refusal("NotFound", `${K.full} "${name}" not found`, from, doing);
+      const key = this.key(kind, ns, name);
+      let obj = U.clone(sent);
+      let quiet = false; // kubectl apply has nothing to send
+      if (opt.merge) {
+        // kubectl apply writes down what it has sent: what others have added since then stays
+        const last = prev && this.lastSent(prev, key);
+        if (prev && !last && opt.warn)
+          opt.warn(
+            `Warning: resource ${K.plural}/${name} is missing the ${LAST} annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.`,
+          );
+        if (prev) {
+          const live = this.stripForCompare(prev);
+          obj = merged(last || {}, obj, live);
+          const noted = (prev.metadata.annotations || {})[LAST];
+          quiet =
+            !!last &&
+            (!noted || noted === this.sentText(whole, ns)) &&
+            stable(this.stripForCompare(merged(last, raw, live))) === stable(live);
+        }
+        obj.metadata.annotations = Object.assign({}, obj.metadata.annotations, { [LAST]: this.sentText(whole) });
+      }
+      for (const k of Object.keys((obj.metadata || {}).annotations || {}))
+        if (CONTROLLED.test(k)) delete obj.metadata.annotations[k];
+      delete obj.status;
+      if (kind === "Service" && prev) easeService(obj.spec, prev.spec);
+      const wrongs = problems(obj, this, prev);
+      if (wrongs.length) throw invalid(K, name, wrongs, from, doing);
+      const why = prev ? "" : this.unwanted(K, obj);
+      if (why) throw refusal("Forbidden", `${K.full} "${name}" is forbidden: ${why}`, from);
+      if (opt.create && there) throw refusal("AlreadyExists", `${K.full} "${name}" already exists`, from);
+      obj = this.prepared(fill(obj), prev);
+      if (prev && kind !== "Pod" && kind !== "Node") this.keepParts(prev, obj);
+      const same = !!prev && stable(this.stripForCompare(prev)) === stable(this.stripForCompare(obj));
+      const verb = !prev ? "created" : (opt.merge ? quiet : same) ? "unchanged" : "configured";
+      const before = prev && U.clone(prev);
+      if (opt.dry) return { label, verb, object: this.asDone(obj, prev), changed: !same, before };
+      if (same && prev && opt.merge && kind !== "Pod" && kind !== "Node")
+        prev.metadata.annotations = Object.assign({}, prev.metadata.annotations, {
+          [LAST]: obj.metadata.annotations[LAST],
+        });
+      if (!same) this.keep(K, obj, prev, from, opt.who);
+      if (this.world.bootstrap && !opt.merge) this.applied.set(key, sent);
+      if (kind === "Namespace" && !prev) {
+        this.furnish(name);
+        if (this.openshift && opt.owner) this.giveProject(name, opt.owner);
+      }
+      const first = prev || this.world.bootstrap ? null : this.unseen(kind, ns, name);
+      this.reconcile();
+      if (!same && !this.world.bootstrap) this.world.emit(`${label} ${verb} (${this.name})`);
+      return { label, verb, object: first || this.object(kind, ns, name), changed: !same, before };
+    }
+    /** A new object as the API server answers with it. */
+    unseen(kind, ns, name) {
+      if (kind !== "Pod") {
+        const o = U.clone(this.get(kind, ns, name));
+        return o && UNSEEN[kind] ? Object.assign(o, { status: U.clone(UNSEEN[kind]) }) : o;
+      }
+      const o = this.object(kind, ns, name);
+      const { nodeName, ...spec } = o.spec;
+      void nodeName;
+      return Object.assign({}, o, { spec, status: { phase: "Pending", qosClass: o.status.qosClass } });
+    }
+    /** The kind of a manifest; throws what kubectl says when it cannot tell. */
+    kindOf(m, { file = "-", validate = "" } = {}) {
+      const why = lacks(m);
+      if (why && (!U.isObj(m) || !/^(false|ignore)$/.test(validate)))
+        throw new ApiError(
+          `error: error validating "${file}": error validating data: ${why}; if you choose to ignore these errors, turn validation off with --validate=false`,
+        );
+      if (why)
+        throw new ApiError(
+          `error: unable to decode "${file}": Object '${m.kind ? "apiVersion" : "Kind"}' is missing in '${U.stable(m)}'`,
+        );
+      const K = KINDS[m.kind];
+      const old = m.kind === "HorizontalPodAutoscaler" && m.apiVersion === "autoscaling/v1";
+      if (K && (K.api === m.apiVersion || old) && (!K.openshift || this.openshift)) return K;
+      const { name = "", namespace = "" } = m.metadata || {};
+      throw new ApiError(
+        `error: resource mapping not found for name: "${name}" namespace: "${namespace}" from "${file}": no matches for kind "${m.kind}" in version "${m.apiVersion}"\nensure CRDs are installed first`,
+      );
+    }
+    /** An object as it is kept (pods and nodes: as they are shown), or null. */
+    living(kind, ns, name) {
+      if (kind === "Pod" || kind === "Node") return this.object(kind, ns, name);
+      if (kind === "Project") return this.get("Namespace", null, name);
+      const o = this.get(kind, ns, name);
+      if (o || !/^(ReplicaSet|Endpoints|EndpointSlice|ControllerRevision|Lease|CSINode)$/.test(kind)) return o;
+      return this.object(kind, ns, name);
+    }
+    /** A manifest as kubectl apply writes it down in the annotation. */
+    sentText(sent, ns) {
+      const o = U.clone(sent);
+      const md = (o.metadata = Object.assign({}, o.metadata));
+      if (ns) md.namespace = md.namespace || ns;
+      md.annotations = Object.assign({}, md.annotations);
+      delete md.annotations[LAST];
+      for (const k of OWN) delete md[k];
+      return JSON.stringify(sorted(o)) + "\n";
+    }
+    /** What kubectl apply has sent for an object the last time, or null. */
+    lastSent(o, key) {
+      const text = (o.metadata.annotations || {})[LAST];
+      if (!text) return this.applied.get(key) || null;
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        return null;
+      }
+    }
+    /** Why something new is not let in, or "". A pod is looked at in newPod. */
+    unwanted(K, obj) {
+      const { namespace: ns } = obj.metadata;
+      if (!K.ns) return "";
+      const space = this.get("Namespace", null, ns);
+      if (space.metadata.deletionTimestamp)
+        return `unable to create new content in namespace ${ns} because it is being terminated`;
+      if (K.kind === "Pod" || !this.list("ResourceQuota", ns).length) return "";
+      const size = K.kind === "PersistentVolumeClaim" ? U.mem(((obj.spec.resources || {}).requests || {}).storage) : 0;
+      const { type = "" } = obj.spec || {};
+      return this.overQuota(ns, (k) => {
+        const [word] = k.replace(/^count\//, "").split(".");
+        if (k === "requests.storage") return size;
+        if (k === "services.loadbalancers") return type === "LoadBalancer" ? 1 : 0;
+        if (k === "services.nodeports") return /^(NodePort|LoadBalancer)$/.test(type) ? 1 : 0;
+        return word === K.plural ? 1 : 0;
+      });
+    }
+    /** What a change does not take away: the state, and who the object belongs to. */
+    keepParts(prev, obj) {
+      if (prev.status) obj.status = U.clone(prev.status);
+      const { finalizers, ownerReferences, deletionTimestamp } = prev.metadata;
+      const md = obj.metadata;
+      if (finalizers && !md.finalizers) md.finalizers = finalizers;
+      if (ownerReferences && !md.ownerReferences) md.ownerReferences = ownerReferences;
+      if (deletionTimestamp) md.deletionTimestamp = deletionTimestamp;
+      if (obj.kind === "PersistentVolumeClaim" && prev.spec.volumeName) obj.spec.volumeName = prev.spec.volumeName;
+    }
+    /** An object that is only looked at (--dry-run=server): with what it would get. */
+    asDone(obj, prev) {
+      const { namespace: ns, name } = obj.metadata;
+      const md = Object.assign({}, obj.metadata);
+      if (!prev) {
+        Object.assign(md, { creationTimestamp: iso(this.world.now()), uid: this.freshUid(obj.kind, ns, name) });
+        if (COUNTED.test(obj.kind)) md.generation = 1;
+        const status = obj.kind === "Pod" ? { phase: "Pending", qosClass: this.qosOf(obj.spec) } : UNSEEN[obj.kind];
+        return Object.assign({}, obj, { metadata: md }, status ? { status } : {});
+      }
+      // what only the cluster writes stays as it is
+      const now = this.object(obj.kind, ns, name) || prev;
+      const { creationTimestamp, uid, resourceVersion, generation, annotations = {} } = now.metadata;
+      Object.assign(md, { creationTimestamp, uid, resourceVersion });
+      if (generation) md.generation = generation + (stable(prev.spec) === stable(obj.spec) ? 0 : 1);
+      for (const [k, v] of Object.entries(annotations))
+        if (CONTROLLED.test(k)) md.annotations = Object.assign({}, md.annotations, { [k]: v });
+      return Object.assign({}, obj, { metadata: md }, now.status ? { status: now.status } : {});
+    }
+    /** Puts a new or a changed object in its place. */
+    keep(K, obj, prev, file, who) {
+      const { name, namespace: ns, labels, annotations, generateName } = obj.metadata;
+      if (K.kind === "Node") return this.changeNode(name, obj);
+      if (K.kind === "Project") return this.ensureNamespace(name);
+      if (K.kind !== "Pod") {
+        // a ReplicaSet of a Deployment is set right by that at once
+        if (prev && !this.objects.has(this.key(K.kind, ns, name))) return undefined;
+        return this.store(obj);
+      }
+      if (prev) return this.changePod(this.podNamed(ns, name) || this.leaving.find((p) => p.name === name), obj);
+      const old = this.leaving.find((p) => p.ns === ns && p.name === name);
+      if (old) throw refusal("AlreadyExists", `object is being deleted: pods "${name}" already exists`, file);
+      if (!this.newPod(ns, { name, labels, annotations, spec: obj.spec, generateName, who }))
+        throw refusal("Forbidden", this.refusal, file);
+      return undefined;
+    }
+    /** What may be changed of a pod that is there: its labels, annotations and images. */
+    changePod(pod, obj) {
+      const { spec } = obj;
+      const was = this.podObject(pod).spec;
+      const FREE = ["activeDeadlineSeconds", "tolerations", "terminationGracePeriodSeconds"];
+      const plain = (s) => {
+        const c = U.clone(s);
+        for (const k of FREE) delete c[k];
+        for (const x of (c.containers || []).concat(c.initContainers || [])) delete x.image;
+        return stable(c);
+      };
+      if (plain(was) !== plain(spec))
+        throw invalid(KINDS.Pod, pod.name, [
+          "spec: Forbidden: pod updates may not change fields other than `spec.containers[*].image`,`spec.initContainers[*].image`,`spec.activeDeadlineSeconds`,`spec.tolerations` (only additions to existing tolerations),`spec.terminationGracePeriodSeconds` (allow it to be set to 1 if it was previously negative)",
+        ]);
+      const of = (list, name) => (list || []).find((x) => x.name === name);
+      for (const c of (pod.spec.containers || []).concat(pod.spec.initContainers || [])) {
+        const { image } = of(spec.containers, c.name) || of(spec.initContainers, c.name) || c;
+        if (image === c.image) continue;
+        c.image = image;
+        if (pod.good) delete pod.good[c.name];
+        this.renew(pod, c.name);
+      }
+      pod.labels = Object.assign({}, obj.metadata.labels);
+      pod.annotations = Object.assign({}, obj.metadata.annotations);
+      pod.version = 1000 + this.seq++ * 7;
+      this.moves++;
+    }
+    /** kubectl debug: one more container in a pod that is there. dry: nothing is kept. */
+    addLate(pod, c, dry = false) {
+      const had = this.latesOf(pod);
+      const others = (pod.spec.containers || []).concat(pod.spec.initContainers || []);
+      const at = `spec.ephemeralContainers[${had.length}]`;
+      const wrong = had.some((x) => x.name === c.name)
+        ? `spec.ephemeralContainers: Forbidden: existing ephemeral containers "${c.name}" may not be changed`
+        : others.some((x) => x.name === c.name)
+          ? `${at}.name: Duplicate value: "${c.name}"`
+          : c.targetContainerName && !others.some((x) => x.name === c.targetContainerName)
+            ? `${at}.targetContainerName: Not found: "${c.targetContainerName}"`
+            : "";
+      if (wrong) throw invalid(KINDS.Pod, pod.name, [wrong]);
+      if (dry) return;
+      const now = this.world.now();
+      pod.spec.ephemeralContainers = had.concat(c);
+      IG.kinds.fillPod(pod.spec);
+      pod.added = Object.assign({}, pod.added, { [c.name]: now + 900 });
+      const { images } = this.nodes.find((n) => n.name === pod.node) || { images: {} };
+      if (!images[c.image]) images[c.image] = { at: now, pod: pod.uid };
+      pod.version = 1000 + this.seq++ * 7;
+      this.moves++;
+    }
+    /** A request for a certificate is approved or denied; an approved one is signed at once. */
+    judge(name, condition) {
+      const o = this.get("CertificateSigningRequest", null, name);
+      const { conditions = [], ...status } = o.status || {};
+      o.status = Object.assign(status, { conditions: conditions.filter((c) => c.type !== condition.type) });
+      o.status.conditions.push(condition);
+      if (condition.type === "Approved")
+        o.status.certificate = U.b64(
+          `-----BEGIN CERTIFICATE-----\n${U.b64(U.hex(o.metadata.uid, 90))}\n-----END CERTIFICATE-----\n`,
+        );
+      this.moves++;
+    }
+    /** What an administrator changes of a node: labels, annotations, taints, and whether it takes pods. */
+    changeNode(name, obj) {
+      const n = this.nodes.find((x) => x.name === name);
+      const base = this.nodeLabels(Object.assign({}, n, { labels: {} }));
+      n.labels = Object.fromEntries(Object.entries(obj.metadata.labels || {}).filter(([k, v]) => base[k] !== v));
+      n.annotations = Object.fromEntries(
+        Object.entries(obj.metadata.annotations || {}).filter(
+          ([k]) => !/^(node\.alpha|projectcalico|volumes)\./.test(k),
+        ),
+      );
+      n.taints = ((obj.spec || {}).taints || []).filter((t) => !/^node\.kubernetes\.io\//.test(t.key));
+      n.cordoned = !!(obj.spec || {}).unschedulable;
+      this.moves++;
+    }
+
+    /* ------------------------------------------------------------ taking away */
+    /** Deletes an object with what belongs to it. seconds: the grace time of its pods (else their own); orphan: what
+     * belongs to it stays. False: it was not there.
+     * @param {{seconds?: number, orphan?: boolean}} [opt] */
+    remove(kind, ns, name, opt = {}) {
+      const { seconds, orphan = false } = opt;
+      this.catchUp();
+      const done = this.take(kind === "Project" ? "Namespace" : kind, ns, name, seconds, orphan);
+      if (done) this.reconcile();
+      return done;
+    }
+    take(kind, ns, name, seconds, orphan) {
+      if (kind === "Pod") {
+        const pod = this.podNamed(ns, name);
+        const late = this.leaving.find((p) => p.ns === ns && p.name === name);
+        if (pod) this.drop([pod], seconds);
+        else if (late && seconds === 0) this.leaving = this.leaving.filter((p) => p !== late);
+        return !!(pod || late);
+      }
+      if (kind === "Node") {
+        const n = this.nodes.find((x) => x.name === name);
+        if (!n) return false;
+        this.nodes = this.nodes.filter((x) => x !== n);
+        this.drop(
+          this.everyPod().filter((p) => p.node === name),
+          0,
+        );
+        this.moves++;
+        return true;
+      }
+      if (kind === "Event") {
+        this.hushed[ns] = this.world.now();
+        this.events = this.events.filter((e) => e.ns !== ns);
+        return true;
+      }
+      const o = this.get(kind, ns, name);
+      if (!o) {
+        if (kind !== "ReplicaSet") return !!this.object(kind, ns, name);
+        for (const d of this.list("Deployment", ns)) {
+          const all = this.deployHistory(ns, d.metadata.name);
+          const i = all.findIndex((r) => `${d.metadata.name}-${r.hash}` === name);
+          if (i < 0) continue;
+          // the one of now comes back at once, with new pods; an old revision is gone for good
+          this.drop(
+            this.podsOf(d).filter((p) => p.hash === all[i].hash),
+            seconds,
+          );
+          if (i < all.length - 1) all.splice(i, 1);
+          this.moves++;
+          return true;
+        }
+        return false;
+      }
+      if (KEEPS_PODS.test(kind)) {
+        const mine = this.podsOf(o);
+        if (!orphan) this.drop(mine, seconds);
+        else if (kind === "Deployment") {
+          // its ReplicaSets go on without it
+          const sets = this.deployHistory(ns, name).map((r) => this.setOf(o, r));
+          this.forget(o);
+          for (const s of sets) {
+            delete s.status;
+            delete s.metadata.ownerReferences;
+            this.store(s);
+          }
+          for (const p of mine) p.owner = null;
+          return true;
+        } else for (const p of mine) p.by = null;
+        const { whenDeleted } = (kind === "StatefulSet" && o.spec.persistentVolumeClaimRetentionPolicy) || {};
+        if (whenDeleted === "Delete")
+          for (const t of o.spec.volumeClaimTemplates || [])
+            for (const p of mine) this.take("PersistentVolumeClaim", ns, `${t.metadata.name}-${p.name}`);
+      }
+      if (kind === "CronJob" && !orphan)
+        for (const j of this.list("Job", ns))
+          if ((j.metadata.ownerReferences || []).some((r) => r.uid === o.metadata.uid))
+            this.take("Job", ns, j.metadata.name, seconds, false);
+      const now = iso(this.world.now());
+      if (kind === "Namespace") {
+        o.metadata.deletionTimestamp = o.metadata.deletionTimestamp || now;
+        for (const x of [...this.objects.values()])
+          if (x.metadata.namespace === name && x.kind !== "PersistentVolumeClaim") this.forget(x);
+        this.drop(
+          this.home(name).filter((p) => p.ns === name),
+          seconds,
+        );
+        this.moves++;
+        return true; // letGo() ends it when its pods are gone
+      }
+      const held =
+        kind === "PersistentVolumeClaim"
+          ? this.usersOf(o).length > 0
+          : kind === "PersistentVolume" && !!(o.status && o.status.phase === "Bound");
+      if (held) {
+        o.metadata.deletionTimestamp = o.metadata.deletionTimestamp || now;
+        o.metadata.deletionGracePeriodSeconds = 0;
+        this.moves++;
+      } else this.forget(o);
+      return true;
+    }
+    /** An object is really gone. */
+    forget(o) {
+      const { namespace: ns, name, uid } = o.metadata;
+      const key = this.key(o.kind, ns, name);
+      if (this.objects.get(key) !== o) return;
+      this.objects.delete(key);
+      this.applied.delete(key);
+      this.lives[key] = (this.lives[key] || 0) + 1;
+      delete this.memos[uid];
+      this.history.delete(key);
+      this.moves++;
+      if (o.kind === "PersistentVolumeClaim") delete this.making[`${ns}/${name}`];
+      if (o.kind === "PersistentVolume" && (o.metadata.annotations || {})["pv.kubernetes.io/provisioned-by"])
+        this.wipe(o);
+      if (o.kind !== "Namespace") return;
+      for (const x of [...this.objects.values()]) if (x.metadata.namespace === name) this.forget(x);
+      this.events = this.events.filter((e) => e.ns !== name);
+    }
+
+    /* ------------------------------------------------------------ time */
+    /** Everything that has happened by itself until now, before somebody changes something. */
+    catchUp() {
+      if (!this.busy && !this.world.bootstrap) this.reconcile();
     }
 
     /* ------------------------------------------------------------ nodes */
@@ -434,679 +1049,15 @@
       const diskPressure = host ? host.diskPct() >= 85 : !!n.diskPressure;
       const ready = n.ready && kubelet;
       const taints = n.taints.slice();
-      if (n.role === "control-plane")
-        taints.push({ key: "node-role.kubernetes.io/control-plane", effect: "NoSchedule" });
-      if (diskPressure) taints.push({ key: "node.kubernetes.io/disk-pressure", effect: "NoSchedule" });
-      if (!ready) taints.push({ key: "node.kubernetes.io/unreachable", effect: "NoSchedule" });
-      if (n.cordoned) taints.push({ key: "node.kubernetes.io/unschedulable", effect: "NoSchedule" });
+      if (diskPressure) taints.push({ effect: "NoSchedule", key: "node.kubernetes.io/disk-pressure" });
+      if (!ready) taints.push({ effect: "NoSchedule", key: "node.kubernetes.io/unreachable" });
+      if (n.cordoned) taints.push({ effect: "NoSchedule", key: "node.kubernetes.io/unschedulable" });
       return { ready, diskPressure, taints, kubelet, diskPct: host ? host.diskPct() : 40 };
-    }
-    podRequests(spec) {
-      let cpu = 0,
-        mem = 0;
-      for (const c of spec.containers || []) {
-        const r = (c.resources && c.resources.requests) || {};
-        cpu += U.cpu(r.cpu);
-        mem += U.mem(r.memory);
-      }
-      return { cpu, mem };
-    }
-    nodeAllocated(n) {
-      let cpu = 0,
-        mem = 0;
-      for (const p of this.pods)
-        if (p.node === n.name) {
-          const r = this.podRequests(p.spec);
-          cpu += r.cpu;
-          mem += r.mem;
-        }
-      return { cpu, mem };
-    }
-    schedule(pod) {
-      const req = this.podRequests(pod.spec);
-      const reasons = {};
-      const add = (r) => {
-        reasons[r] = (reasons[r] || 0) + 1;
-      };
-      const fits = [];
-      const place = (n) => {
-        pod.node = n.name;
-        pod.ip = pod.spec.hostNetwork ? n.ip : `10.244.${n.index}.${(this.seq++ % 250) + 3}`;
-        pod.hostIP = n.ip;
-        pod.scheduledAt = this.world.bootstrap ? pod.createdAt : this.world.now();
-        pod.schedMsg = null;
-        return true;
-      };
-      const wanted = pod.spec.nodeName && this.nodes.find((n) => n.name === pod.spec.nodeName);
-      if (wanted) return place(wanted);
-      for (const n of this.nodes) {
-        const st = this.nodeState(n);
-        const blocking = st.taints.find(
-          (t) =>
-            t.effect === "NoSchedule" &&
-            !(pod.spec.tolerations || []).some((tl) => tl.key === t.key || (tl.operator === "Exists" && !tl.key)),
-        );
-        if (blocking) {
-          add(
-            blocking.key === "node.kubernetes.io/unschedulable"
-              ? "node(s) were unschedulable"
-              : `node(s) had untolerated taint {${blocking.key}: }`,
-          );
-          continue;
-        }
-        const sel = pod.spec.nodeSelector;
-        if (
-          sel &&
-          !Object.entries(sel).every(
-            ([k, v]) => (n.labels[k] ?? (k === "kubernetes.io/hostname" ? n.name : undefined)) === v,
-          )
-        ) {
-          add("node(s) didn't match Pod's node affinity/selector");
-          continue;
-        }
-        const used = this.nodeAllocated(n);
-        const cpuOk = used.cpu + req.cpu <= n.cpu,
-          memOk = used.mem + req.mem <= n.mem;
-        if (!cpuOk) add("Insufficient cpu");
-        if (!memOk) add("Insufficient memory");
-        if (cpuOk && memOk)
-          fits.push({ n, free: n.cpu - used.cpu - req.cpu, count: this.pods.filter((p) => p.node === n.name).length });
-      }
-      if (!fits.length) {
-        const parts = Object.entries(reasons).map(([r, c]) => `${c} ${r}`);
-        pod.node = null;
-        pod.schedMsg = `0/${this.nodes.length} nodes are available: ${parts.join(", ")}. preemption: 0/${this.nodes.length} nodes are available: ${this.nodes.length} No preemption victims found for incoming pod.`;
-        return false;
-      }
-      fits.sort((a, b) => a.count - b.count || b.free - a.free);
-      return place(fits[0].n);
-    }
-
-    /* ------------------------------------------------------------ reconcile */
-    templateHash(tpl) {
-      return U.suffix(stable(tpl), 10);
-    }
-    deployHistory(ns, name) {
-      const k = ns + "/" + name;
-      if (!this.history.has(k)) this.history.set(k, []);
-      return this.history.get(k);
-    }
-    newPod(ns, owner, hash, tpl) {
-      const name = owner ? `${owner}-${hash}-${U.suffix(owner + hash + this.seq++ + this.name, 5)}` : tpl.metadata.name;
-      const pod = {
-        name,
-        ns,
-        owner,
-        hash,
-        labels: Object.assign(
-          {},
-          (tpl.metadata && tpl.metadata.labels) || {},
-          owner ? { "pod-template-hash": hash } : {},
-        ),
-        spec: U.clone(tpl.spec),
-        createdAt: this.world.stamp() + (this.world.bootstrap ? (this.seq % 50) * 1000 : 0),
-        node: null,
-        ip: null,
-        access: [],
-        uid: U.hex(name, 8),
-      };
-      this.pods.push(pod);
-      this.schedule(pod);
-      return pod;
-    }
-    createBarePod(obj) {
-      this.pods = this.pods.filter((p) => !(p.ns === obj.metadata.namespace && p.name === obj.metadata.name));
-      this.newPod(obj.metadata.namespace, null, null, { metadata: obj.metadata, spec: obj.spec });
-    }
-    reconcile() {
-      for (const p of this.pods) if (!p.node) this.schedule(p);
-      for (const d of this.list("Deployment")) this.reconcileDeployment(d);
-      const deps = new Set(this.list("Deployment").map((d) => d.metadata.namespace + "/" + d.metadata.name));
-      this.pods = this.pods.filter((p) => !p.owner || deps.has(p.ns + "/" + p.owner));
-    }
-    reconcileDeployment(d) {
-      const ns = d.metadata.namespace,
-        name = d.metadata.name;
-      const tpl = d.spec.template;
-      const hash = this.templateHash(tpl);
-      const hist = this.deployHistory(ns, name);
-      const last = hist[hist.length - 1];
-      if (!last || last.hash !== hash) {
-        const old = hist.findIndex((h) => h.hash === hash);
-        const cause = d.metadata.annotations && d.metadata.annotations["kubernetes.io/change-cause"];
-        if (old >= 0) hist.splice(old, 1);
-        hist.push({ rev: (last ? last.rev : 0) + 1, hash, template: U.clone(tpl), cause: cause || null });
-      }
-      const replicas = d.spec.replicas ?? 1;
-      const mine = this.pods.filter((p) => p.ns === ns && p.owner === name);
-      const cur = mine.filter((p) => p.hash === hash);
-      const old = mine.filter((p) => p.hash !== hash);
-      let newTarget = replicas,
-        oldKeep = 0;
-      const before = cur.length;
-      if (old.length && replicas > 0) {
-        // the first new pod shows whether the version works
-        if (!cur.length) cur.push(this.newPod(ns, name, hash, tpl));
-        const healthy = this.containerVerdict(cur[0]).ready;
-        const oldReady = old.filter((p) => this.podStatus(p, true).ready);
-        if (!healthy && oldReady.length) {
-          const surge = Math.ceil(replicas * 0.25),
-            unavail = Math.floor(replicas * 0.25);
-          oldKeep = Math.min(oldReady.length, Math.max(0, replicas - unavail));
-          newTarget = Math.max(0, Math.min(replicas, replicas + surge - oldKeep));
-        }
-      }
-      const removeIds = new Set();
-      const oldSorted = old
-        .slice()
-        .sort((a, b) => Number(this.podStatus(b, true).ready) - Number(this.podStatus(a, true).ready));
-      oldSorted.slice(oldKeep).forEach((p) => removeIds.add(p));
-      if (cur.length > newTarget)
-        cur
-          .slice()
-          .sort((a, b) => (a.node ? 1 : 0) - (b.node ? 1 : 0) || b.createdAt - a.createdAt)
-          .slice(0, cur.length - newTarget)
-          .forEach((p) => removeIds.add(p));
-      if (removeIds.size) this.pods = this.pods.filter((p) => !removeIds.has(p));
-      for (let i = cur.length; i < newTarget; i++) this.newPod(ns, name, hash, tpl);
-      const after = Math.min(newTarget, Math.max(before, newTarget));
-      if (newTarget !== before && !this.world.bootstrap)
-        this.pushEvent(
-          ns,
-          "Normal",
-          "ScalingReplicaSet",
-          `deployment/${name}`,
-          `Scaled ${newTarget > before ? "up" : "down"} replica set ${name}-${hash} to ${after}`,
-        );
-    }
-    pushEvent(ns, type, reason, object, message) {
-      this.events.push({ ns, type, reason, object, message, at: this.world.now() });
-      if (this.events.length > 100) this.events.shift();
-    }
-
-    /* ------------------------------------------------------------ pod status */
-    pullAuths(ns, spec) {
-      const auths = {};
-      for (const ref of spec.imagePullSecrets || []) {
-        const s = this.get("Secret", ns, ref.name);
-        if (!s || s.type !== "kubernetes.io/dockerconfigjson" || !s.data || !s.data[".dockerconfigjson"]) continue;
-        try {
-          const cfg = JSON.parse(U.unb64(s.data[".dockerconfigjson"]));
-          for (const [host, a] of Object.entries(cfg.auths || {})) {
-            let { username, password } = a;
-            if ((!username || !password) && a.auth) {
-              const dec = U.unb64(a.auth) || "";
-              const i = dec.indexOf(":");
-              username = dec.slice(0, i);
-              password = dec.slice(i + 1);
-            }
-            auths[host.replace(/^https?:\/\//, "").replace(/\/.*$/, "")] = { username, password };
-          }
-        } catch (e) {
-          /* malformed secret: ignored like kubelet does */
-        }
-      }
-      return auths;
-    }
-    resolveEnv(c, ns, pod) {
-      const env = {};
-      for (const ef of c.envFrom || []) {
-        if (ef.configMapRef) {
-          const cm = this.get("ConfigMap", ns, ef.configMapRef.name);
-          if (!cm) {
-            if (ef.configMapRef.optional) continue;
-            return { error: `configmap "${ef.configMapRef.name}" not found` };
-          }
-          Object.assign(env, cm.data || {});
-        }
-        if (ef.secretRef) {
-          const s = this.get("Secret", ns, ef.secretRef.name);
-          if (!s) {
-            if (ef.secretRef.optional) continue;
-            return { error: `secret "${ef.secretRef.name}" not found` };
-          }
-          for (const [k, v] of Object.entries(s.data || {})) env[k] = U.unb64(v);
-        }
-      }
-      for (const e of c.env || []) {
-        if (!e || !e.name) continue;
-        if (e.value !== undefined) {
-          // $(NAME) stands for a variable that comes before
-          env[e.name] = String(e.value).replace(/\$\(([\w.-]+)\)/g, (m, k) => (k in env ? env[k] : m));
-          continue;
-        }
-        const vf = e.valueFrom || {};
-        if (vf.configMapKeyRef) {
-          const r = vf.configMapKeyRef,
-            cm = this.get("ConfigMap", ns, r.name);
-          if (!cm) {
-            if (r.optional) continue;
-            return { error: `configmap "${r.name}" not found` };
-          }
-          if (!cm.data || !(r.key in cm.data)) {
-            if (r.optional) continue;
-            return { error: `couldn't find key ${r.key} in ConfigMap ${ns}/${r.name}` };
-          }
-          env[e.name] = cm.data[r.key];
-        } else if (vf.secretKeyRef) {
-          const r = vf.secretKeyRef,
-            s = this.get("Secret", ns, r.name);
-          if (!s) {
-            if (r.optional) continue;
-            return { error: `secret "${r.name}" not found` };
-          }
-          if (!s.data || !(r.key in s.data)) {
-            if (r.optional) continue;
-            return { error: `couldn't find key ${r.key} in Secret ${ns}/${r.name}` };
-          }
-          env[e.name] = U.unb64(s.data[r.key]);
-        } else if (vf.fieldRef) env[e.name] = this.fieldOf(pod, vf.fieldRef);
-      }
-      return { env };
-    }
-    // Final ("settled") verdict for a pod's containers, independent of time.
-    containerVerdict(pod) {
-      const out = { containers: [], inits: [], ready: false, failing: null };
-      const auths = this.pullAuths(pod.ns, pod.spec);
-      const lost = this.volumeProblem(pod);
-      const inits = this.initsOf(pod);
-      const mains = this.mainsOf(pod);
-      const wait = (list, reason, message) =>
-        list.map((c) => ({ name: c.name, image: c.image, state: "wait", reason, message }));
-      if (lost) {
-        out.inits = wait(inits, "PodInitializing", "");
-        out.containers = wait(mains, "ContainerCreating", lost);
-        out.failing = out.containers[0];
-        return out;
-      }
-      for (const c of inits) {
-        const v = this.verdictOf(pod, c, auths, true);
-        out.inits.push(v);
-        if (v.state === "done") continue;
-        out.inits.push(...wait(inits.slice(out.inits.length), "PodInitializing", ""));
-        out.containers = wait(mains, "PodInitializing", "");
-        out.failing = v;
-        out.init = true;
-        return out;
-      }
-      out.containers = mains.map((c) => this.verdictOf(pod, c, auths, false));
-      out.ready = out.containers.length > 0 && out.containers.every((c) => c.state === "running" && c.ready);
-      out.failing = out.containers.find((c) => c.state !== "running") || null;
-      return out;
-    }
-    verdictOf(pod, c, auths, init) {
-      const v = { name: c.name, image: c.image };
-      const pull = this.world.pullImage(c.image, auths);
-      if (!pull.ok) return Object.assign(v, { state: "pull", reason: "ImagePullBackOff", message: pull.error });
-      v.meta = pull.meta;
-      const env = this.resolveEnv(c, pod.ns, pod);
-      if (env.error)
-        return Object.assign(v, { state: "config", reason: "CreateContainerConfigError", message: env.error });
-      v.env = env.env;
-      const sa = pod.spec.serviceAccountName || "default";
-      // a program of the spec or of an image that was built here runs (pods.js); those of the lab are only judged
-      const rt =
-        this.programRuns(pod, c, v, init) ||
-        IG.runtime.evaluate(pull.meta, {
-          env: env.env,
-          at: Number.isFinite(pod.createdAt) ? pod.createdAt : 0,
-          openshift: this.openshift,
-          anyuid: this.anyuid.has(pod.ns + "/" + sa),
-          resolveHost: (h) => !!this.dnsLookup(h, pod.ns),
-        });
-      v.rt = rt;
-      if (!rt.ok)
-        return Object.assign(
-          v,
-          rt.completed
-            ? { state: "done", reason: "Completed", message: "" }
-            : {
-                state: "crash",
-                reason: "CrashLoopBackOff",
-                message: rt.message || `back-off restarting failed container ${c.name}`,
-                first: rt.reason,
-                exitCode: rt.exitCode,
-              },
-        );
-      v.state = "running";
-      const why = init ? null : this.probeFails(pod, c, v);
-      v.ready = !why;
-      if (why) v.message = why;
-      return v;
-    }
-    probePort(c, port) {
-      if (typeof port === "string") {
-        const p = (c.ports || []).find((x) => x.name === port);
-        return p ? p.containerPort : NaN;
-      }
-      return Number(port);
-    }
-    /** What the readiness probe says about a container that runs, or null when it is ready. */
-    probeFails(pod, c, v) {
-      const pr = c.readinessProbe;
-      const failed = (text) => `Readiness probe failed: ${text}`;
-      if (!pr) return null;
-      const { box } = v.rt;
-      // asked once for every moment of the lab's clock: the kubelet asks every ten seconds
-      const now = this.world.now();
-      if (box && box.asked === now) return box.answer;
-      const answer = (text) => {
-        if (box) Object.assign(box, { asked: now, answer: text });
-        return text;
-      };
-      if (pr.exec) {
-        const { h } = box || this.boxOf(pod, c, v);
-        const user = this.userOf(pod, c, v.meta);
-        const job = IG.processOf(this.world, h, (pr.exec.command || []).map(String), { user });
-        return answer(job.code ? failed(job.log.map((l) => l.text).join("")) : null);
-      }
-      const h = pr.httpGet || pr.tcpSocket;
-      if (!h) return null;
-      const port = this.probePort(c, h.port);
-      const ip = pod.ip || "10.244.0.0";
-      const url = `http://${ip}:${port}${h.path || "/"}`;
-      let res = null;
-      let open = v.rt.port === port;
-      if (box) {
-        const sock = (box.h.net || box.h).sockets().find((s) => s.port === port);
-        open = !!sock;
-        const lines = box.log.length; // its own lines in the log would hide the others
-        if (sock && sock.serve && pr.httpGet)
-          res = sock.serve(
-            { method: "GET", scheme: "http", host: ip, port, path: h.path || "/", agent: "kube-probe/1.30" },
-            "10.244.0.1",
-          );
-        box.log.length = lines;
-      } else if (open && pr.httpGet) res = IG.runtime.respond(v.meta, h.path || "/");
-      if (!open)
-        return answer(
-          failed(`${pr.httpGet ? `Get "${url}": ` : ""}dial tcp ${ip}:${port}: connect: connection refused`),
-        );
-      if (!pr.httpGet || (res && res.status < 400)) return answer(null);
-      return answer(
-        failed(res && res.status ? `HTTP probe failed with statuscode: ${res.status}` : `Get "${url}": EOF`),
-      );
-    }
-    podStatus(pod, settled = false) {
-      const total = this.mainsOf(pod).length;
-      const base = { total, readyN: 0, ready: false, restarts: 0, verdict: null };
-      if (!pod.node)
-        return Object.assign(base, {
-          phase: "Pending",
-          display: "Pending",
-          reason: "Unschedulable",
-          message: pod.schedMsg,
-        });
-      const v = this.containerVerdict(pod);
-      base.verdict = v;
-      const inits = this.initsOf(pod);
-      const passed = v.inits.filter((c) => c.state === "done").length;
-      const age = settled ? Infinity : this.world.now() - pod.createdAt;
-      const of = (c) => (c.rt && c.rt.box ? c.rt.box.n : 0);
-      base.restarts = v.containers.reduce((sum, c) => sum + of(c), 0);
-      // the end that the last restart came after, or the one that the next restart waits for
-      for (const c of v.containers) {
-        const { box } = c.rt || {};
-        const end = box && (c.state === "running" ? box.last : box.end);
-        if (end && (!base.end || end.to > base.end.to)) base.end = end;
-      }
-      if (age < 1500)
-        return Object.assign(base, {
-          phase: "Pending",
-          display: inits.length ? `Init:0/${inits.length}` : "ContainerCreating",
-          reason: "ContainerCreating",
-        });
-      const f = v.failing;
-      if (f) {
-        const pending = (display, reason) =>
-          Object.assign(base, {
-            phase: "Pending",
-            display: v.init ? "Init:" + display : display,
-            reason,
-            message: f.message,
-          });
-        if (f.state === "pull") return pending(age < 6000 ? "ErrImagePull" : "ImagePullBackOff", "ImagePullBackOff");
-        if (f.state === "wait") return pending("ContainerCreating", "ContainerCreating");
-        if (f.state === "config") return pending("CreateContainerConfigError", "CreateContainerConfigError");
-        if (v.init && f.state === "running") return pending(`${passed}/${inits.length}`, "PodInitializing");
-        const loop = f.rt.box || settled ? null : IG.crashLoop(age);
-        const n = f.rt.box ? f.rt.box.n : loop ? loop.n : 5;
-        base.restarts = Math.max(base.restarts, n);
-        if (loop) base.end = { from: pod.createdAt + loop.from, to: pod.createdAt + loop.to };
-        const word = f.state === "done" ? "Completed" : f.first || "Error";
-        const policy = pod.owner ? "Always" : pod.spec.restartPolicy || "Always";
-        if (policy === "Never" || (policy === "OnFailure" && f.state === "done")) {
-          const failed = v.containers.concat(v.inits).some((c) => c.state === "crash");
-          const over = v.init || v.containers.every((c) => c.state === "crash" || c.state === "done");
-          return Object.assign(base, {
-            restarts: 0,
-            phase: !over ? "Running" : failed ? "Failed" : "Succeeded",
-            display: v.init ? "Init:" + word : word,
-            reason: word,
-            message: f.message,
-          });
-        }
-        const again = n > 0;
-        if (v.init) return pending(again ? "CrashLoopBackOff" : word, "CrashLoopBackOff");
-        return Object.assign(base, {
-          phase: "Running",
-          display: again ? "CrashLoopBackOff" : word,
-          reason: "CrashLoopBackOff",
-          readyN: v.containers.filter((c) => c.ready).length,
-          message: f.message,
-        });
-      }
-      const readyN = v.containers.filter((c) => c.ready).length;
-      // the init containers have ended just now, the others are about to start
-      if (inits.length && v.containers.some((c) => c.rt.box && c.rt.box.at > this.world.now()))
-        return Object.assign(base, { phase: "Pending", display: "PodInitializing", reason: "PodInitializing" });
-      return Object.assign(base, {
-        phase: "Running",
-        display: "Running",
-        reason: "Running",
-        readyN,
-        ready: readyN === total,
-        message: v.containers.find((c) => !c.ready)?.message,
-      });
-    }
-    /** What a container has printed until now, as whole lines: {lines: [{at, text}]} or {error}. */
-    podLogs(pod, container, previous) {
-      const v = pod.node ? this.podStatus(pod).verdict : null;
-      const [first] = pod.spec.containers;
-      const c = v && v.containers.concat(v.inits).find((x) => x.name === (container || first.name));
-      const refused = (text) => ({
-        error: `Error from server (BadRequest): container "${container || first.name}" in pod "${pod.name}" ${text}`,
-      });
-      if (!c || this.world.now() - pod.createdAt < 1500) return refused("is waiting to start: ContainerCreating");
-      const why = { pull: "trying and failing to pull image", config: "CreateContainerConfigError", wait: c.reason };
-      if (why[c.state]) return refused(`is waiting to start: ${why[c.state]}`);
-      const { box } = c.rt;
-      if (box) {
-        if (previous && !box.before)
-          return {
-            error: `Error from server (BadRequest): previous terminated container "${c.name}" in pod "${pod.name}" not found`,
-          };
-        return { lines: IG.inside.linesOf(previous ? box.before : box.log, this.world.now()) };
-      }
-      if (previous && c.state === "running")
-        return {
-          error: `Error from server (BadRequest): previous terminated container "${c.name}" in pod "${pod.name}" not found`,
-        };
-      const at = pod.createdAt + 1500;
-      return {
-        lines: (c.rt.logs || [])
-          .map((l) => ({ at, text: l + "\n" }))
-          .concat(pod.access.map((l) => ({ at: l.at, text: l.text + "\n" }))),
-      };
-    }
-
-    /* ------------------------------------------------------------ networking */
-    dnsLookup(host, ns) {
-      const h = host.toLowerCase().replace(/\.$/, "");
-      const parts = h.split(".");
-      let name, sns;
-      if (parts.length === 1) {
-        name = parts[0];
-        sns = ns;
-      } else if (parts.length === 2) {
-        [name, sns] = parts;
-      } else if (parts.length === 3 && parts[2] === "svc") {
-        [name, sns] = parts;
-      } else if (h.endsWith(".svc.cluster.local") && parts.length === 5) {
-        [name, sns] = parts;
-      } else return null;
-      return this.get("Service", sns, name);
-    }
-    endpoints(svc) {
-      const sel = svc.spec.selector;
-      return this.pods
-        .filter((p) => p.ns === svc.metadata.namespace && matches(sel, p.labels))
-        .map((p) => ({ pod: p, st: this.podStatus(p) }))
-        .filter((x) => x.st.ready);
-    }
-    targetFor(pod, targetPort) {
-      if (typeof targetPort === "string") {
-        for (const c of pod.spec.containers) {
-          const p = (c.ports || []).find((x) => x.name === targetPort);
-          if (p) return p.containerPort;
-        }
-        return NaN;
-      }
-      return Number(targetPort);
-    }
-    serviceHttp(svc, port, req, viaName) {
-      const sp = svc.spec.ports.find((p) => p.port === port);
-      const ns = svc.metadata.namespace;
-      const fail = {
-        error: `curl: (7) Failed to connect to ${viaName} port ${port} after 2 ms: Couldn't connect to server`,
-        target: { kind: "svc", cluster: this.name, ns, name: svc.metadata.name },
-      };
-      if (!sp) return fail;
-      const eps = this.endpoints(svc);
-      if (!eps.length) return fail;
-      const ep = eps[this.rr++ % eps.length];
-      return this.podHttp(ep.pod, this.targetFor(ep.pod, sp.targetPort), req) || fail;
-    }
-    podHttp(pod, port, req) {
-      const v = this.containerVerdict(pod);
-      const target = { kind: "pod", cluster: this.name, ns: pod.ns, name: pod.name, owner: pod.owner };
-      const src = req.src || "10.244.0.1";
-      const empty = { error: "curl: (52) Empty reply from server", target };
-      if (v.containers.some((x) => x.rt && x.rt.box)) {
-        const hit = this.socketOf(pod, port, src === "127.0.0.1");
-        if (!hit) return null;
-        const r = hit.sock.serve ? hit.sock.serve(Object.assign({}, req, { inner: port }), src) : null;
-        return r ? Object.assign({ target }, r) : empty;
-      }
-      const c = v.containers.find((x) => x.state === "running" && x.rt.port === port);
-      if (!c) return null;
-      const r = IG.runtime.respond(c.meta, req.path, { instance: pod.name });
-      if (!r) return empty;
-      pod.access.push({
-        at: this.world.now(),
-        text: `${src} - - [${IG.strftime("%d/%b/%Y:%T %z", this.world.now())}] "${req.method} ${req.path} HTTP/1.1" ${r.status} ${r.body.length} "-" "${req.agent || "curl/8.10.1"}" "-"`,
-      });
-      if (pod.access.length > 30) pod.access.shift();
-      return Object.assign({ target }, r);
-    }
-    podSelfHttp(from, req) {
-      const pod = this.pods.find((p) => p.ns === from.ns && p.name === from.pod);
-      return (
-        (pod && this.podHttp(pod, req.port, Object.assign({}, req, { src: "127.0.0.1" }))) || {
-          error: `curl: (7) Failed to connect to localhost port ${req.port} after 0 ms: Couldn't connect to server`,
-        }
-      );
-    }
-    inClusterHttp(req, ns) {
-      const svc = this.dnsLookup(req.host, ns);
-      if (svc) return this.serviceHttp(svc, req.port, req, req.host);
-      const bySvcIp = this.list("Service").find((s) => s.spec.clusterIP === req.host);
-      if (bySvcIp) return this.serviceHttp(bySvcIp, req.port, req, req.host);
-      const pod = this.pods.find((p) => p.ip === req.host);
-      if (pod)
-        return (
-          this.podHttp(pod, req.port, req) || {
-            error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 1 ms: Couldn't connect to server`,
-          }
-        );
-      if (/\.svc(\.cluster\.local)?$/.test(req.host) || !req.host.includes("."))
-        return { error: `curl: (6) Could not resolve host: ${req.host}` };
-      return null;
-    }
-    externalDns(host) {
-      if (this.openshift && host.endsWith("." + this.appsDomain)) return "10.0.3.50";
-      if (host === this.apiHost()) return "10.0.3.10";
-      return null;
-    }
-    apiHost() {
-      return this.server.replace(/^https?:\/\//, "").replace(/:\d+$/, "");
-    }
-    externalHttp(req) {
-      if (this.openshift && req.host.endsWith("." + this.appsDomain)) {
-        const route = this.list("Route").find((r) => r.spec.host === req.host);
-        const unavailable = {
-          status: 503,
-          body: "<html><body><h1>Application is not available</h1><p>The application is currently not serving requests at this endpoint. It may not have been started or is still starting.</p></body></html>",
-          target: { kind: "route", cluster: this.name },
-        };
-        if (!route) return unavailable;
-        const svc = this.get("Service", route.metadata.namespace, route.spec.to.name);
-        if (!svc)
-          return Object.assign(unavailable, {
-            target: { kind: "route", cluster: this.name, ns: route.metadata.namespace, name: route.metadata.name },
-          });
-        // https to a route without TLS: the router answers with its wildcard certificate, but has no route for it
-        if (req.scheme === "https" && !route.spec.tls)
-          return Object.assign(unavailable, {
-            target: { kind: "route", cluster: this.name, ns: route.metadata.namespace, name: route.metadata.name },
-          });
-        // plain http to a TLS route: Redirect sends it to https, Allow serves it, None (the default) has no http route
-        if (req.scheme === "http" && route.spec.tls) {
-          const policy =
-            route.spec.tls.termination === "passthrough" ? "" : route.spec.tls.insecureEdgeTerminationPolicy;
-          const target = { kind: "route", cluster: this.name, ns: route.metadata.namespace, name: route.metadata.name };
-          if (policy === "Redirect")
-            return { status: 302, body: "", location: `https://${req.host}${req.path || "/"}`, target };
-          if (policy !== "Allow") return Object.assign(unavailable, { target });
-        }
-        const tp = route.spec.port && route.spec.port.targetPort;
-        const sp =
-          (tp !== undefined && svc.spec.ports.find((p) => p.name === tp || p.targetPort === tp || p.port === tp)) ||
-          svc.spec.ports[0];
-        const r = this.serviceHttp(svc, sp.port, req, req.host);
-        if (r.error) return Object.assign(unavailable, { target: r.target });
-        return r;
-      }
-      if (req.host === this.apiHost() && req.port === 6443)
-        return {
-          status: 401,
-          body: JSON.stringify(
-            {
-              kind: "Status",
-              apiVersion: "v1",
-              status: "Failure",
-              message: "Unauthorized",
-              reason: "Unauthorized",
-              code: 401,
-            },
-            null,
-            2,
-          ),
-        };
-      const node = this.nodes.find((n) => n.ip === req.host);
-      if (node) {
-        const svc = this.list("Service").find((s) => s.spec.ports.some((p) => p.nodePort === req.port));
-        if (svc) return this.serviceHttp(svc, svc.spec.ports.find((p) => p.nodePort === req.port).port, req, req.host);
-        return {
-          error: `curl: (7) Failed to connect to ${req.host} port ${req.port} after 1 ms: Couldn't connect to server`,
-        };
-      }
-      return null;
     }
 
     /* ------------------------------------------------------------ helpers for missions & UI */
     deployPods(ns, name) {
-      return this.pods.filter((p) => p.ns === ns && p.owner === name);
+      return this.home(ns).filter((p) => p.ns === ns && p.owner === name);
     }
     readyCount(ns, name) {
       const d = this.get("Deployment", ns, name);
@@ -1120,16 +1071,240 @@
       const want = n ?? d.spec.replicas ?? 1;
       return this.readyCount(ns, name) >= want && this.deployPods(ns, name).every((p) => this.podStatus(p, true).ready);
     }
-    makeSystemPods() {
-      const out = [];
-      const sys = (name, node) => out.push({ name, ns: "kube-system", node, system: true });
-      sys("coredns-5d78c9869d-" + U.suffix(this.name + "a"), this.nodes[0].name);
-      sys("coredns-5d78c9869d-" + U.suffix(this.name + "b"), this.nodes[this.nodes.length - 1].name);
-      for (const n of this.nodes)
-        sys((this.flavor === "eks" ? "aws-node-" : "kube-proxy-") + U.suffix(n.name + this.name), n.name);
-      return out;
+
+    /* ------------------------------------------------------------ the beginning */
+    /** What the installer of the cluster has made, 40 days ago. */
+    found() {
+      const { world, created, flavor } = this;
+      const early = world.bootstrap;
+      const make = (o) => this.store(this.prepared(fill(o), null), created);
+      const spaces = ["default", "kube-node-lease", "kube-public", "kube-system"];
+      if (this.openshift) spaces.push("openshift", "openshift-dns", "openshift-ingress", "openshift-monitoring");
+      for (const ns of spaces) this.ensureNamespace(ns, true);
+      for (const [name, value, description] of [
+        [
+          "system-cluster-critical",
+          2000000000,
+          "Used for system critical pods that must run in the cluster, but can be moved to another node if necessary.",
+        ],
+        [
+          "system-node-critical",
+          2000001000,
+          "Used for system critical pods that must not be moved from their current node.",
+        ],
+      ])
+        make({ apiVersion: "scheduling.k8s.io/v1", kind: "PriorityClass", metadata: { name }, value, description });
+      make({
+        apiVersion: "v1",
+        kind: "Service",
+        metadata: {
+          name: "kubernetes",
+          namespace: "default",
+          labels: { component: "apiserver", provider: "kubernetes" },
+        },
+        spec: { clusterIP: "10.96.0.1", ports: [{ name: "https", port: 443, targetPort: 6443 }] },
+      });
+      const service = (ns, name, labels, ports, selector, more) =>
+        make({
+          apiVersion: "v1",
+          kind: "Service",
+          metadata: { name, namespace: ns, labels },
+          spec: Object.assign({ selector, ports }, more),
+        });
+      const dns = [
+        { name: "dns", port: 53, protocol: "UDP" },
+        { name: "dns-tcp", port: 53, protocol: "TCP" },
+        { name: "metrics", port: 9153, protocol: "TCP" },
+      ];
+      if (this.openshift)
+        service(
+          "openshift-dns",
+          "dns-default",
+          {},
+          dns.map((p) => Object.assign({}, p, { targetPort: p.name })),
+          { "dns.operator.openshift.io/daemonset-dns": "default" },
+          { clusterIP: "10.96.0.10" },
+        );
+      else {
+        service(
+          "kube-system",
+          "kube-dns",
+          { "k8s-app": "kube-dns", "kubernetes.io/cluster-service": "true", "kubernetes.io/name": "CoreDNS" },
+          dns,
+          { "k8s-app": "kube-dns" },
+          { clusterIP: "10.96.0.10" },
+        );
+        service(
+          "kube-system",
+          "metrics-server",
+          { "k8s-app": "metrics-server" },
+          [{ name: "https", port: 443, targetPort: "https" }],
+          { "k8s-app": "metrics-server" },
+        );
+        make({
+          apiVersion: "v1",
+          kind: "ConfigMap",
+          metadata: { name: "coredns", namespace: "kube-system" },
+          data: { Corefile: COREFILE },
+        });
+      }
+      if (flavor === "kubernetes") {
+        service(
+          "kube-system",
+          "traefik",
+          { "app.kubernetes.io/name": "traefik" },
+          [
+            { name: "web", port: 80, targetPort: "web" },
+            { name: "websecure", port: 443, targetPort: "websecure" },
+          ],
+          { "app.kubernetes.io/name": "traefik" },
+        );
+        make({
+          apiVersion: "networking.k8s.io/v1",
+          kind: "IngressClass",
+          metadata: {
+            name: "traefik",
+            annotations: { "ingressclass.kubernetes.io/is-default-class": "true" },
+            labels: { "app.kubernetes.io/name": "traefik" },
+          },
+          spec: { controller: "traefik.io/ingress-controller" },
+        });
+      }
+      if (this.openshift) this.foundOpenShift();
+      if (this.openshift)
+        make({
+          apiVersion: "networking.k8s.io/v1",
+          kind: "IngressClass",
+          metadata: { name: "openshift-default" },
+          spec: {
+            controller: "openshift.io/ingress-to-route",
+            parameters: { apiGroup: "operator.openshift.io", kind: "IngressController", name: "default" },
+          },
+        });
+      for (const part of ["etcd-0", "scheduler", "controller-manager"])
+        make({
+          apiVersion: "v1",
+          kind: "ComponentStatus",
+          metadata: { name: part },
+          conditions: [{ type: "Healthy", status: "True", message: "ok" }],
+        });
+      const [name, provisioner, first, parameters] = CLASSES[flavor] || CLASSES.kubernetes;
+      make(
+        Object.assign(
+          {
+            apiVersion: "storage.k8s.io/v1",
+            kind: "StorageClass",
+            metadata: Object.assign(
+              { name },
+              first ? { annotations: { "storageclass.kubernetes.io/is-default-class": "true" } } : {},
+            ),
+          },
+          Object.keys(parameters).length ? { parameters } : {},
+          { provisioner, volumeBindingMode: "WaitForFirstConsumer" },
+        ),
+      );
+      if (this.openshift) this.get("StorageClass", null, name).allowVolumeExpansion = true;
+      const works = WORKS[flavor] || WORKS.kubernetes;
+      for (const [kind, ns, n, replicas, labels, spec] of works) {
+        const account = spec.serviceAccountName;
+        if (account && !this.get("ServiceAccount", ns, account))
+          make({ apiVersion: "v1", kind: "ServiceAccount", metadata: { name: account, namespace: ns } });
+        make({
+          apiVersion: "apps/v1",
+          kind,
+          metadata: { name: n, namespace: ns, labels: Object.assign({}, labels) },
+          spec: Object.assign(replicas === null ? {} : { replicas }, {
+            selector: { matchLabels: Object.assign({}, labels) },
+            template: { metadata: { labels: Object.assign({}, labels) }, spec: U.clone(spec) },
+          }),
+        });
+      }
+      world.bootstrap = false;
+      try {
+        world.during(created, () => {
+          this.until = created;
+          for (const n of flavor === "kubernetes" ? this.nodes.filter((x) => x.role === "control-plane") : [])
+            for (const [part, image, cpu, arg] of STATIC) this.staticPod(n, part, image, cpu, arg);
+          this.busy = true;
+          this.turn();
+          this.busy = false;
+        });
+      } finally {
+        world.bootstrap = early;
+        this.busy = false;
+      }
+      this.events = []; // that was 40 days ago
+      this.ran = 0;
+      for (const p of this.systemPods) {
+        const [part] = Object.keys(LOGS).filter((k) => p.name.startsWith(k + "-"));
+        p.logs = part ? LOGS[part](p.createdAt, this.name).map(([at, text]) => ({ at, text: text + "\n" })) : [];
+      }
+    }
+    staticPod(n, part, image, cpu, arg) {
+      const { annotations } = { annotations: { "kubernetes.io/config.hash": U.hex(part + n.name, 32) } };
+      Object.assign(annotations, {
+        "kubernetes.io/config.mirror": annotations["kubernetes.io/config.hash"],
+        "kubernetes.io/config.source": "file",
+      });
+      const spec = IG.kinds.fillPod({
+        hostNetwork: true,
+        nodeName: n.name,
+        priorityClassName: "system-node-critical",
+        tolerations: [{ effect: "NoExecute", operator: "Exists" }],
+        automountServiceAccountToken: false,
+        containers: [{ name: part, image, command: [part, arg], resources: { requests: { cpu } } }],
+      });
+      this.newPod("kube-system", {
+        name: `${part}-${n.name}`,
+        by: { kind: "Node", name: n.name },
+        labels: { component: part, tier: "control-plane" },
+        annotations,
+        spec,
+      });
+    }
+    /** Does a pod belong to the cluster itself? Its images are not looked into: it runs. */
+    isPart(ns, spec) {
+      return SYSTEM.test(ns) && (spec.containers || []).every((c) => PARTS.has(c.image));
     }
   }
+  /** The images of the cluster's own pods. */
+  const PARTS = new Set(
+    Object.values(WORKS)
+      .flat()
+      .flatMap(([, , , , , spec]) => spec.containers.map((c) => c.image))
+      .concat(STATIC.map(([, image]) => image)),
+  );
 
-  IG.k8s = { Cluster, ApiError, KINDS, matches };
+  /** A Service that no longer wants node ports loses them. */
+  function easeService(s, was) {
+    const open = (x) => /^(NodePort|LoadBalancer)$/.test(x.type || "");
+    if (open(s) || !open(was)) return;
+    for (const p of s.ports || []) if ((was.ports || []).some((q) => q.nodePort === p.nodePort)) delete p.nodePort;
+    delete s.externalTrafficPolicy;
+    delete s.allocateLoadBalancerNodePorts;
+  }
+  function sorted(v) {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (!U.isObj(v)) return v;
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, sorted(v[k])]),
+    );
+  }
+  /** What kubectl says about a manifest without a name.
+   * @param {any} opt */
+  function nameless(K, md, ns, opt) {
+    const { create, replace, file = "-" } = opt;
+    if (md.generateName) return new ApiError(`error: from ${md.generateName}: cannot use generate name with apply`);
+    if (create) return invalid(K, "", ["metadata.name: Required value: name or generateName is required"], opt.file);
+    const { api, kind, plural } = K;
+    const at = `Resource: "${api}, Resource=${plural}", GroupVersionKind: "${api}, Kind=${kind}"\nName: "", Namespace: "${K.ns ? md.namespace || ns : ""}"`;
+    if (replace) return new ApiError(`error: resource name may not be empty`);
+    return new ApiError(
+      `error: error when retrieving current configuration of:\n${at}\nfrom server for: "${file}": resource name may not be empty`,
+    );
+  }
+
+  IG.k8s = { Cluster, ApiError, KINDS, LIST, LAST, matches, merged, sorted, refusal, invalid, lacks };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

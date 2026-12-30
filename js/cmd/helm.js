@@ -5,6 +5,8 @@
   "use strict";
   const U = IG.util;
   const Y = IG.yaml;
+  /** The first document of a text, read as kubectl does it. */
+  const read = (text) => Y.parse(text, { v1: true });
   const VFS = IG.VFS;
   const C = (IG.commands = IG.commands || {});
   const ok = (out) => ({ out, code: 0 });
@@ -290,7 +292,10 @@
       while (depth && ++end < t.length);
       return path(pipe(t.slice(1, end), dot, env), t.slice(end + 1), t, env);
     }
-    if (/^"/.test(t)) return JSON.parse(t);
+    if (/^"/.test(t)) {
+      if (!/^"(?:[^"\\\n]|\\.)*"$/.test(t)) throw new TplError(`${here(env)}: unterminated quoted string`);
+      return JSON.parse(t);
+    }
     if (/^`/.test(t)) return t.slice(1, -1);
     if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
     if (t === "true" || t === "false") return t === "true";
@@ -437,7 +442,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     if (!files["Chart.yaml"]) throw new Error(`Error: validation: chart.metadata is required`);
     let meta;
     try {
-      meta = Y.parseAll(files["Chart.yaml"])[0] || {};
+      meta = read(files["Chart.yaml"]) || {};
     } catch (e) {
       throw new Error(`Error: cannot load Chart.yaml: error converting YAML to JSON: ${e.message}`, { cause: e });
     }
@@ -445,7 +450,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     if (!meta.version) throw new Error(`Error: validation: chart.metadata.version is required`);
     let values;
     try {
-      values = (files["values.yaml"] && Y.parseAll(files["values.yaml"])[0]) || {};
+      values = (files["values.yaml"] && read(files["values.yaml"])) || {};
     } catch (e) {
       throw new Error(`Error: cannot load values.yaml: error converting YAML to JSON: ${e.message}`, { cause: e });
     }
@@ -466,7 +471,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     const t = ctx.vfs.read(helmHome(ctx) + "/repositories.yaml");
     if (!t) return [];
     try {
-      return ((Y.parseAll(t)[0] || {}).repositories || []).filter((r) => r && r.name);
+      return ((read(t) || {}).repositories || []).filter((r) => r && r.name);
     } catch {
       return [];
     }
@@ -532,7 +537,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
       if (!ctx.vfs.isFile(p)) throw new Error(`Error: open ${f}: no such file or directory`);
       let v;
       try {
-        v = Y.parseAll(ctx.vfs.read(p))[0];
+        v = read(ctx.vfs.read(p));
       } catch (e) {
         throw new Error(`Error: failed to parse ${f}: error converting YAML to JSON: ${e.message}`, { cause: e });
       }
@@ -561,6 +566,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   /* ---------------------------------------------------------------- render */
   function renderChart(chart, rel, vals) {
     const values = deepMerge(chart.values, vals);
+    const kube = (rel.cl || { version: "v1.37.4" }).version;
+    const [major, minor] = kube.slice(1).split(".");
     const data = {
       Values: values,
       Release: {
@@ -572,7 +579,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
         Service: "Helm",
       },
       Chart: { Name: chart.name, Version: chart.version, AppVersion: chart.appVersion, Description: chart.description },
-      Capabilities: { KubeVersion: { Version: "v1.30.4" } },
+      Capabilities: { KubeVersion: { Version: kube, GitVersion: kube, Major: major, Minor: minor } },
     };
     const defs = {};
     const names = Object.keys(chart.files)
@@ -595,7 +602,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     for (const p of parts) {
       let ds;
       try {
-        ds = Y.parseAll(p.text).filter((d) => d);
+        // each document is trimmed and read by itself: that is what the line numbers count from
+        ds = p.text
+          .trim()
+          .split(/(?:^|\s*\n)---\s*/)
+          .map((d) => read(d.trim()))
+          .filter((d) => d);
       } catch (e) {
         throw new Error(`Error: YAML parse error on ${p.file}: error converting YAML to JSON: ${e.message}`, {
           cause: e,
@@ -655,7 +667,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   }
   function relDocs(rev) {
     return rev
-      ? Y.parseAll(rev.manifest)
+      ? Y.parseAll(rev.manifest, { v1: true })
           .filter((d) => d)
           .map((doc) => ({ doc }))
       : [];
@@ -925,7 +937,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
         const revision = (revs.length ? revs[revs.length - 1].revision : 0) + 1;
         let r;
         try {
-          r = renderChart(ch, { name, ns, revision, install: !live }, vals);
+          r = renderChart(ch, { name, ns, revision, install: !live, cl }, vals);
         } catch (e) {
           return fail(`Error: ${WHAT}: ${e.message.replace(/^Error: /, "")}`);
         }
@@ -1090,386 +1102,5 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   }
   IG.helm = { render: renderChart, revisions, current, chartFiles };
 
-  /* ================================================================ Kustomize */
-  const KFILES = ["kustomization.yaml", "kustomization.yml", "Kustomization"];
-  function kfile(vfs, dir) {
-    for (const f of KFILES) if (vfs.isFile(dir + "/" + f)) return dir + "/" + f;
-    return null;
-  }
-  function hashSuffix(obj) {
-    const h = U.hex(JSON.stringify(obj), 10).replace(/[aeiou01]/g, (c) => "bcdfgh"["aeiou01".indexOf(c)] || c);
-    return h.slice(0, 10);
-  }
-  function build(ctx, dir, seen = new Set()) {
-    const vfs = ctx.vfs;
-    if (!vfs.isDir(dir))
-      throw new Error(
-        `Error: must build at directory: not a valid directory: evalsymlink failure on '${dir}' : lstat ${dir}: no such file or directory`,
-      );
-    const kf = kfile(vfs, dir);
-    if (!kf)
-      throw new Error(
-        `Error: unable to find one of 'kustomization.yaml', 'kustomization.yml' or 'Kustomization' in directory '${dir}'`,
-      );
-    if (seen.has(dir)) throw new Error(`Error: cycle detected: ${dir}`);
-    seen.add(dir);
-    let k;
-    try {
-      k = Y.parseAll(vfs.read(kf))[0] || {};
-    } catch (e) {
-      throw new Error(`Error: invalid Kustomization: error converting YAML to JSON: ${e.message}`, { cause: e });
-    }
-    if (!U.isObj(k))
-      throw new Error(`Error: invalid Kustomization: json: cannot unmarshal into Go value of type types.Kustomization`);
-    const known = new Set([
-      "apiVersion",
-      "kind",
-      "resources",
-      "bases",
-      "namespace",
-      "namePrefix",
-      "nameSuffix",
-      "commonLabels",
-      "labels",
-      "commonAnnotations",
-      "images",
-      "replicas",
-      "patches",
-      "patchesStrategicMerge",
-      "patchesJson6902",
-      "configMapGenerator",
-      "secretGenerator",
-      "generatorOptions",
-      "components",
-    ]);
-    for (const key of Object.keys(k))
-      if (!known.has(key)) throw new Error(`Error: invalid Kustomization: json: unknown field "${key}"`);
-    let docs = [];
-    const rel = (p) => VFS.norm(p, dir, dir);
-    for (const r of [].concat(k.resources || [], k.bases || [])) {
-      const p = rel(String(r));
-      if (vfs.isDir(p)) docs = docs.concat(build(ctx, p, seen));
-      else if (vfs.isFile(p)) {
-        try {
-          docs = docs.concat(Y.parseAll(vfs.read(p)).filter((d) => d));
-        } catch (e) {
-          throw new Error(
-            `Error: accumulating resources: accumulation err='accumulating resources from '${r}': MalformedYAMLError: ${e.message}`,
-            { cause: e },
-          );
-        }
-      } else
-        throw new Error(
-          `Error: accumulating resources: accumulation err='accumulating resources from '${r}': open ${p}: no such file or directory'`,
-        );
-    }
-    // generators
-    const renamed = {};
-    const gen = (list, kind) => {
-      for (const g of list || []) {
-        const data = {};
-        for (const l of g.literals || []) {
-          const eq = String(l).indexOf("=");
-          data[String(l).slice(0, eq)] = String(l).slice(eq + 1);
-        }
-        for (const f of g.files || []) {
-          const [key, file] = String(f).includes("=") ? String(f).split("=") : [VFS.base(String(f)), String(f)];
-          const p = rel(file);
-          if (!vfs.isFile(p))
-            throw new Error(
-              `Error: loading KV pairs: file sources: [${f}]: evalsymlink failure on '${p}' : lstat ${p}: no such file or directory`,
-            );
-          data[key] = vfs.read(p);
-        }
-        for (const f of g.envs || [])
-          for (const line of (vfs.read(rel(String(f))) || "").split("\n"))
-            if (/^\s*[^#\s][^=]*=/.test(line))
-              data[line.slice(0, line.indexOf("=")).trim()] = line.slice(line.indexOf("=") + 1);
-        const noHash =
-          (g.options && g.options.disableNameSuffixHash) ||
-          (k.generatorOptions && k.generatorOptions.disableNameSuffixHash);
-        const obj = { apiVersion: "v1", kind, metadata: { name: g.name } };
-        // the hash suffix is added once the whole build is done (after overlays patched the data)
-        Object.defineProperty(obj, "_gen", { value: { hash: !noHash }, enumerable: false });
-        if (kind === "Secret") {
-          obj.type = g.type || "Opaque";
-          obj.data = Object.fromEntries(Object.entries(data).map(([kk, v]) => [kk, U.b64(v)]));
-        } else obj.data = data;
-        docs.push(obj);
-      }
-    };
-    gen(k.configMapGenerator, "ConfigMap");
-    gen(k.secretGenerator, "Secret");
-    // patches
-    const targetOf = (t, d) =>
-      (!t.kind || t.kind === d.kind) &&
-      (!t.name || new RegExp("^" + t.name + "$").test(d.metadata.name)) &&
-      (!t.labelSelector ||
-        String(t.labelSelector)
-          .split(",")
-          .every((kv) => {
-            const [kk, v] = kv.split("=");
-            return (d.metadata.labels || {})[kk] === v;
-          }));
-    const applyPatch = (p, target, src) => {
-      let body;
-      try {
-        body = Y.parseAll(p)[0];
-      } catch (e) {
-        throw new Error(`Error: trouble configuring builtin PatchTransformer: ${e.message}`, { cause: e });
-      }
-      if (Array.isArray(body)) {
-        // JSON 6902
-        if (!target)
-          throw new Error(
-            `Error: trouble configuring builtin PatchTransformer: must specify a target for JSON patch ${src}`,
-          );
-        const hits = docs.filter((d) => targetOf(target, d));
-        if (!hits.length) throw new Error(`Error: no resource matches target ${JSON.stringify(target)}`);
-        for (const d of hits) json6902(d, body);
-        return;
-      }
-      if (!U.isObj(body)) return;
-      const t = target || { kind: body.kind, name: body.metadata && body.metadata.name };
-      const i = docs.findIndex((d) => targetOf(t, d));
-      if (i < 0)
-        throw new Error(
-          `Error: no resource matches strategic merge patch "${body.kind}.${(body.apiVersion || "v1").split("/").pop()}.${(body.apiVersion || "").includes("/") ? body.apiVersion.split("/")[0] : "[noGrp]"}/${t.name}.[noNs]": no matches for Id ${body.kind}.${(body.apiVersion || "v1").split("/").pop()}.${(body.apiVersion || "").includes("/") ? body.apiVersion.split("/")[0] : "[noGrp]"}/${t.name}.[noNs]; failed to find unique target for patch ${body.kind}.${(body.apiVersion || "v1").split("/").pop()}.${(body.apiVersion || "").includes("/") ? body.apiVersion.split("/")[0] : "[noGrp]"}/${t.name}.[noNs]`,
-        );
-      for (const d of docs.filter((x) => targetOf(t, x))) {
-        const b = U.clone(body);
-        if (target && b.metadata) delete b.metadata.name;
-        Object.assign(d, U.merge(d, b));
-      }
-    };
-    for (const p of k.patches || []) {
-      if (p.path) {
-        const f = rel(p.path);
-        if (!vfs.isFile(f))
-          throw new Error(
-            `Error: trouble configuring builtin PatchTransformer with config: \`path: ${p.path}\`: evalsymlink failure on '${f}' : lstat ${f}: no such file or directory`,
-          );
-        applyPatch(vfs.read(f), p.target, p.path);
-      } else if (p.patch) applyPatch(String(p.patch), p.target, "inline");
-    }
-    for (const p of k.patchesStrategicMerge || []) {
-      const f = rel(String(p));
-      applyPatch(vfs.isFile(f) ? vfs.read(f) : String(p), null, String(p));
-    }
-    for (const p of k.patchesJson6902 || []) applyPatch(vfs.read(rel(p.path)) || "[]", p.target, p.path);
-    // replicas / images
-    for (const r of k.replicas || []) {
-      const hits = docs.filter(
-        (d) => d.metadata.name === r.name && /^(Deployment|StatefulSet|ReplicaSet)$/.test(d.kind),
-      );
-      for (const d of hits) d.spec = Object.assign(d.spec || {}, { replicas: Number(r.count) });
-    }
-    for (const im of k.images || []) {
-      for (const d of docs) {
-        const cs =
-          d.spec && d.spec.template && d.spec.template.spec
-            ? [].concat(d.spec.template.spec.containers || [], d.spec.template.spec.initContainers || [])
-            : d.kind === "Pod"
-              ? (d.spec && d.spec.containers) || []
-              : [];
-        for (const c of cs) {
-          const img = String(c.image || "");
-          const at = img.lastIndexOf(":") > img.lastIndexOf("/") ? img.lastIndexOf(":") : -1;
-          const repo = at >= 0 ? img.slice(0, at) : img;
-          if (repo !== im.name) continue;
-          const tag = im.digest
-            ? "@" + im.digest
-            : ":" + (im.newTag !== undefined ? String(im.newTag) : at >= 0 ? img.slice(at + 1) : "latest");
-          c.image = (im.newName || repo) + tag;
-        }
-      }
-    }
-    // names, namespace, labels
-    for (const d of docs) {
-      const md = (d.metadata = d.metadata || {});
-      if (k.namePrefix || k.nameSuffix) {
-        if (d.kind !== "Namespace") {
-          const old = md.name;
-          md.name = (k.namePrefix || "") + md.name + (k.nameSuffix || "");
-          renamed[d.kind + "/" + old] = renamed[d.kind + "/" + old]
-            ? (k.namePrefix || "") + renamed[d.kind + "/" + old] + (k.nameSuffix || "")
-            : md.name;
-        }
-      }
-      if (k.namespace && d.kind !== "Namespace") md.namespace = k.namespace;
-      const labels = Object.assign({}, k.commonLabels || {});
-      const plain = {};
-      for (const l of k.labels || []) Object.assign(l.includeSelectors ? labels : plain, l.pairs || {});
-      if (Object.keys(labels).length || Object.keys(plain).length) {
-        md.labels = Object.assign({}, md.labels || {}, labels, plain);
-        if (d.spec && d.spec.template) {
-          const tm = (d.spec.template.metadata = d.spec.template.metadata || {});
-          tm.labels = Object.assign({}, tm.labels || {}, labels);
-          if (Object.keys(labels).length)
-            d.spec.selector = Object.assign({}, d.spec.selector || {}, {
-              matchLabels: Object.assign({}, (d.spec.selector || {}).matchLabels || {}, labels),
-            });
-        }
-        if (d.kind === "Service" && Object.keys(labels).length)
-          d.spec = Object.assign({}, d.spec || {}, {
-            selector: Object.assign({}, (d.spec || {}).selector || {}, labels),
-          });
-      }
-      if (k.commonAnnotations) md.annotations = Object.assign({}, md.annotations || {}, k.commonAnnotations);
-    }
-    renameRefs(docs, renamed);
-    return docs;
-  }
-  // point Deployments / Pods at renamed ConfigMaps / Secrets ({ "ConfigMap/old": "new" })
-  function renameRefs(docs, renamed) {
-    const ref = (kind, n) => renamed[kind + "/" + n] || n;
-    for (const d of docs) {
-      const ps = d.spec && d.spec.template ? d.spec.template.spec : d.kind === "Pod" ? d.spec : null;
-      if (!ps) continue;
-      for (const v of ps.volumes || []) {
-        if (v.configMap) v.configMap.name = ref("ConfigMap", v.configMap.name);
-        if (v.secret) v.secret.secretName = ref("Secret", v.secret.secretName);
-      }
-      for (const c of [].concat(ps.containers || [], ps.initContainers || [])) {
-        for (const e of c.envFrom || []) {
-          if (e.configMapRef) e.configMapRef.name = ref("ConfigMap", e.configMapRef.name);
-          if (e.secretRef) e.secretRef.name = ref("Secret", e.secretRef.name);
-        }
-        for (const e of c.env || []) {
-          const vf = e.valueFrom || {};
-          if (vf.configMapKeyRef) vf.configMapKeyRef.name = ref("ConfigMap", vf.configMapKeyRef.name);
-          if (vf.secretKeyRef) vf.secretKeyRef.name = ref("Secret", vf.secretKeyRef.name);
-        }
-      }
-    }
-  }
-  function json6902(doc, ops) {
-    for (const op of ops) {
-      const parts = String(op.path || "")
-        .split("/")
-        .slice(1)
-        .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
-      const last = parts.pop();
-      let cur = doc;
-      for (const p of parts) {
-        if (cur[p] === undefined) throw new Error(`Error: unable to find path ${op.path}`);
-        cur = cur[p];
-      }
-      const idx = last === "-" && Array.isArray(cur) ? cur.length : Number(last);
-      const key = Array.isArray(cur) ? idx : last;
-      if (op.op === "remove") {
-        if (Array.isArray(cur)) cur.splice(idx, 1);
-        else delete cur[key];
-      } else if (op.op === "add" && Array.isArray(cur)) cur.splice(idx, 0, op.value);
-      else if (op.op === "add" || op.op === "replace") cur[key] = op.value;
-      else throw new Error(`Error: unexpected op: ${op.op}`);
-    }
-  }
-  const order = ["Namespace", "ServiceAccount", "Secret", "ConfigMap", "Service", "Deployment", "Pod", "Route"];
-  function buildSorted(ctx, dir) {
-    const docs = build(ctx, ctx.resolve(dir));
-    const renamed = {};
-    for (const d of docs)
-      if (d._gen && d._gen.hash) {
-        const name = `${d.metadata.name}-${hashSuffix([d.kind, d.data])}`;
-        renamed[d.kind + "/" + d.metadata.name] = name;
-        d.metadata.name = name;
-      }
-    renameRefs(docs, renamed);
-    return docs
-      .map((d, i) => [d, i])
-      .sort((x, y) => ((order.indexOf(x[0].kind) + 99) % 99) - ((order.indexOf(y[0].kind) + 99) % 99) || x[1] - y[1])
-      .map(([d]) => d);
-  }
-  IG.kustomize = { build: buildSorted, kfile, hashSuffix };
-  const dump = (docs) =>
-    docs
-      .map((d) => Y.stringify(d))
-      .join("---\n")
-      .replace(/\n$/, "");
-
   C.helm = helmMain;
-  C.kustomize = (argv, ctx) => {
-    const a = U.args(argv, ["o", "output"]);
-    const verb = a.pos[0];
-    if (!verb || verb === "help" || a.flags.help || a.flags.h)
-      return ok(IG.manpages ? IG.manpages.help("kustomize") || "" : "");
-    if (verb === "version") return ok("v5.4.3");
-    if (verb === "build") {
-      let docs;
-      try {
-        docs = buildSorted(ctx, a.pos[1] || ".");
-      } catch (e) {
-        return fail(e.message);
-      }
-      const o = U.first(a.flags.o || a.flags.output);
-      if (o) {
-        const p = ctx.resolve(o);
-        const why = IG.cannotWrite(ctx, p);
-        if (why) return fail(`Error: open ${o}: ${why.toLowerCase()}`);
-        ctx.vfs.write(p, dump(docs) + "\n", { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
-        return ok("");
-      }
-      return ok(dump(docs));
-    }
-    if (verb === "edit") {
-      // kustomize edit set image NAME=NEWNAME:TAG | set namespace NS | set replicas NAME=N | add resource FILE
-      const dir = ctx.cwd;
-      const kf = kfile(ctx.vfs, dir);
-      if (!kf) return fail(`Error: Missing kustomization file 'kustomization.yaml'.`);
-      if (!ctx.shell.canWrite(kf)) return fail(`Error: open ${kf}: permission denied`);
-      let k;
-      try {
-        k = Y.parseAll(ctx.vfs.read(kf))[0] || {};
-      } catch (e) {
-        return fail(`Error: ${e.message}`);
-      }
-      const [, op, what, ...vals] = a.pos;
-      if (op === "set" && what === "image" && vals.length) {
-        k.images = k.images || [];
-        for (const v of vals) {
-          // NAME=NEWNAME:TAG, NAME:TAG, NAME@DIGEST
-          const eq = v.indexOf("=");
-          const rest = eq >= 0 ? v.slice(eq + 1) : v;
-          const at = rest.indexOf("@");
-          const digest = at >= 0 ? rest.slice(at + 1) : null;
-          const ref = at >= 0 ? rest.slice(0, at) : rest;
-          const colon = ref.lastIndexOf(":") > ref.lastIndexOf("/") ? ref.lastIndexOf(":") : -1;
-          const repo = colon >= 0 ? ref.slice(0, colon) : ref;
-          const tag = colon >= 0 ? ref.slice(colon + 1) : null;
-          const name = eq >= 0 ? v.slice(0, eq) : repo;
-          if (!name || !repo) return fail(`Error: invalid format of image "${v}"`);
-          let e = k.images.find((x) => x.name === name);
-          if (!e) k.images.push((e = { name }));
-          if (eq >= 0) e.newName = repo;
-          if (tag) e.newTag = tag;
-          if (digest) e.digest = digest;
-        }
-      } else if (op === "set" && what === "namespace" && vals[0]) k.namespace = vals[0];
-      else if (op === "set" && what === "replicas" && vals.length) {
-        k.replicas = k.replicas || [];
-        for (const v of vals) {
-          const [n, c] = v.split("=");
-          if (!c || !/^\d+$/.test(c)) return fail(`Error: invalid replicas format "${v}"`);
-          const e = k.replicas.find((x) => x.name === n);
-          if (e) e.count = Number(c);
-          else k.replicas.push({ name: n, count: Number(c) });
-        }
-      } else if (op === "set" && what === "nameprefix" && vals[0] !== undefined) k.namePrefix = vals[0];
-      else if (op === "add" && what === "resource" && vals.length) {
-        k.resources = k.resources || [];
-        for (const v of vals) {
-          if (!ctx.vfs.exists(ctx.resolve(v)))
-            return fail(
-              `Error: ${v} has no match: must build at directory: '${ctx.resolve(v)}': file is not directory`,
-            );
-          if (k.resources.includes(v)) return fail(`Error: resource ${v} already in kustomization file`);
-          k.resources.push(v);
-        }
-      } else return fail(`Error: unknown command "${[op, what].filter(Boolean).join(" ")}" for "kustomize edit"`);
-      ctx.vfs.write(kf, Y.stringify(k), { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
-      return ok("");
-    }
-    return fail(`Error: unknown command "${verb}" for "kustomize"\nRun 'kustomize --help' for usage.`);
-  };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

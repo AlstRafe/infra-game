@@ -858,7 +858,12 @@
       term.search = null;
     }
     updatePrompt();
-    if (!missionView) missionView = new IG.DC.View($("dcMission"), { compact: true, onHover: (h) => missionTip(h) });
+    if (!missionView)
+      missionView = new IG.DC.View($("dcMission"), {
+        compact: true,
+        over: document.querySelector(".dc-panel .legend"),
+        onHover: (h) => missionTip(h),
+      });
     missionView.setScene(IG.DC.sceneFromWorld(session.world));
     requestAnimationFrame(() => missionView.resize());
     setDcView(dcView);
@@ -1039,8 +1044,12 @@
     }`;
     tip.hidden = false;
     // the pointer counts the window's own pixels, a length those of the chosen text size (--zoom, home-page common.css)
-    tip.style.left = `clamp(8px, calc(${h.x + 14}px / var(--zoom, 1)), calc(100% - 312px))`;
-    tip.style.top = `clamp(8px, calc(${h.y + 14}px / var(--zoom, 1)), calc(100% - 160px))`;
+    const length = (n) => `${n}px / var(--zoom, 1)`;
+    tip.style.left = `clamp(8px, calc(${length(h.x)} + 14px), calc(100% - 312px))`;
+    // in the lower half of the window a long list has no room under the pointer
+    const over = h.y > window.innerHeight / 2;
+    tip.style.top = over ? "auto" : `calc(${length(h.y)} + 14px)`;
+    tip.style.bottom = over ? `calc(100% - ${length(h.y)} + 14px)` : "auto";
   }
 
   /* ------------------------------------------------------------ terminal */

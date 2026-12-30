@@ -1783,10 +1783,18 @@
       const text = n.content;
       let doc;
       try {
-        doc = IG.yaml.parse(text);
+        doc = IG.yaml.parse(text, { v1: true });
       } catch (e) {
-        const m = String(e.message).match(/line (\d+)/);
-        errs.push(`${p}:${m ? m[1] : 1}:1: Invalid YAML: ${String(e.message).replace(/^.*?:\s*/, "")}`);
+        if (!(e instanceof IG.yaml.YAMLError)) throw e;
+        const { line, col } = e.at || { line: 0, col: 0 };
+        const shown = text.split("\n")[line] || "";
+        const why =
+          shown[col] === "\t"
+            ? "tabs are not allowed for indent"
+            : e.problem === "did not find expected key"
+              ? "inconsistent indentation"
+              : e.problem || e.message;
+        errs.push(`${p}:${line + 1}:${col + 1}: Invalid YAML: ${why}:\n${shown}\n${" ".repeat(col)}^`);
         continue;
       }
       const ls = text.split("\n");

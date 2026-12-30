@@ -9,6 +9,69 @@
   const C = (IG.commands = IG.commands || {});
   const ok = (out, code = 0) => ({ out, code });
   const fail = (out, code = 1) => ({ out, code, err: true });
+  /** What a YAML file holds, as PyYAML reads it. */
+  const read = (text) => Y.parse(text, { py: true });
+  const HINTS = {
+    quote: `We could be wrong, but this one looks like it might be an issue with
+missing quotes. Always quote template expression brackets when they
+start a value. For instance:
+
+    with_items:
+      - {{ foo }}
+
+Should be written as:
+
+    with_items:
+      - "{{ foo }}"
+`,
+    colon: `This one looks easy to fix. There seems to be an extra unquoted colon in the line
+and this is confusing the parser. It was only expecting to find one free
+colon. The solution is just add some quotes around the colon, or quote the
+entire line after the first colon.
+
+For instance, if the original line was:
+
+    copy: src=file.txt dest=/path/filename:with_colon.txt
+
+It can be written as:
+
+    copy: src=file.txt dest='/path/filename:with_colon.txt'
+
+Or:
+
+    copy: 'src=file.txt dest=/path/filename:with_colon.txt'
+`,
+    tab: `There appears to be a tab character at the start of the line.
+
+YAML does not use tabs for formatting. Tabs should be replaced with spaces.
+
+For example:
+    - name: update tooling
+      vars:
+        version: 1.2.3
+# ^-- there is a tab there.
+
+Should be written as:
+    - name: update tooling
+      vars:
+        version: 1.2.3
+# ^-- all spaces here.
+`,
+  };
+  /** Where a file is wrong, with the line and a guess at the reason, as Ansible shows it. */
+  function whereWrong(path, text, { line, col }) {
+    const lines = text.split("\n");
+    const [prev, target] = [line ? lines[line - 1] : "", lines[line] || ""].map((l) => l.trimEnd());
+    let out = `The error appears to be in '${path}': line ${line + 1}, column ${col + 1}, but may\nbe elsewhere in the file depending on the exact syntax problem.\n`;
+    if (!target) return out;
+    out += `\nThe offending line appears to be:\n\n${prev}\n${target}\n${" ".repeat(col)}^ here\n`;
+    if (target.includes("\t")) out += HINTS.tab;
+    if (target.includes("{{") && target.includes("}}")) out += HINTS.quote;
+    else if (target[col] === ":" && target.split(":").length > 2) out += HINTS.colon;
+    return out;
+  }
+  const badYaml = (path, text, e) =>
+    `ERROR! We were unable to read either as JSON nor YAML, these are the errors we got from each:\nJSON: Expecting value: line 1 column 1 (char 0)\n\nSyntax Error while loading YAML.\n  ${e.problem || e.message}\n\n${whereWrong(path, text, e.at || { line: 0, col: 0 }).trimEnd()}`;
   const CORE = "2.17.7";
 
   /* ================================================================ Jinja (subset) */
@@ -414,7 +477,7 @@
     if (/^\s*(all|[\w-]+)\s*:\s*$/m.test(text) && !/^\s*\[/m.test(text)) {
       let doc;
       try {
-        doc = Y.parseAll(text)[0];
+        doc = read(text);
       } catch (e) {
         throw new Error(`Unable to parse ${file} as an inventory source: ${e.message}`, { cause: e });
       }
@@ -594,14 +657,12 @@
         ])
           for (const c of ctx.vfs.isDir(base + "/" + dir) ? ctx.vfs.children(base + "/" + dir) : []) {
             if (c.dir) continue;
+            const text = ctx.vfs.read(c.path);
             let v;
             try {
-              v = Y.parseAll(ctx.vfs.read(c.path))[0] || {};
+              v = read(text) || {};
             } catch (e) {
-              throw new Error(
-                `ERROR! Syntax Error while loading YAML.\n  ${e.message}\n\nThe error appears to be in '${c.path}'`,
-                { cause: e },
-              );
+              throw new Error(badYaml(c.path, text, e), { cause: e });
             }
             const name = c.name.replace(/\.ya?ml$/, "");
             if (kind === "g" && inv.groups[name]) Object.assign(inv.groups[name].vars, v);
@@ -1355,12 +1416,9 @@
     const text = ctx.vfs.read(path);
     let plays;
     try {
-      plays = Y.parseAll(text)[0];
+      plays = read(text);
     } catch (e) {
-      return fail(
-        `ERROR! We were unable to read either as JSON nor YAML, these are the errors we got from each:\nJSON: Expecting value: line 1 column 1 (char 0)\n\nSyntax Error while loading YAML.\n  ${e.message.replace(/^yaml: line \d+: /, "")}\n\nThe error appears to be in '${path}': line ${e.line || 1}, column 1, but may\nbe elsewhere in the file depending on the exact syntax problem.`,
-        4,
-      );
+      return fail(badYaml(path, text, e), 4);
     }
     if (!Array.isArray(plays))
       return fail(
@@ -1460,7 +1518,7 @@
             `ERROR! vars file ${vf} was not found\nCould not find file on the Ansible Controller.\nIf you are using a module and expect the file to exist on the remote, see the remote_src option`,
             1,
           );
-        Object.assign(play.vars, Y.parseAll(ctx.vfs.read(f))[0] || {});
+        Object.assign(play.vars, read(ctx.vfs.read(f)) || {});
       }
       const states = {};
       for (const h of hs) {
@@ -1605,7 +1663,7 @@
       if (s.startsWith("@")) {
         const p = ctx.resolve(s.slice(1));
         if (!ctx.vfs.isFile(p)) throw new Error(`ERROR! the file_name '${p}' does not exist, or is not readable`);
-        Object.assign(out, Y.parseAll(ctx.vfs.read(p))[0] || {});
+        Object.assign(out, read(ctx.vfs.read(p)) || {});
       } else if (/^\s*\{/.test(s)) Object.assign(out, JSON.parse(s));
       else Object.assign(out, kvParse(s));
     }

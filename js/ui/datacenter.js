@@ -17,8 +17,10 @@
   const TW = 34,
     TH = 17,
     RACK_H = 66,
-    F = 0.78;
+    F = 0.78,
+    SMALLEST_WITH_NAMES = 0.5;
 
+  const short = (label) => (label.length > 18 ? label.slice(0, 17) + "…" : label);
   function iso(gx, gy, z = 0) {
     return { x: (gx - gy) * TW, y: (gx + gy) * TH - z };
   }
@@ -65,6 +67,7 @@
       this.onClick = opt.onClick || null;
       this.compact = !!opt.compact;
       this.padLeft = opt.padLeft || (() => 0);
+      this.over = opt.over || null; // an element that may lie over the picture (a phone: what the colours mean)
       this.rackLabels = opt.rackLabels !== false;
       this.t0 = performance.now();
       this.alive = true;
@@ -80,11 +83,19 @@
           : null;
       if (this.io) this.io.observe(canvas);
       canvas.addEventListener("mousemove", (e) => this.move(e));
-      canvas.addEventListener("mouseleave", () => {
+      const leave = () => {
         this.hover = null;
         this.dirty = true;
         this.onHover && this.onHover(null);
-      });
+      };
+      // a finger does not leave: what it has touched stays shown until it touches something else or the page moves
+      let finger = false;
+      canvas.addEventListener("mouseleave", () => finger || leave());
+      this.touched = (/** @type {any} */ e) => {
+        if (e.type !== "scroll") finger = e.pointerType === "touch";
+        if (finger && this.hover && e.target !== canvas) leave();
+      };
+      for (const type of ["pointerdown", "scroll"]) document.addEventListener(type, this.touched, { passive: true });
       canvas.addEventListener("click", (e) => {
         this.move(e);
         if (this.hover && this.onClick) this.onClick(this.hover.rack, this.hover.zone);
@@ -97,6 +108,7 @@
       this.alive = false;
       if (this.ro) this.ro.disconnect();
       if (this.io) this.io.disconnect();
+      for (const type of ["pointerdown", "scroll"]) document.removeEventListener(type, this.touched);
     }
     setScene(scene) {
       this.scene = scene;
@@ -113,6 +125,11 @@
       this.c.height = Math.round(this.h * dpr);
       this.dpr = dpr;
       this.dirty = true;
+      const { over, c } = this,
+        head = over && over.offsetParent;
+      const x0 = head ? head.offsetLeft + over.offsetLeft - c.offsetLeft : 0,
+        y0 = head ? head.offsetTop + over.offsetTop - c.offsetTop : 0;
+      this.covered = head ? [{ x0, y0, x1: x0 + over.offsetWidth, y1: y0 + over.offsetHeight, name: true }] : [];
     }
     move(e) {
       const r = this.c.getBoundingClientRect();
@@ -207,9 +224,14 @@
           racks.push({ z, r, gx: z.x + 0.6 + (i % z.cols) * 1.25, gy: z.y + 0.6 + Math.floor(i / z.cols) * 1.5 }),
         );
       racks.sort((a, b) => a.gx + a.gy - (b.gx + b.gy));
-      this.labelBoxes = [];
+      this.names = [];
+      // on a phone five places leave no room for every name: there a rack tells its name when it is touched
+      this.named = this.rackLabels && L.s >= SMALLEST_WITH_NAMES;
       for (const it of racks) this.rack(g, P, it, t, L.s);
-      // zone names last, on a dark halo: drawn with the floor, the racks in front covered them
+      // the names last: drawn with its rack or floor, a name was covered by the racks in front of it
+      // without the racks' names the picture is an overview: a zone's name stays under its corner, over racks if need be
+      this.taken = this.rackLabels ? [...this.covered, ...this.hit.map((h) => ({ ...h.body, zone: h.zone }))] : [];
+      for (const name of this.names) this.rackName(g, name, L.s);
       for (const z of zones) this.zoneLabel(g, P, z, L.s);
     }
     floor(g, P, z, s) {
@@ -244,50 +266,121 @@
         g.stroke();
       }
     }
+    /** Text on a dark halo, so that it can be read over the floor's lines. */
+    write(g, font, color, text, x, y) {
+      g.font = font;
+      g.textAlign = "left";
+      g.lineJoin = "round";
+      g.lineWidth = 3;
+      g.strokeStyle = "rgba(16, 19, 27, .85)";
+      g.strokeText(text, x, y);
+      g.fillStyle = color;
+      g.fillText(text, x, y);
+    }
+    /**
+     * The first of these places where a text covers nothing, no rack and no other name; without one, the place among
+     * the near ones where it covers the least.
+     * @param {[number, number][]} near where its first line begins
+     * @param {[number, number][]} far taken only when nothing is covered there
+     * @param {{ w: number, line: number, h: number }} size
+     * @param {object} own the zone it belongs to (its own racks matter less than others)
+     */
+    place(near, far, size, own) {
+      const box = (/** @type {[number, number]} */ [x, y]) => ({
+        x0: x,
+        x1: x + size.w,
+        y0: y - size.line,
+        y1: y + size.h - size.line + 3,
+      });
+      const cost = (b) => {
+        const out = Math.max(0, 2 - b.x0, b.x1 - this.w + 2) + Math.max(0, 2 - b.y0, b.y1 - this.h + 2);
+        let sum = out * 1000;
+        for (const o of this.taken) {
+          const across = Math.min(b.x1 + 6, o.x1) - Math.max(b.x0 - 6, o.x0), // two names side by side stay two
+            down = Math.min(b.y1, o.y1) - Math.max(b.y0, o.y0);
+          if (across > 0 && down > 0) sum += across * down * (o.name ? 8 : o.zone === own ? 1 : 3);
+        }
+        return sum;
+      };
+      const costs = near.map((spot) => cost(box(spot))),
+        least = Math.min(...costs);
+      const best = (least && far.find((spot) => !cost(box(spot)))) || near[costs.indexOf(least)];
+      return { x: best[0], y: best[1], box: { ...box(best), name: true } };
+    }
+    /** A rack's name. It ends under the middle of the rack's front: to the right stands the next rack, to the left nothing. */
+    rackName(g, { text, zone, x, y, top, middle, ghost }, s) {
+      const size = Math.max(9, 9 * s),
+        font = `600 ${size}px "Segoe UI","Hiragino Sans",system-ui,sans-serif`;
+      g.font = font;
+      const w = g.measureText(text).width;
+      const at = this.place(
+        [
+          [Math.max(2, x - (middle ? w / 2 : w)), y],
+          [top.x - 4 * s, top.y - 4 * s], // over it, where something stands before it
+          [top.x - w / 2, top.y - 4 * s],
+        ],
+        [],
+        { w, line: size, h: size },
+        zone,
+      );
+      this.write(g, font, ghost ? "rgba(165,167,172,.35)" : "#e2e3e5", text, at.x, at.y);
+      // one shown only under the pointer moves no other name
+      if (this.named) this.taken.push(at.box);
+    }
+    /** A zone's name, and what it is. */
     zoneLabel(g, P, z, s) {
-      const lp = P(z.x, z.y + z.d);
       const big = `600 ${Math.max(10, 10.5 * s)}px "Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif`;
       const small = `${Math.max(9, 9 * s)}px "Segoe UI","Hiragino Sans",system-ui,sans-serif`;
-      const name = z.label,
-        line = Math.max(11, 12 * s);
+      const line = Math.max(11, 12 * s),
+        h = z.sub ? line * 2 : line;
       g.font = big;
-      let w = g.measureText(name).width;
+      let w = g.measureText(z.label).width;
       if (z.sub) {
         g.font = small;
         w = Math.max(w, g.measureText(z.sub).width);
       }
-      // under the floor's left corner; where that covers a rack's name, lower, or else beside the floor
-      const h = z.sub ? line * 2 : line,
-        below = lp.y + 14 * s;
-      const box = (bx, by) => ({ x0: bx, x1: bx + w, y0: by - line, y1: by + h - line + 3 });
-      const free = ({ x0, x1, y0, y1 }) =>
-        x0 >= 2 &&
-        x1 <= this.w - 2 &&
-        y1 <= this.h - 2 &&
-        !this.labelBoxes.some((b) => b.x0 < x1 && b.x1 > x0 && b.y0 < y1 && b.y1 > y0);
-      const rp = P(z.x + z.w, z.y);
-      const spots = [
-        [lp.x + 4 * s, below],
-        [lp.x + 4 * s, below + line],
-        [lp.x + 4 * s, below + 2 * line],
-        [lp.x - 6 * s - w, lp.y + line / 2],
-        [lp.x - 6 * s - w, lp.y - h + line],
-        [rp.x + 6 * s, rp.y + line / 2],
-      ];
-      const [x, y] = spots.find(([bx, by]) => free(box(bx, by))) || spots[0];
-      this.labelBoxes.push(box(x, y));
-      const text = (font, color, str, ty) => {
-        g.font = font;
-        g.lineJoin = "round";
-        g.lineWidth = 3;
-        g.strokeStyle = "rgba(16, 19, 27, .85)";
-        g.strokeText(str, x, ty);
-        g.fillStyle = color;
-        g.fillText(str, x, ty);
-      };
-      g.textAlign = "left";
-      text(big, hexA(mix(z.color, "#ececed", 0.25), z.ghost ? 0.5 : 0.95), name, y);
-      if (z.sub) text(small, hexA("#a3a5ab", z.ghost ? 0.45 : 0.8), z.sub, y + line);
+      const left = P(z.x, z.y + z.d),
+        front = P(z.x + z.w, z.y + z.d),
+        right = P(z.x + z.w, z.y);
+      const between = (p, q, part) => ({ x: p.x + (q.x - p.x) * part, y: p.y + (q.y - p.y) * part });
+      /** Before the front-left edge, ending there. @returns {[number, number][]} */
+      const before = (drop) =>
+        [0.5, 0.35, 0.65, 0.2, 0.8, 1].map((part) => {
+          const p = between(left, front, part);
+          return [p.x - w - 4 * s, p.y + line * (0.9 + drop)];
+        });
+      /** @type {[number, number][]} */
+      const beside = [0.3, 0.6, 0.9].map((part) => {
+        const p = between(front, right, part);
+        return [p.x + 6 * s, p.y + line];
+      });
+      /** @type {[number, number][]} */
+      const above = [0.35, 0.6, 0.9].map((part) => {
+        const p = P(z.x + z.w * part, z.y, RACK_H + 12);
+        return [p.x + 8 * s, p.y - h + line];
+      });
+      const at = this.place(
+        [
+          [left.x + 4 * s, left.y + 14 * s], // under the floor's left corner
+          [left.x + 4 * s, left.y + 14 * s + line], // or a little lower
+          [left.x + 4 * s, left.y + 14 * s + line * 2],
+          ...before(0),
+          ...before(1),
+          ...beside,
+        ],
+        [
+          ...above,
+          ...before(2),
+          ...before(3),
+          [left.x - 6 * s - w, left.y + line * 1.5 - h],
+          [right.x + 6 * s, right.y + line / 2],
+        ],
+        { w, line, h },
+        z,
+      );
+      this.taken.push(at.box);
+      this.write(g, big, hexA(mix(z.color, "#ececed", 0.25), z.ghost ? 0.5 : 0.95), z.label, at.x, at.y);
+      if (z.sub) this.write(g, small, hexA("#a3a5ab", z.ghost ? 0.45 : 0.8), z.sub, at.x, at.y + line);
     }
     links(g, P, t, s) {
       const zmap = Object.fromEntries(this.scene.zones.map((z) => [z.id, z]));
@@ -437,20 +530,9 @@
       g.globalAlpha = 1;
       // label
       const lp = P(gx + F / 2, gy + F, 0);
-      g.textAlign = "center";
-      g.font = `600 ${Math.max(8, 9 * s)}px "Segoe UI","Hiragino Sans",system-ui,sans-serif`;
-      g.fillStyle = ghost ? "rgba(165,167,172,.35)" : "#e2e3e5";
-      const label = r.label.length > 18 ? r.label.slice(0, 17) + "…" : r.label;
-      if (this.rackLabels || hov) {
-        g.fillText(label, lp.x - 4 * s, lp.y + 13 * s);
-        const half = g.measureText(label).width / 2,
-          fs = Math.max(8, 9 * s);
-        this.labelBoxes.push({
-          x0: lp.x - 4 * s - half,
-          x1: lp.x - 4 * s + half,
-          y0: lp.y + 13 * s - fs,
-          y1: lp.y + 13 * s + 3,
-        });
+      if (this.named || hov) {
+        const name = { text: short(r.label), zone: z, x: lp.x + 2 * s, y: lp.y + 13 * s, top: tc, ghost };
+        this.names.push(name);
       }
       const xs = [c[0].x, c[1].x, c[2].x, c[3].x, top[0].x],
         ys = [top[0].y, top[1].y, c[2].y + 16 * s];
@@ -459,6 +541,7 @@
         x1: Math.max(...xs) + 4,
         y0: Math.min(...ys) - 8,
         y1: Math.max(...ys),
+        body: { x0: c[3].x, x1: c[1].x, y0: top[0].y, y1: c[2].y },
         rack: r,
         zone: z,
       });
@@ -495,15 +578,22 @@
       g.fill();
       g.shadowBlur = 0;
       g.globalAlpha = 1;
-      g.textAlign = "center";
-      g.font = `600 ${Math.max(8, 9 * s)}px "Segoe UI",system-ui,sans-serif`;
-      g.fillStyle = "#e2e3e5";
-      g.fillText(r.label.length > 18 ? r.label.slice(0, 17) + "…" : r.label, cx.x, cx.y + ry + 11 * s);
+      if (this.named || hov || !this.rackLabels)
+        this.names.push({
+          text: short(r.label),
+          zone: z,
+          x: cx.x,
+          y: cx.y + ry + 11 * s,
+          top: { x: cx.x, y: cx.y - h - ry },
+          middle: true,
+          ghost,
+        });
       this.hit.push({
         x0: cx.x - rx - 4,
         x1: cx.x + rx + 4,
         y0: cx.y - h - ry - 4,
         y1: cx.y + ry + 14 * s,
+        body: { x0: cx.x - rx, x1: cx.x + rx, y0: cx.y - h - ry, y1: cx.y + ry },
         rack: r,
         zone: z,
       });
@@ -534,12 +624,6 @@
     return zones;
   }
 
-  function podState(st) {
-    if (st.ready) return "ok";
-    if (["ContainerCreating", "Pending", "Completed"].includes(st.display)) return "warn";
-    if (st.display === "Running") return "warn";
-    return "bad";
-  }
   function worst(states) {
     return states.includes("bad") ? "bad" : states.includes("warn") ? "warn" : states.length ? "ok" : "off";
   }
@@ -613,10 +697,11 @@
       const racks = c.nodes.map((n) => {
         const ns = c.nodeState(n);
         const pods = c.pods.filter((p) => p.node === n.name);
-        const units = pods.map((p) => {
-          const st = c.podStatus(p);
-          return { label: `${p.ns}/${p.name}`, state: podState(st), status: st.display };
-        });
+        const units = pods.map((p) => ({
+          label: `${p.ns}/${p.name}`,
+          state: c.lampOf(p),
+          status: c.podStatus(p).display,
+        }));
         const state = !ns.ready
           ? "bad"
           : ns.diskPressure

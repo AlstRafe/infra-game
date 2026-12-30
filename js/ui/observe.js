@@ -116,7 +116,7 @@
             id: pid,
             label: p.name.replace(/-[a-z0-9]{8,10}-([a-z0-9]{5})$/, "-…$1"),
             sub: st.display,
-            state: st.ready ? "ok" : st.phase === "Pending" ? "warn" : "bad",
+            state: c.lampOf(p),
             tip: [`Pod ${p.ns}/${p.name}`, st.display, p.node || "-"],
           });
           edges.push([sid, pid, st.ready ? "ok" : "bad"]);
@@ -141,7 +141,7 @@
                 id: `pod:${c.name}/${p.ns}/${p.name}`,
                 label: p.name.replace(/-[a-z0-9]{8,10}-([a-z0-9]{5})$/, "-…$1"),
                 sub: st.display,
-                state: st.ready ? "ok" : st.phase === "Pending" ? "warn" : "bad",
+                state: c.lampOf(p),
                 tip: [`Pod ${p.ns}/${p.name}`, st.display, p.node || "-"],
               };
             }),

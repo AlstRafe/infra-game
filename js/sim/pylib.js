@@ -4104,7 +4104,8 @@
       "psycopg": third("psycopg", () => postgres("psycopg")),
       "requests": third("requests", requestsModule),
       "yaml": third("yaml", () => {
-        const load = ([t]) => pyJson(py, IG.yaml.parse(textOf(t && t.attrs && t.attrs.read ? t.attrs.read([]) : t)));
+        const load = ([t]) =>
+          pyJson(py, IG.yaml.parse(textOf(t && t.attrs && t.attrs.read ? t.attrs.read([]) : t), { py: true }));
         const plain = (v) =>
           v instanceof D
             ? Object.fromEntries(v.list.map(([k, x]) => [py.str(k), plain(x)]))

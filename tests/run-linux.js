@@ -15,6 +15,9 @@ const scripts = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)]
 const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, TextEncoder, setTimeout, clearTimeout });
 ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
+// the texts of kubectl explain and --help, which the browser fetches
+for (const n of ["kube", "oc"])
+  ctx.IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(path.join(root, `${n}.json`), "utf8")));
 const IG = ctx.IG;
 
 function fresh(at) {
@@ -353,7 +356,12 @@ const T = [
   // ---------------- packages
   ["apt needs root", "apt install tree", { err: /are you root\?/, code: 100 }],
   ["apt install net-tools", ["sudo apt install -y net-tools > /dev/null", "which netstat"], "/usr/bin/netstat"],
-  ["apt unknown pkg", "sudo apt install -y nosuchpkg", { err: /E: Unable to locate package nosuchpkg/ }],
+  ["apt unknown pkg", "sudo apt install -y nosuchpkg", { err: /^E: Unable to locate package nosuchpkg$/m, code: 100 }],
+  [
+    "apt-get -qq",
+    "sudo apt-get update -qq; sudo apt-get install -qqy nginx | head -1",
+    "Selecting previously unselected package nginx-common.",
+  ],
   [
     "apt install nginx serves",
     ["sudo apt install -y nginx > /dev/null", 'curl -s localhost | grep -o "<h1>.*</h1>"'],
@@ -382,6 +390,25 @@ const T = [
   ],
   ["nc -zv closed", "nc -zv srv1 81", { err: /Connection refused/, code: 1 }],
   ["dig +short", "dig +short srv1", "10.0.1.40"],
+  ["dig of an address", "dig +short -x 10.0.1.40", "srv1.lab.local."],
+  ["dig, only the answer", "dig +noall +answer srv1.lab.local", "srv1.lab.local.\t\t30\tIN\tA\t10.0.1.40"],
+  ["dig, an unknown option", "dig +nosuch srv1", { err: /^Invalid option: \+nosuch\nUsage: {2}dig /, code: 1 }],
+  [
+    "nslookup fills in the domain",
+    "nslookup srv1 | tail -n +4",
+    "Non-authoritative answer:\nName:\tsrv1.lab.local\nAddress: 10.0.1.40\n",
+  ],
+  ["nslookup of nothing", "nslookup nope | tail -n +4", "** server can't find nope: NXDOMAIN\n"],
+  [
+    "host",
+    "host srv1; host 10.0.1.40",
+    "srv1.lab.local has address 10.0.1.40\n40.1.0.10.in-addr.arpa domain name pointer srv1.lab.local.",
+  ],
+  [
+    "a name server that is far away",
+    "dig @8.8.8.8 +tries=1 example.com",
+    { out: /no servers could be reached/, code: 9 },
+  ],
   [
     "/etc/hosts used by ping not dig",
     [

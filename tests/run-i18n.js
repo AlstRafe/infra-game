@@ -62,6 +62,9 @@ function load(lang) {
       vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx, { filename: file });
     }
   }
+  // the texts of kubectl explain and --help, which the browser fetches
+  for (const n of ["kube", "oc"])
+    ctx.IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(path.join(root, `${n}.json`), "utf8")));
   return ctx.IG;
 }
 // What a pack file adds: {ja: translation}

@@ -48,6 +48,8 @@ ctx.globalThis = ctx;
 for (const s of scripts.filter((f) => !f.startsWith("js/ui/")))
   vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
 const IG = ctx.IG;
+// the texts of kubectl explain and --help, which the browser fetches
+for (const n of ["kube", "oc"]) IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(path.join(root, `${n}.json`), "utf8")));
 
 /** A terminal on fresh servers: what a line shows, and the prompt after it */
 function terminal(place) {

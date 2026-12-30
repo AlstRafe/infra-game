@@ -85,7 +85,7 @@ pod/hungry created
 $ sleep 5
 $ kubectl get pod hungry
 NAME     READY   STATUS             RESTARTS     AGE
-hungry   0/1     CrashLoopBackOff   1 (2s ago)   5s
+hungry   0/1     CrashLoopBackOff   1 (3s ago)   5s
 $ kubectl describe pod hungry | grep -A8 'State:'
     State:          Waiting
       Reason:       CrashLoopBackOff
@@ -97,15 +97,15 @@ $ kubectl describe pod hungry | grep -A8 'State:'
     Ready:          False
     Restart Count:  1
     Limits:
-      memory:     100Mi
+      memory:  100Mi
 $ kubectl get pod hungry -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'; echo
 OOMKilled
 $ kubectl delete pod hungry
-pod "hungry" deleted
+pod "hungry" deleted from lab namespace
 $ sed -i 's/100Mi/300Mi/' hungry.yaml
 $ kubectl apply -f hungry.yaml
 pod/hungry created
 $ sleep 5
 $ kubectl get pod hungry
 NAME     READY   STATUS             RESTARTS     AGE
-hungry   0/1     CrashLoopBackOff   1 (2s ago)   5s
+hungry   0/1     CrashLoopBackOff   1 (3s ago)   5s

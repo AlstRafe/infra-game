@@ -1,0 +1,75 @@
+# crictl: a node from within
+@ k8s-06
+
+## the containers of worker-1
+$ kubectl run web --image=nginx:1.27; kubectl run ends --image=busybox -- sh -c 'echo bye; exit 3'; sleep 20
+pod/web created
+pod/ends created
+$ ssh worker-1
+Warning: Permanently added 'worker-1' (ED25519) to the list of known hosts.
+worker-1 (training-cluster)
+Last login: Mon Mar 30 09:00:20 2026 from 10.0.1.20
+[ubuntu@worker-1:~$]
+$ crictl ps
+W0401 09:00:20.147760    3311 logging.go:55] [core] [Channel #1 SubChannel #2] grpc: addrConn.createTransport failed to connect to {Addr: "/run/containerd/containerd.sock", ServerName: "localhost", }. Err: connection error: desc = "transport: Error while dialing: dial unix /run/containerd/containerd.sock: connect: permission denied"
+ERRO[0000] validate service connection: validate CRI v1 runtime API for endpoint "unix:///run/containerd/containerd.sock": rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix /run/containerd/containerd.sock: connect: permission denied"
+$ sudo crictl ps
+CONTAINER           IMAGE               CREATED             STATE               NAME                     ATTEMPT             POD ID              POD                                       NAMESPACE
+b02500609c26b       a54aed024cf09       19 seconds ago      Running             web                      0                   d7a4925ecdc11       web                                       finance
+30c060e693c32       95b568e916927       3 days ago          Running             ledger                   0                   5a0e39f02e90a       ledger-5x5cxxswfc-scqbc                   finance
+5219cfc44ad2a       95b568e916927       3 days ago          Running             ledger                   0                   b4d4a3665a225       ledger-5x5cxxswfc-7pblt                   finance
+18efd0ee35b20       2353aefecdbe1       5 weeks ago         Running             local-path-provisioner   0                   e17f3200761d9       local-path-provisioner-hsgml4jgzf-rrn8p   kube-system
+90825483c7136       10ede7b03bcd1       5 weeks ago         Running             metrics-server           0                   88eb922f836d1       metrics-server-k9f9w64578-crq2x           kube-system
+5c20b046a2ca7       a7c29f98eddfe       5 weeks ago         Running             calico-node              0                   9f8dd8663d65d       calico-node-2wpv8                         kube-system
+3be5f8a5eb194       3ea39b3664fcd       5 weeks ago         Running             kube-proxy               0                   c044601c6c8c1       kube-proxy-9rf68                          kube-system
+26a3a25986cda       c376b16157035       5 weeks ago         Running             traefik                  0                   7a16984243aab       traefik-s659d                             kube-system
+$ sudo crictl ps -a --name ends
+CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                 NAMESPACE
+db9b9562ac380       5f0ef42d0b33d       8 seconds ago       Exited              ends                2                   b18a2c8186e49       ends                finance
+$ sudo crictl pods --namespace finance
+POD ID              CREATED             STATE               NAME                      NAMESPACE           ATTEMPT             RUNTIME
+d7a4925ecdc11       20 seconds ago      Ready               web                       finance             0                   (default)
+b18a2c8186e49       20 seconds ago      Ready               ends                      finance             0                   (default)
+5a0e39f02e90a       3 days ago          Ready               ledger-5x5cxxswfc-scqbc   finance             0                   (default)
+b4d4a3665a225       3 days ago          Ready               ledger-5x5cxxswfc-7pblt   finance             0                   (default)
+$ sudo crictl images | grep -v lab.local
+IMAGE                                           TAG                 IMAGE ID            SIZE
+docker.io/library/busybox                       latest              5f0ef42d0b33d       2.15MB
+docker.io/library/nginx                         1.27                a54aed024cf09       71MB
+docker.io/library/traefik                       v3.8.1              c376b16157035       44.4MB
+docker.io/rancher/local-path-provisioner        v0.0.36             2353aefecdbe1       44.4MB
+quay.io/calico/node                             v3.32.1             a7c29f98eddfe       44.5MB
+registry.k8s.io/kube-proxy                      v1.37.4             3ea39b3664fcd       44.4MB
+registry.k8s.io/metrics-server/metrics-server   v0.8.1              10ede7b03bcd1       44.5MB
+registry.k8s.io/pause                           3.10.2              c6087965adf20       320kB
+$ sudo crictl logs $(sudo crictl ps -aq --name ends)
+bye
+$ sudo crictl exec $(sudo crictl ps -q --name web) sh -c 'hostname; exit 7'; echo $?
+web
+ERRO[0000] execing command in container b02500609c26bbd13584ba50b7619b0f789f5c16cb60b64bc09867873a77ecd9: command terminated with exit code 7
+1
+$ sudo crictl exec -it $(sudo crictl ps -q --name web) sh
+[#]
+$ hostname
+web
+$ exit
+[ubuntu@worker-1:~$]
+$ sudo crictl stop $(sudo crictl ps -q --name web) > /dev/null; sleep 2; sudo crictl ps -a --name web
+CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                 NAMESPACE
+67e6027f2dd13       a54aed024cf09       1 second ago        Running             web                 1                   d7a4925ecdc11       web                 finance
+b02500609c26b       a54aed024cf09       21 seconds ago      Exited              web                 0                   d7a4925ecdc11       web                 finance
+$ sudo crictl rmi busybox; sudo crictl pull busybox:1.36
+Deleted: docker.io/library/busybox:latest
+Image is up to date for sha256:49768f2331dd4f81d530a581ad727076258777182110b900926972a82c768d1f
+$ sudo crictl inspect nope
+E0401 09:00:22.502803   31523 remote_runtime.go:657] "ContainerStatus from runtime service failed" err="rpc error: code = NotFound desc = an error occurred when try to find container \"nope\": not found" containerID="nope"
+ERRO[0000] get the status of containers: get container status: rpc error: code = NotFound desc = an error occurred when try to find container "nope": not found
+$ sudo crictl version
+Version:  0.1.0
+RuntimeName:  containerd
+RuntimeVersion:  v2.3.8
+RuntimeApiVersion:  v1
+$ exit
+logout
+Connection to worker-1 closed.
+[operator@bastion:~$]

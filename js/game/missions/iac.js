@@ -526,14 +526,18 @@ labels:
 labels:
   - pairs:
       env: prod
-replicas:
-  - name: web
-    count: 3
 images:
   - name: registry.lab.local/shop/api
     newTag: "2.1"
 patches:
   - path: log-level.yaml
+  - target:
+      kind: Deployment
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
 `;
   const PROD_PATCH = `apiVersion: v1
 kind: ConfigMap
@@ -624,7 +628,7 @@ data:
         title: "prod に 3 台で出す",
         detail: "overlays/prod を直し、prod の Namespace で api（2.1）を 3 台 Ready にする",
         hints: [
-          "overlays/prod/kustomization.yaml には namespace が無く、replicas の name が web（正しくは api）です。",
+          "overlays/prod/kustomization.yaml には namespace が無く、台数を変える patches の target の name が web（正しくは api）です。",
           "`echo 'namespace: prod' >> overlays/prod/kustomization.yaml` → `sed -i 's/name: web/name: api/' overlays/prod/kustomization.yaml` → `kubectl apply -k overlays/prod`",
         ],
         check: (w) => prodOk(w) && defaultClean(w),
@@ -645,7 +649,7 @@ data:
       points: [
         "Kustomize は「共通の base」に「環境ごとの overlay」を重ねる。テンプレートの言語を覚えなくても、YAML のまま差分だけを書ける。",
         "namespace を overlay に書いておかないと、kubectl の今の接続先（ここでは default）に出てしまう。apply の前に kubectl kustomize で中身を確かめる。",
-        "replicas や patches の対象名が間違っていても、何も言わずに無視されることがある。出力を見て、変えたつもりの値が入っているか確かめる。",
+        "patches の target や images の名前が間違っていても、何も言わずに無視される。出力を見て、変えたつもりの値が入っているか確かめる。",
         "configMapGenerator は中身からハッシュ付きの名前を作り、Deployment の参照も書き換える。設定を変えると名前が変わるので、Pod が自動で入れ替わる。",
       ],
       commands: [

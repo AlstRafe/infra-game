@@ -15,6 +15,9 @@ const scripts = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)]
 const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, TextEncoder, setTimeout, clearTimeout });
 ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
+// the texts of kubectl explain and --help, which the browser fetches
+for (const n of ["kube", "oc"])
+  ctx.IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(path.join(root, `${n}.json`), "utf8")));
 const IG = ctx.IG;
 const R = IG.cmdref;
 const verbose = process.argv.includes("-v");

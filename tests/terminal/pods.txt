@@ -5,8 +5,8 @@
 $ kubectl run web --image=nginx:1.27; sleep 4; kubectl get pods
 pod/web created
 NAME                     READY   STATUS    RESTARTS   AGE
-hello-bxmpsgbrgk-8x9vh   1/1     Running   0          2d
-hello-bxmpsgbrgk-bcnpf   1/1     Running   0          2d
+hello-mhp7kmqt22-bsxsl   1/1     Running   0          3d
+hello-mhp7kmqt22-mpx7x   1/1     Running   0          3d
 web                      1/1     Running   0          4s
 $ kubectl exec -it web -- sh
 [#]
@@ -26,7 +26,7 @@ $ kubectl exec web -- sh -c 'echo "<h1>hi</h1>" > /usr/share/nginx/html/index.ht
 command terminated with exit code 3
 3
 $ kubectl exec web -- nope; echo $?
-error: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "c7e7c022ee6743a44bc55222f691f39684e23eed595fc50f9d42616694c8639f": OCI runtime exec failed: exec failed: unable to start container process: exec: "nope": executable file not found in $PATH: unknown
+error: Internal error occurred: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "6b08ed4a6e8957786085b9bb4501090647a8937a66a1cb012c7e33f9ddff2a04": OCI runtime exec failed: exec failed: unable to start container process: exec: "nope": executable file not found in $PATH
 1
 $ kubectl exec -it web
 error: you must specify at least one command for the container
@@ -36,27 +36,27 @@ $ kubectl logs web --tail=2
 2026/04/01 09:00:01 [notice] 1#1: start worker process 30
 127.0.0.1 - - [01/Apr/2026:09:00:04 +0000] "GET / HTTP/1.1" 200 615 "-" "curl/7.88.1" "-"
 $ kubectl logs nope
-Error from server (NotFound): pods "nope" not found
+error: error from server (NotFound): pods "nope" not found in namespace "lab"
 $ kubectl expose pod web --port=80
 service/web exposed
 $ kubectl run tmp --rm -it --restart=Never --image=busybox -- sh
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
 If you don't see a command prompt, try pressing enter.
 [/ #]
 $ wget -qO- web
 <h1>hi</h1>
 $ nslookup web.lab.svc.cluster.local | tail -3
-Non-authoritative answer:
-Name:	web.lab.svc.cluster.local
 Address: 10.96.140.155
+
 $ exit
-pod "tmp" deleted
+pod "tmp" deleted from lab namespace
 [operator@bastion:~$]
 $ echo new > index.html; kubectl cp index.html web:/usr/share/nginx/html/index.html; kubectl cp web:/etc/nginx/nginx.conf nginx.conf; head -2 nginx.conf
 tar: Removing leading `/' from member names
 
 user  nginx;
 $ kubectl port-forward pod/web 8080:80 &
-[1] 5765
+[1] 6000
 Forwarding from 127.0.0.1:8080 -> 80
 Forwarding from [::1]:8080 -> 80
 $ curl -s localhost:8080
@@ -65,21 +65,21 @@ new
 $ kill %1
 [1]+  Terminated              kubectl port-forward pod/web 8080:80
 $ kubectl delete pod web
-pod "web" deleted
+pod "web" deleted from lab namespace
 
 ## a program that ends
 $ kubectl create deploy bad --image=busybox -- sh -c 'echo starting; sleep 2; echo "no database" >&2; exit 1'
 deployment.apps/bad created
 $ sleep 5; kubectl get pods
-NAME                     READY   STATUS             RESTARTS     AGE
-bad-rd9jcg9n95-ptt72     0/1     CrashLoopBackOff   1 (0s ago)   5s
-hello-bxmpsgbrgk-8x9vh   1/1     Running            0            2d
-hello-bxmpsgbrgk-bcnpf   1/1     Running            0            2d
+NAME                     READY   STATUS    RESTARTS     AGE
+bad-wtg56prv2g-t76nv     1/1     Running   1 (2s ago)   5s
+hello-mhp7kmqt22-bsxsl   1/1     Running   0            3d
+hello-mhp7kmqt22-mpx7x   1/1     Running   0            3d
 $ sleep 60; kubectl get pods
 NAME                     READY   STATUS             RESTARTS      AGE
-bad-rd9jcg9n95-ptt72     0/1     CrashLoopBackOff   3 (24s ago)   65s
-hello-bxmpsgbrgk-8x9vh   1/1     Running            0             3d
-hello-bxmpsgbrgk-bcnpf   1/1     Running            0             3d
+bad-wtg56prv2g-t76nv     0/1     CrashLoopBackOff   3 (25s ago)   65s
+hello-mhp7kmqt22-bsxsl   1/1     Running            0             3d
+hello-mhp7kmqt22-mpx7x   1/1     Running            0             3d
 $ kubectl logs deploy/bad
 starting
 no database
@@ -89,8 +89,11 @@ no database
 $ kubectl describe pod -l app=bad | sed -n '/^Containers/,/^Conditions/p'
 Containers:
   busybox:
-    Image:          busybox
-    Port:           <none>
+    Container ID:  containerd://47ec71854a3eea172816a6be6665e894b6e6246ef814c270bd224b40b0f281df
+    Image:         busybox
+    Image ID:      docker.io/library/busybox@sha256:c16d64e6373fa6240e35990fb60ef19e3c8bc95b3bdde6a45157ff18567c860d
+    Port:          <none>
+    Host Port:     <none>
     Command:
       sh
       -c
@@ -105,33 +108,41 @@ Containers:
     Ready:          False
     Restart Count:  3
     Environment:    <none>
+    Mounts:
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-4xwqn (ro)
 Conditions:
 $ kubectl describe pod -l app=bad | sed -n '/^Events/,$p'
 Events:
-  Type      Reason      Age                 From                Message
-  ----      ------      ----                ----                -------
-  Normal    Scheduled   65s                 default-scheduler   Successfully assigned lab/bad-rd9jcg9n95-ptt72 to worker-1
-  Normal    Pulled      27s (x4 over 64s)   kubelet             Container image "busybox" already present on machine
-  Normal    Created     26s (x4 over 64s)   kubelet             Created container busybox
-  Normal    Started     26s (x4 over 64s)   kubelet             Started container busybox
-  Warning   BackOff     0s (x5 over 64s)    kubelet             Back-off restarting failed container busybox in pod bad-rd9jcg9n95-ptt72_lab(450d4f07)
+  Type     Reason     Age                From               Message
+  ----     ------     ----               ----               -------
+  Normal   Scheduled  65s                default-scheduler  Successfully assigned lab/bad-wtg56prv2g-t76nv to worker-2
+  Normal   Pulled     65s                kubelet            spec.containers{busybox}: Successfully pulled image "busybox" in 513ms (513ms including waiting). Image size: 2192092 bytes.
+  Normal   Pulled     61s                kubelet            spec.containers{busybox}: Successfully pulled image "busybox" in 692ms (692ms including waiting). Image size: 2192092 bytes.
+  Normal   Pulled     49s                kubelet            spec.containers{busybox}: Successfully pulled image "busybox" in 1.049s (1.049s including waiting). Image size: 2192092 bytes.
+  Normal   Pulling    27s (x4 over 65s)  kubelet            spec.containers{busybox}: Pulling image "busybox"
+  Normal   Pulled     27s                kubelet            spec.containers{busybox}: Successfully pulled image "busybox" in 330ms (330ms including waiting). Image size: 2192092 bytes.
+  Normal   Created    27s (x4 over 64s)  kubelet            spec.containers{busybox}: Container created
+  Normal   Started    27s (x4 over 64s)  kubelet            spec.containers{busybox}: Container started
+  Warning  BackOff    2s (x6 over 62s)   kubelet            spec.containers{busybox}: Back-off restarting failed container busybox in pod bad-wtg56prv2g-t76nv_lab(730753e5-1edb-45e9-aa00-dee38a849539)
 $ kubectl exec deploy/bad -- ls
 error: unable to upgrade connection: container not found ("busybox")
 $ kubectl create deploy typo --image=ngnix:1.27; sleep 40; kubectl get pods -l app=typo
 deployment.apps/typo created
 NAME                    READY   STATUS             RESTARTS   AGE
-typo-k5pbgmvp56-mfdpz   0/1     ImagePullBackOff   0          40s
+typo-jxgdchbkc8-dq77w   0/1     ImagePullBackOff   0          40s
 $ kubectl describe pod -l app=typo | sed -n '/^Events/,$p'
 Events:
-  Type      Reason      Age    From                Message
-  ----      ------      ----   ----                -------
-  Normal    Scheduled   40s    default-scheduler   Successfully assigned lab/typo-k5pbgmvp56-mfdpz to worker-2
-  Normal    Pulling     39s    kubelet             Pulling image "ngnix:1.27"
-  Warning   Failed      38s    kubelet             Failed to pull image "ngnix:1.27": rpc error: code = NotFound desc = failed to pull and unpack image "docker.io/library/ngnix:1.27": failed to resolve reference "docker.io/library/ngnix:1.27": docker.io/library/ngnix:1.27: not found
-  Warning   Failed      38s    kubelet             Error: ErrImagePull
-  Normal    BackOff     36s    kubelet             Back-off pulling image "ngnix:1.27"
+  Type     Reason     Age                From               Message
+  ----     ------     ----               ----               -------
+  Normal   Scheduled  40s                default-scheduler  Successfully assigned lab/typo-jxgdchbkc8-dq77w to worker-1
+  Normal   Pulling    26s (x2 over 40s)  kubelet            spec.containers{ngnix}: Pulling image "ngnix:1.27"
+  Warning  Failed     25s (x2 over 39s)  kubelet            spec.containers{ngnix}: Failed to pull image "ngnix:1.27": rpc error: code = NotFound desc = failed to pull and unpack image "docker.io/library/ngnix:1.27": failed to resolve reference "docker.io/library/ngnix:1.27": docker.io/library/ngnix:1.27: not found
+  Warning  Failed     25s (x2 over 39s)  kubelet            spec.containers{ngnix}: Error: ErrImagePull
+  Normal   BackOff    12s (x3 over 38s)  kubelet            spec.containers{ngnix}: Back-off pulling image "ngnix:1.27"
+  Warning  Failed     12s (x3 over 38s)  kubelet            spec.containers{ngnix}: Error: ImagePullBackOff
 $ kubectl set image deploy/typo ngnix=nginx:1.27; kubectl rollout status deploy/typo
 deployment.apps/typo image updated
+Waiting for deployment "typo" rollout to finish: 0 of 1 updated replicas are available...
 Waiting for deployment "typo" rollout to finish: 0 of 1 updated replicas are available...
 deployment "typo" successfully rolled out
 
@@ -191,7 +202,8 @@ rm: cannot remove '/usr/share/nginx/html/index.html': Read-only file system
 command terminated with exit code 1
 $ kubectl debug -it site --image=busybox:1.36 --target=web -- sh
 Targeting container "web". If you don't see processes from this container it may be because the container runtime doesn't support this feature.
-Defaulting debug container name to debugger-z55jw.
+Defaulting debug container name to debugger-m62d9.
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
 If you don't see a command prompt, try pressing enter.
 [/ #]
 $ ps
@@ -199,8 +211,10 @@ PID   USER     TIME  COMMAND
     1 root      0:00 nginx: master process nginx -g daemon off;
    29 nginx     0:00 nginx: worker process
    30 nginx     0:00 nginx: worker process
-   37 root      0:00 sh
-   45 root      0:00 ps
+   31 root      0:00 sh
+   44 root      0:00 ps
 $ exit
+Session ended, the ephemeral container will not be restarted but may be reattached using 'kubectl attach site -c debugger-m62d9 -i -t' if it is still running
 [operator@bastion:~$]
 $ kubectl get pod site -o jsonpath='{.spec.ephemeralContainers[*].image}{"\n"}'
+busybox:1.36

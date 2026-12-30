@@ -68,11 +68,7 @@
         ],
         check: (w) => {
           const c = w.clusters.ocp;
-          return !!(
-            c.get("Namespace", null, "hello-dev") &&
-            c.projectsOf.developer &&
-            c.projectsOf.developer.has("hello-dev")
-          );
+          return !!(c.get("Namespace", null, "hello-dev") && c.projectsFor(c.whoIs("developer")).includes("hello-dev"));
         },
       },
       {
@@ -145,7 +141,7 @@
     cwd: HOME,
     setup(w, B) {
       const cl = ocp(w, B, { namespaces: ["web"] });
-      cl.projectsOf.developer = new Set(["web"]);
+      cl.giveProject("web", "developer");
       const d = B.deploy("frontend", "web", { image: "nginx:1.27", port: 80, replicas: 2 });
       const s = B.svc("frontend", "web", { port: 80, targetPort: 80 });
       const r = B.route("frontend", "web", {});
@@ -232,7 +228,7 @@
     cwd: HOME,
     setup(w, B) {
       const cl = ocp(w, B, { namespaces: ["store"] });
-      cl.projectsOf.developer = new Set(["store"]);
+      cl.giveProject("store", "developer");
       w.addImage("registry.lab.local/demo/store:2.0", {
         kind: "app",
         app: "store",

@@ -214,6 +214,7 @@
       // a mission whose hints or answers use jq: fetch the real one now, so it is ready by the first jq
       if (IG.jqWasm && /\bjq\b/.test(JSON.stringify([mission.hints, mission.objectives, mission.solution])))
         IG.jqWasm.start();
+      if (IG.kubeDocs) IG.kubeDocs.start(w); // the texts of kubectl explain and --help
       this.lines = [];
       this.done = mission.objectives.map(() => false);
       this.doneAt = mission.objectives.map(() => null);
@@ -256,6 +257,8 @@
       return inOneMoment((at) => this.runAt(line, at));
     }
     runAt(line, at) {
+      // what the clusters have done by themselves since the last command comes before this one
+      for (const c of Object.values(this.world.clusters)) c.catchUp();
       const secret = !!(this.shell.repl && this.shell.repl.hidden); // a password
       const res = this.shell.exec(line);
       this.inputs.push({ line: String(line), at, complete: !res.incomplete, secret });

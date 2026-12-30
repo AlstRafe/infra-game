@@ -703,7 +703,7 @@ IG.i18n.add({
   "ノードを順番に（ラウンドロビンで）割り当てる": "It assigns nodes in turn (round-robin)",
   "各ノードの kubelet が早い者勝ちで取る": "Each node's kubelet grabs it, first come first served",
   "リソース・taint・affinity などで候補を絞ったあと、偏りの少なさなどで点数を付けます。": "After narrowing the candidates by resources, taints, affinity and so on, it scores them on things like even spread.",
-  "kube-apiserver が v1.30 のとき、バージョンスキューポリシー上「許されない」kubelet のバージョンは？": "With kube-apiserver at v1.30, which kubelet version does the version skew policy not allow?",
+  "kube-apiserver が v1.37 のとき、バージョンスキューポリシー上「許されない」kubelet のバージョンは？": "With kube-apiserver at v1.37, which kubelet version does the version skew policy not allow?",
   "kubelet は apiserver より新しくしてはいけません（v1.28 以降は 3 マイナーまで古くてよい）。だからコントロールプレーンから上げます。": "The kubelet must not be newer than the apiserver (since v1.28 it may be up to 3 minor versions older). That is why the control plane goes first.",
   "Operator パターンの説明として正しいものは？": "Which correctly describes the Operator pattern?",
   "CRD とカスタムコントローラで、アプリ固有の運用操作（バックアップ・アップグレードなど）を自動化する": "It automates app-specific operations (backups, upgrades and so on) with CRDs and a custom controller",
