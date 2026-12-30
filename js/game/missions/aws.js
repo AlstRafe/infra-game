@@ -43,7 +43,7 @@
       A.eks["prod-eks"] = {
         name: "prod-eks",
         clusterName: "prod-eks",
-        version: "1.30",
+        version: "1.37",
         status: "ACTIVE",
         endpoint: cl.server,
       };

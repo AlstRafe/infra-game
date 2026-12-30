@@ -1439,6 +1439,16 @@
     step() {
       if (++this.steps > 20000) throw new Flow("abort", 0, 130);
     }
+    /** x=$x$x again and again: a shell with a limit is killed when a value does not fit into its memory. */
+    fits(value) {
+      if (value.length < 1 << 23) return value;
+      const { host } = this.sh;
+      const limit = host.inside && host.inside.room ? host.inside.room() : 0;
+      if (value.length < Math.min(limit || Infinity, 1 << 26)) return value;
+      if (!limit) throw new Flow("abort", 0, 130);
+      IG.killedFull({ shell: this.sh, host });
+      throw new Flow("exit", 0, 137);
+    }
     exec(node, io) {
       const sh = this.sh;
       this.step();
@@ -1739,7 +1749,7 @@
           assigns.push({
             name: m[1],
             idx: m[2] ? this.arith(m[2].slice(1, -1)) : null,
-            value: m[3] ? (sh.special(m[1]) || "") + val : val,
+            value: this.fits(m[3] ? (sh.special(m[1]) || "") + val : val),
           });
         }
       } catch (e) {

@@ -17,6 +17,9 @@ const scripts = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)]
 const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, TextEncoder, TextDecoder, setTimeout, clearTimeout });
 ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
+// the texts of kubectl explain and --help, which the browser fetches
+for (const n of ["kube", "oc"])
+  ctx.IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(path.join(root, `${n}.json`), "utf8")));
 const IG = ctx.IG;
 const args = process.argv.slice(2);
 const verbose = args.includes("-v");
@@ -511,7 +514,7 @@ const T = [
     "kustomize build",
     BASE,
     ["kustomize build prod"],
-    /kind: ConfigMap\nmetadata:\n  name: prod-conf-\w{10}\n  namespace: shop\ndata:\n  A: "?2"?[\s\S]*name: prod-api\n  namespace: shop[\s\S]*replicas: 2[\s\S]*image: registry.lab.local\/shop\/api:2.1[\s\S]*name: prod-conf-\w{10}/,
+    /^apiVersion: v1\ndata:\n  A: "2"\nkind: ConfigMap\nmetadata:\n  name: (prod-conf-\w{10})\n  namespace: shop\n---\n[\s\S]*name: prod-api\n  namespace: shop[\s\S]*replicas: 2[\s\S]*configMapRef:\n +name: \1\n +image: registry.lab.local\/shop\/api:2.1\n/,
   ],
   ["kustomize missing file", {}, ["kustomize build ."], /unable to find one of 'kustomization.yaml'/],
   [

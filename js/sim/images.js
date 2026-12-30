@@ -71,6 +71,7 @@
     "busybox:1.36": tool("4.3MB", V(0, 0, 0, 1), { os: "busybox", cmd: ["sh"] }),
     "registry.access.redhat.com/ubi9/ubi:latest": tool("213MB", V(0, 0, 4, 60), { os: "ubi" }),
     "registry.access.redhat.com/ubi9/ubi-minimal:latest": tool("95MB", V(0, 0, 2, 20), { os: "ubi" }),
+    "registry.redhat.io/rhel9/support-tools:latest": tool("389MB", V(0, 0, 6, 84), { os: "support" }),
     "alpine:3.20": tool("7.8MB", V(0, 0, 0, 0), ALPINE),
     "alpine:3.19": tool("7.4MB", V(0, 0, 1, 1), { os: "alpine", release: "3.19" }),
     "ubuntu:24.04": tool("78.1MB", V(0, 0, 4, 9), { os: "ubuntu" }),
@@ -248,6 +249,11 @@
     },
     digest(ref) {
       return "sha256:" + U.hex("digest:" + ref, 64);
+    },
+    /** How many bytes come over the network when an image is pulled: the layers are packed. */
+    packed(ref, meta) {
+      const size = IG.docker.bytes((meta || {}).size || "120MB");
+      return Math.round(size * (size < 1e7 ? 0.5 : 0.37)) + (U.hash("packed" + ref) % 99991);
     },
   };
 

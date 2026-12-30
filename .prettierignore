@@ -10,3 +10,8 @@ package-lock.json
 js/survey/survey-data.js
 # The list for the search over every site, written by tools/find.js.
 find.json
+# The fields of the objects of Kubernetes and OpenShift, written by tools/kube.js.
+kube.json
+oc.json
+# Answers of the real kubectl: one case per line.
+tests/manifests/

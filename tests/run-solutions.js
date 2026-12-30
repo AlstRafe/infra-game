@@ -16,6 +16,9 @@ const scripts = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)]
 const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, setTimeout, clearTimeout });
 ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
+// the texts of kubectl explain and --help, which the browser fetches
+for (const n of ["kube", "oc"])
+  ctx.IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(path.join(root, `${n}.json`), "utf8")));
 const IG = ctx.IG;
 
 const args = process.argv.slice(2);
@@ -187,7 +190,7 @@ if (!only || only === "tab") {
     ["ls --a", (r) => r.line === "ls --all "],
     ["firewall-cmd --rel", (r) => r.line === "firewall-cmd --reload "],
     ["ip ", (r) => ["addr", "link", "route"].every((o) => r.options.includes(o))],
-    ["kubectl get pods --show", (r) => r.line === "kubectl get pods --show-labels "],
+    ["kubectl get pods --show-l", (r) => r.line === "kubectl get pods --show-labels "],
     ["df -", (r) => r.options.includes("-h") && !r.options.includes("-hT")],
     ["sudo syst", (r) => r.options.includes("systemctl")],
   ];

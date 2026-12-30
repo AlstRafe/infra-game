@@ -221,8 +221,17 @@
     },
     busybox: {
       name: "busybox",
-      dirs: words("/bin /dev /etc /home /lib /proc /sys /usr/bin /usr/sbin /var/spool/mail /var/www"),
+      dirs: words(
+        "/bin /dev /etc /etc/network/if-down.d /etc/network/if-post-down.d /etc/network/if-pre-up.d /etc/network/if-up.d /home /lib /proc /sys /usr/bin /usr/sbin /var/spool/mail /var/www",
+      ),
+      links: { "/lib64": "lib", "/usr/bin/env": "../../bin/env" },
+      files: {
+        "/etc/localtime": "TZif2\n\nUTC0\n",
+        "/etc/nsswitch.conf":
+          "# /etc/nsswitch.conf\n\npasswd:         files\ngroup:          files\nshadow:         files\ngshadow:        files\n\nhosts:          files dns\nnetworks:       files\n\nprotocols:      db files\nservices:       db files\nethers:         db files\nrpc:            db files\n\nnetgroup:       nis\n",
+      },
       applets: new Set(APPLETS),
+      flat: true, // all programs in /bin
       nologin: "/bin/false",
       size: 4.3,
     },
@@ -251,6 +260,11 @@
     lab: Object.assign({}, debian, { pkgs: DEBIAN.concat(TOOLS) }),
     scratch: { name: "scratch", dirs: ["/dev", "/etc", "/proc", "/sys"], bare: true, size: 0 },
   };
+  // Red Hat's image for looking at a node: `oc debug node/…` starts it
+  const LOOKING = words(
+    "procps-ng iproute iputils bind-utils net-tools nmap-ncat lsof psmisc strace tcpdump sysstat less vim-minimal vim-enhanced openssl jq wget file util-linux xfsprogs",
+  );
+  SYSTEMS.support = Object.assign({}, SYSTEMS.ubi, { pkgs: SYSTEMS.ubi.pkgs.concat(LOOKING), size: 389 });
 
   /* ---------------------------------------------------------------- the programs that images are made for */
   const PAGE = `<!DOCTYPE html>
@@ -775,6 +789,10 @@ if __name__ == "__main__":
       for (const [g, { gid, members }] of Object.entries(snap.groups))
         this.groups[g] = { gid, members: new Set(members) };
     }
+    syncAccounts() {
+      super.syncAccounts();
+      if (this.system.applets) this.vfs.remove("/etc/gshadow"); // BusyBox has none
+    }
     seedFs(spec) {
       const o = spec.inside,
         { system, program } = this,
@@ -817,6 +835,7 @@ if __name__ == "__main__":
       const text = (p, c, mode) => v.write(p, c, { mkdirs: true, mode: mode || 0o644 });
       if (system.release) text("/etc/os-release", (system.older || {})[meta.release] || system.release);
       for (const [p, c] of Object.entries(system.files || {})) text(p, c);
+      for (const [p, to] of Object.entries(system.links || {})) v.symlink(to, p);
       if (meta.release && system.name === "Alpine") {
         text("/etc/alpine-release", /VERSION_ID=(.*)/.exec(v.read("/etc/os-release"))[1] + "\n");
         text("/etc/apk/repositories", v.read("/etc/apk/repositories").replace(/v3\.20/g, `v${meta.release}`));
@@ -826,15 +845,17 @@ if __name__ == "__main__":
       for (const c of system.applets || [])
         elf(
           v,
-          (/^(\[|awk|find|head|id|less|nohup|nproc|nslookup|od|printf|sort|tail|test|top|tr|uniq|vi|wc|wget|which|who|whoami|xargs|yes|basename|cmp|cut|diff|dirname|env|expr|free|killall|md5sum|mkfifo|sha\d+sum|seq|shuf|strings|tee|timeout|tty|unzip|uptime|xxd)$/.test(
-            c,
-          )
-            ? "/usr/bin/"
-            : /^(adduser|addgroup|deluser|delgroup|crond)$/.test(c)
-              ? "/usr/sbin/"
-              : /^(ifconfig|ip|route|sysctl|apk)$/.test(c)
-                ? "/sbin/"
-                : "/bin/") + c,
+          (system.flat
+            ? "/bin/"
+            : /^(\[|awk|find|head|id|less|nohup|nproc|nslookup|od|printf|sort|tail|test|top|tr|uniq|vi|wc|wget|which|who|whoami|xargs|yes|basename|cmp|cut|diff|dirname|env|expr|free|killall|md5sum|mkfifo|sha\d+sum|seq|shuf|strings|tee|timeout|tty|unzip|uptime|xxd)$/.test(
+                  c,
+                )
+              ? "/usr/bin/"
+              : /^(adduser|addgroup|deluser|delgroup|crond)$/.test(c)
+                ? "/usr/sbin/"
+                : /^(ifconfig|ip|route|sysctl|apk)$/.test(c)
+                  ? "/sbin/"
+                  : "/bin/") + c,
         );
       this.syncBins();
       for (const c of this.commands) elf(v, c === "hello" ? "/hello" : `${program.bin || "/usr/local/bin"}/${c}`);

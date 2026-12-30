@@ -2677,17 +2677,17 @@
     ];
     const h = ctx.host;
     const o = out();
-    const unknown = names.find((n) => !L.knows(n, h.os) && !L.SERVICE_OF_PKG[n]);
-    if (unknown) {
-      if (rhel)
-        o.e(
-          `Last metadata expiration check: 0:12:44 ago on ${IG.strftime("%a %d %b %Y %T %p UTC", ctx.world.now())}.\nNo match for argument: ${unknown}\nError: Unable to find a match: ${unknown}`,
-        );
-      else
-        o.e(
-          `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nE: Unable to locate package ${unknown}`,
-          100,
-        );
+    const unknown = names.filter((n) => !L.knows(n, h.os) && !L.SERVICE_OF_PKG[n]);
+    if (unknown.length) {
+      if (rhel) {
+        const at = IG.strftime("%a %d %b %Y %T %p UTC", ctx.world.now());
+        o.o(`Last metadata expiration check: 0:12:44 ago on ${at}.\n`);
+        for (const n of unknown) o.o(`No match for argument: ${n}\n`);
+        o.e(`Error: Unable to find a match: ${unknown.join(" ")}`);
+      } else {
+        o.o("Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n");
+        for (const n of unknown) o.e(`E: Unable to locate package ${n}`, 100);
+      }
       return o.r();
     }
     const fresh = names.filter((n) => !h.pkgs.has(n));
@@ -2862,7 +2862,16 @@
     ctx.world.reconcile();
     return o.r();
   }
-  C.apt = (argv, ctx) => {
+  /** apt-get -qq: only what dpkg says is left. */
+  const DPKG = /^(Selecting|\(Reading|Preparing to|Unpacking|Setting up|Processing|Removing|Purging) /;
+  const quietly = (run) => (argv, ctx) => {
+    const r = run(argv, ctx);
+    if (!argv.some((a) => /^-[a-z]*qq|^-q=[2-9]/.test(a))) return r;
+    const { stdout, stderr, code } = typeof r === "string" ? { stdout: r, stderr: "", code: 0 } : r;
+    const left = stdout.split("\n").filter((l) => DPKG.test(l));
+    return { stdout: left.map((l) => l + "\n").join(""), stderr, code };
+  };
+  C.apt = quietly((argv, ctx) => {
     const h = ctx.host;
     if (h.os === "rhel")
       return {
@@ -2965,7 +2974,7 @@
       default:
         return { stdout: "", stderr: `E: Invalid operation ${verb || ""}\n`, code: 100 };
     }
-  };
+  });
   C["apt-get"] = (argv, ctx) => C.apt(argv, Object.assign({}, ctx, { name: "apt-get" }));
   C["apt-cache"] = (argv, ctx) => {
     if (!argv.length)
@@ -3600,118 +3609,6 @@
   });
   C.screen = C.tmux;
   C.strace = () => ({ stdout: "", stderr: IG.t("ℹ strace（システムコールのトレース）は未対応です。\n"), code: 1 });
-  C.crictl = (argv, ctx) => {
-    const h = ctx.host;
-    const w = ctx.world;
-    const { oops, tabbed, Stop } = IG.dockerCli;
-    const [cl, node] = Object.values(w.clusters)
-      .flatMap((c) => c.nodes.map((n) => [c, n]))
-      .find(([c, n]) => n.host === h.name || (c.machines || {})[n.name] === h) || [null, null];
-    const crio = h.svcState("crio") !== "unknown" && h.pkgs.has("cri-o");
-    const socket = crio ? "unix:///var/run/crio/crio.sock" : "unix:///run/containerd/containerd.sock";
-    const flat = argv.filter((a) => !/^(-r|--runtime-endpoint|unix:.*)$/.test(a));
-    const verb = flat.find((a) => !a.startsWith("-"));
-    const words = flat.slice(flat.indexOf(verb) + 1);
-    const names = words.filter((a) => !a.startsWith("-"));
-    const has = (...o) => words.some((a) => o.includes(a));
-    // sudo is needed, and a node of a cluster: elsewhere nothing answers at the socket
-    if (!/^(--?(version|v|help|h))$/.test(argv[0] || "") && (!cl || !root(ctx)))
-      return {
-        stdout: "",
-        stderr: `FATA[0000] validate service connection: validate CRI v1 runtime API for endpoint "${socket}": rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix ${socket.slice(7)}: connect: ${cl ? "permission denied" : "no such file or directory"}"\n`,
-        code: 1,
-      };
-    if (/^--?v(ersion)?$/.test(argv[0] || "")) return "crictl version v1.31.1";
-    const pods = cl ? cl.pods.filter((p) => p.node === node.name) : [];
-    const id = (text) => U.hex(text, 13);
-    const ago = (t) => {
-      const s = Math.max(0, Math.floor((w.now() - t) / 1000));
-      const [n, unit] =
-        s < 60
-          ? [s, "second"]
-          : s < 3600
-            ? [Math.floor(s / 60), "minute"]
-            : s < 172800
-              ? [Math.floor(s / 3600), "hour"]
-              : [Math.floor(s / 86400), "day"];
-      return n === 1
-        ? unit === "hour"
-          ? "About an hour ago"
-          : unit === "minute"
-            ? "About a minute ago"
-            : "1 second ago"
-        : `${n} ${unit}s ago`;
-    };
-    const running = pods.flatMap((p) =>
-      p.spec.containers.map((c) => {
-        const v = cl.containerVerdict(p).containers.find((x) => x.name === c.name) || {};
-        return { p, c, id: id(p.name + c.name), on: v.state === "running", image: id(c.image) };
-      }),
-    );
-    try {
-      switch (verb) {
-        case "ps":
-          return tabbed(
-            [["CONTAINER", "IMAGE", "CREATED", "STATE", "NAME", "ATTEMPT", "POD ID", "POD"]].concat(
-              running
-                .filter((x) => x.on || has("-a", "--all"))
-                .map((x) => [
-                  x.id,
-                  x.image,
-                  ago(x.p.createdAt),
-                  x.on ? "Running" : "Exited",
-                  x.c.name,
-                  String(cl.podStatus(x.p).restarts || 0),
-                  id(x.p.name),
-                  x.p.name,
-                ]),
-            ),
-          ).replace(/\n$/, "");
-        case "pods":
-          return tabbed(
-            [["POD ID", "CREATED", "STATE", "NAME", "NAMESPACE", "ATTEMPT", "RUNTIME"]].concat(
-              pods.map((p) => [id(p.name), ago(p.createdAt), "Ready", p.name, p.ns, "0", "(default)"]),
-            ),
-          ).replace(/\n$/, "");
-        case "images":
-        case "image":
-          return tabbed(
-            [["IMAGE", "TAG", "IMAGE ID", "SIZE"]].concat(
-              [...new Set(running.map((x) => x.c.image))].map((ref) => {
-                const x = IG.images.parse(ref);
-                const { meta } = w.lookupImage(ref);
-                return [
-                  x.host ? `${x.host}/${x.name}` : `docker.io/${x.name.includes("/") ? "" : "library/"}${x.name}`,
-                  x.tag,
-                  id(ref),
-                  (meta && meta.size) || "84.1MB",
-                ];
-              }),
-            ),
-          ).replace(/\n$/, "");
-        case "logs": {
-          const [wanted] = names;
-          if (!wanted) oops("FATA[0000] ID cannot be empty");
-          const x = running.find((y) => y.id.startsWith(wanted));
-          if (!x)
-            return oops(
-              `FATA[0000] rpc error: code = NotFound desc = an error occurred when try to find container "${wanted}": not found`,
-            );
-          const { lines = [] } = cl.podLogs(x.p, x.c.name);
-          return lines.map((l) => (typeof l === "string" ? l : l.text)).join("\n");
-        }
-        case undefined:
-          return "NAME:\n   crictl - client for CRI\n\nUSAGE:\n   crictl [global options] command [command options] [arguments...]\n\nCOMMANDS:\n   images, image, img  List images\n   logs                Fetch the logs of a container\n   pods                List pods\n   ps                  List containers\n   version             Display runtime version information";
-        case "version":
-          return `Version:  0.1.0\nRuntimeName:  ${crio ? "cri-o" : "containerd"}\nRuntimeVersion:  ${crio ? "1.29.8" : "1.7.22"}\nRuntimeApiVersion:  v1`;
-        default:
-          return oops(IG.t("ℹ crictl {0} はこのシミュレータでは未対応です。", { 0: verb }));
-      }
-    } catch (e) {
-      if (!(e instanceof Stop)) throw e;
-      return { stdout: "", stderr: e.message + "\n", code: e.code || 1 };
-    }
-  };
   /* nginx as the images have it: no systemd, the errors of a test also go to its log (/dev/stderr) */
   function nginxInside(argv, ctx) {
     const h = ctx.host;

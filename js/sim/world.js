@@ -63,6 +63,17 @@
     stamp() {
       return this.bootstrap ? this.now() - this.bootAge : this.now();
     }
+    /** Runs fn as if it were t o'clock: what went on by itself between two commands (sim/workloads.js). */
+    during(t, fn) {
+      const { clock } = IG;
+      const { now } = clock;
+      clock.now = () => t;
+      try {
+        return fn();
+      } finally {
+        clock.now = now;
+      }
+    }
     addHost(name, spec = {}) {
       const h = (this.hosts[name] = new IG.Host(name, spec, this));
       const b = this.hosts.bastion;
@@ -125,7 +136,7 @@
           return {
             ok: false,
             reason: "notfound",
-            error: `failed to resolve reference "${p.full}": failed to do request: Head "https://${p.host}/v2/${p.name}/manifests/${p.tag}": dial tcp: lookup ${p.host}: no such host`,
+            error: `failed to pull and unpack image "${p.full}": failed to resolve reference "${p.full}": failed to do request: Head "https://${p.host}/v2/${p.name}/manifests/${p.tag}": dial tcp: lookup ${p.host}: no such host`,
           };
         }
         return {
@@ -211,8 +222,8 @@
       if (from.kind === "pod") {
         const c = this.clusters[from.cluster];
         if (host === "localhost" || host === "127.0.0.1") return c.podSelfHttp(from, req);
-        const me = c.pods.find((p) => p.ns === from.ns && p.name === from.pod);
-        const r = c.inClusterHttp(Object.assign({ src: me && me.ip }, req), from.ns);
+        const me = c.podNamed(from.ns, from.pod);
+        const r = c.inClusterHttp(Object.assign({ src: me && me.ip }, req), from.ns, me);
         if (r) return r;
       }
       if (from.kind === "container" && this.docker) {
@@ -432,13 +443,15 @@
       }
       const src = this.hosts[(box ? this.docker.host.name : from.host) || "bastion"] || this.hosts.bastion;
       if (self) return at(src, port, "127.0.0.1", "127.0.0.1");
-      const ip = literal
-        ? name
-        : this.resolveName(name, from) || this.resolveName(name.replace(/\.lab\.local$/, ""), from);
+      const ip = literal ? name : this.resolveName(name, from);
       if (!ip) return { why: "name" };
       if (/^127\./.test(ip)) return at(src, port, "127.0.0.1", ip);
       const c = D && src === D.host ? D.byIp(ip) : null;
       if (c) return at(c.inside, port, D.gatewayFor(c), ip);
+      for (const cl of Object.values(this.clusters)) {
+        const r = cl.outside(ip, port); // a node port
+        if (r) return r;
+      }
       const h = Object.values(this.hosts).find((x) => x.ip === ip);
       if (!h) return { why: "timeout", ip };
       const block = h !== src && h.firewallBlock(port, "tcp", src.ip);
@@ -466,8 +479,11 @@
         if (ip) return ip;
       }
       if (from && from.kind === "pod") {
-        const svc = this.clusters[from.cluster].dnsLookup(name, from.ns);
-        if (svc) return svc.spec.clusterIP;
+        const c = this.clusters[from.cluster];
+        const at = c.placeOf(name, from.ns, c.podNamed(from.ns, from.pod));
+        if (at && at.why) return null;
+        if (at && at.alias) return this.resolveName(at.alias, { kind: "host", host: "bastion" });
+        if (at) return at.pod ? at.ip : at.svc.spec.clusterIP;
       }
       for (const c of Object.values(this.clusters)) {
         const ip = c.externalDns(name);
@@ -480,9 +496,9 @@
         if (ip) return ip;
       }
       if (name === "localhost") return "127.0.0.1";
-      const h = Object.values(this.hosts).find((x) => x.name === name);
-      if (h) return h.ip;
-      return null;
+      const short = name.replace(/\.lab\.local$/, "");
+      const h = Object.values(this.hosts).find((x) => x.name === name || x.name === short);
+      return h ? h.ip : null;
     }
   }
 

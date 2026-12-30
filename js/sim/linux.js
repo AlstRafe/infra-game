@@ -838,6 +838,7 @@
         const def = SVC[n];
         if (def && def.pkg) this.pkgs.add(def.pkg);
       }
+      if (this.services.kubelet) this.pkgs.add("cri-tools"); // comes with kubeadm
       for (const s of Object.keys(this.services)) {
         this.enabled[s] = true;
         this.pids[s] = ++pidSeed;
@@ -849,6 +850,10 @@
       });
       this.initAccounts(spec);
       this.seedFs(spec);
+      if (this.services.kubelet) {
+        const socket = this.services.crio ? "unix:///var/run/crio/crio.sock" : "unix:///run/containerd/containerd.sock";
+        this.vfs.write("/etc/crictl.yaml", `runtime-endpoint: ${socket}\nimage-endpoint: ${socket}\ntimeout: 10\n`);
+      }
       this.systemdFstab = world ? world.now() : Date.now(); // fstab as last loaded by systemd (mount's daemon-reload hint)
       this.vfs.clock = () => (world ? world.now() : Date.now());
       for (const [p, c] of Object.entries(spec.files || {})) {

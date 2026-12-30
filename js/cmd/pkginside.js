@@ -372,6 +372,8 @@ This apk has coffee making abilities.
       else if (/^(-X|--repository)$/.test(argv[i])) i++;
       else if (argv[i][0] !== "-") names.push(argv[i].replace(/(?<=.)[@=<>~].*$/, ""));
     if (argv.some((a) => a === "--version" || a === "-V")) return say("apk-tools 2.14.4, compiled for x86_64.\n");
+    const quiet = argv.some((a) => a === "-q" || a === "--quiet");
+    const told = (text) => (quiet ? "" : text);
     const verb = names.shift();
     if (!verb) return say(USAGE, "", argv.some((a) => /^(-h|--help)$/.test(a)) ? 0 : 1);
     if (ctx.user !== "root" && /^(add|del|fix|update|upgrade)$/.test(verb))
@@ -386,18 +388,20 @@ This apk has coffee making abilities.
     switch (verb) {
       case "update":
         return say(
-          fetched +
-            mirrors.map((m) => `v3.20.6-${90 + (U.hash(m) % 9)}-g${U.hex("index " + m, 11)} [${m}]\n`).join("") +
-            "OK: 24169 distinct packages available\n",
+          told(
+            fetched +
+              mirrors.map((m) => `v3.20.6-${90 + (U.hash(m) % 9)}-g${U.hex("index " + m, 11)} [${m}]\n`).join("") +
+              "OK: 24169 distinct packages available\n",
+          ),
         );
       case "fix":
       case "upgrade":
-        return say((verb === "fix" ? "" : fetched) + summary());
+        return say(told((verb === "fix" ? "" : fetched) + summary()));
       case "add": {
         const lost = names.filter((n) => !known(n) && !BASE.includes(n));
         if (lost.length)
           return say(
-            fetched,
+            told(fetched),
             "ERROR: unable to select packages:\n" +
               lost.map((n) => `  ${n} (no such package):\n    required by: world[${n}]\n`).join(""),
             lost.length,
@@ -412,17 +416,19 @@ This apk has coffee making abilities.
         for (const n of names) h.pkgs.add(own(n));
         h.syncBins();
         return say(
-          fetched +
-            fresh
-              .map(
-                (n, i) =>
-                  `(${i + 1}/${fresh.length}) Installing ${n} (${n === group ? IG.strftime("%Y%m%d.%H%M%S", ctx.world.now()) : release(n)})\n`,
-              )
-              .join("") +
-            (fresh.includes("bash") ? "Executing bash-5.2.26-r0.post-install\n" : "") +
-            (fresh.length ? trigger : "") +
-            (fresh.includes("ca-certificates") ? "Executing ca-certificates-20241121-r1.trigger\n" : "") +
-            summary(),
+          told(
+            fetched +
+              fresh
+                .map(
+                  (n, i) =>
+                    `(${i + 1}/${fresh.length}) Installing ${n} (${n === group ? IG.strftime("%Y%m%d.%H%M%S", ctx.world.now()) : release(n)})\n`,
+                )
+                .join("") +
+              (fresh.includes("bash") ? "Executing bash-5.2.26-r0.post-install\n" : "") +
+              (fresh.length ? trigger : "") +
+              (fresh.includes("ca-certificates") ? "Executing ca-certificates-20241121-r1.trigger\n" : "") +
+              summary(),
+          ),
         );
       }
       case "del": {
@@ -440,9 +446,11 @@ This apk has coffee making abilities.
             if (!h.hasCommand(c) && h.vfs.lexists(L.binPath(c))) h.vfs.remove(L.binPath(c));
         }
         return say(
-          gone.map((n, i) => `(${i + 1}/${gone.length}) Purging ${n} (${release(n)})\n`).join("") +
-            (gone.length ? trigger : "") +
-            summary(),
+          told(
+            gone.map((n, i) => `(${i + 1}/${gone.length}) Purging ${n} (${release(n)})\n`).join("") +
+              (gone.length ? trigger : "") +
+              summary(),
+          ),
           lost.length === asked.length && lost.length ? `ERROR: No such package: ${lost.join(" ")}\n` : "",
           lost.length === asked.length && lost.length ? 1 : 0,
         );

@@ -1,6 +1,51 @@
 {
   "changes": [
     {
+      "day": "2026-12-31",
+      "kind": "better",
+      "pr": [55],
+      "ja": "`kubectl` と `oc` を、本物のクラスタ（Kubernetes v1.37）で記録した約 1,900 個の答えと見比べて書き直しました。`describe`、`rollout`、`drain`、`auth can-i`、Job や StatefulSet の動き方、間違えたときの文まで本物どおりです。`kubectl explain` と `--help` も読めます。",
+      "ko": "`kubectl`과 `oc`를 실제 클러스터(Kubernetes v1.37)에서 기록한 약 1,900개의 응답과 비교하며 다시 만들었습니다. `describe`, `rollout`, `drain`, `auth can-i`, Job과 StatefulSet의 동작, 잘못 입력했을 때의 문구까지 실제와 같습니다. `kubectl explain`과 `--help`도 읽을 수 있습니다.",
+      "en-GB": "`kubectl` and `oc` have been rewritten and compared with about 1,900 answers recorded on a real cluster (Kubernetes v1.37): `describe`, `rollout`, `drain`, `auth can-i`, how Jobs and StatefulSets behave, and what you are told after a mistake. `kubectl explain` and `--help` can be read too.",
+      "zh-TW": "對照在真正的叢集（Kubernetes v1.37）上記錄的約 1,900 個回應，重新製作了 `kubectl` 與 `oc`。`describe`、`rollout`、`drain`、`auth can-i`、Job 與 StatefulSet 的行為，以及打錯時的訊息，都與實際相同。也能閱讀 `kubectl explain` 與 `--help`。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "better",
+      "pr": [55],
+      "ja": "YAML や Kustomize を書き間違えると、本物の `kubectl` と同じ文と行番号で教えます。`kubectl apply -k` と `kubectl kustomize` は、パッチや名前のハッシュ、共通のラベルも本物どおりに組み立てます。",
+      "ko": "YAML이나 Kustomize를 잘못 쓰면 실제 `kubectl`과 같은 문구와 행 번호로 알려 줍니다. `kubectl apply -k`와 `kubectl kustomize`는 패치, 이름의 해시, 공통 레이블도 실제처럼 만들어 냅니다.",
+      "en-GB": "A mistake in YAML or Kustomize is reported in the words of the real `kubectl`, with the same line number. `kubectl apply -k` and `kubectl kustomize` build patches, hashes in names and common labels as the real ones do.",
+      "zh-TW": "YAML 或 Kustomize 寫錯時，會以與真正的 `kubectl` 相同的訊息和行號指出。`kubectl apply -k` 與 `kubectl kustomize` 的修補、名稱中的雜湊、共用標籤，也都比照實際的結果產生。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "new",
+      "pr": [55],
+      "ja": "ノードに `ssh` や `oc debug node/…` で入り、`crictl` でコンテナを調べられます。`dig`、`nslookup`、`host` はクラスタの中の名前にも本物どおりに答え、NetworkPolicy で DNS まで塞いでしまったときの様子も試せます。",
+      "ko": "`ssh`나 `oc debug node/…`로 노드에 들어가 `crictl`로 컨테이너를 조사할 수 있습니다. `dig`, `nslookup`, `host`는 클러스터 안의 이름에도 실제처럼 답하고, NetworkPolicy로 DNS까지 막아 버렸을 때의 모습도 시험해 볼 수 있습니다.",
+      "en-GB": "Go into a node with `ssh` or `oc debug node/…` and look at its containers with `crictl`. `dig`, `nslookup` and `host` answer for names inside the cluster as they really do, and you can see what happens when a NetworkPolicy blocks the DNS as well.",
+      "zh-TW": "可以用 `ssh` 或 `oc debug node/…` 進入節點，以 `crictl` 調查容器。`dig`、`nslookup`、`host` 對叢集內的名稱也會如實回答，還能試試 NetworkPolicy 連 DNS 都封鎖時的情形。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "new",
+      "pr": [55],
+      "ja": "コマンド辞典に、`kubectl`、`oc`、`crictl` などの 31 コマンドと、RBAC、CronJob、自動スケール、PVC、Ingress などの 6 つの手順を足しました。ターミナルでは、`kubectl` と `oc` のオプション・種類・名前の候補が、本物と同じように Tab で出ます。",
+      "ko": "명령어 사전에 `kubectl`, `oc`, `crictl` 등 31개 명령과 RBAC, CronJob, 자동 스케일, PVC, Ingress 등 6가지 순서를 더했습니다. 터미널에서는 `kubectl`과 `oc`의 옵션, 종류, 이름 후보가 실제처럼 Tab으로 나옵니다.",
+      "en-GB": "The command dictionary has 31 more commands (`kubectl`, `oc`, `crictl` and others) and 6 more recipes, among them RBAC, CronJob, autoscaling, PVC and Ingress. In the terminal, Tab offers the options, kinds and names of `kubectl` and `oc` as the real shell does.",
+      "zh-TW": "指令辭典新增了 `kubectl`、`oc`、`crictl` 等 31 個指令，以及 RBAC、CronJob、自動擴展、PVC、Ingress 等 6 個步驟。在終端機按 Tab 時，`kubectl` 與 `oc` 的選項、種類、名稱候選，會如同實際的 shell 一樣出現。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "fix",
+      "pr": [55],
+      "ja": "正常に終わった Job の Pod が、監視の絵で故障のように見えていたのを直しました。ラックの絵で名前が重なって読めない所をなくし、スマホでラックに触れると出る説明も、画面の下で切れなくなりました。",
+      "ko": "정상적으로 끝난 Job의 Pod가 모니터링 그림에서 고장 난 것처럼 보이던 문제를 고쳤습니다. 랙 그림에서 이름이 겹쳐 읽을 수 없던 곳을 없앴고, 스마트폰에서 랙을 누르면 나오는 설명도 화면 아래에서 잘리지 않습니다.",
+      "en-GB": "The pod of a Job that has finished well no longer looks broken in the monitoring picture. In the picture of the racks, names no longer overlap, and on a phone the details that appear when you touch a rack are no longer cut off at the bottom of the screen.",
+      "zh-TW": "修正了正常結束的 Job 的 Pod，在監控圖上看起來像故障的問題。機櫃圖中名稱重疊而無法閱讀的地方已消除，在手機上點按機櫃時出現的說明，也不會再於畫面底部被截斷。"
+    },
+    {
       "day": "2026-12-26",
       "kind": "new",
       "pr": [53],

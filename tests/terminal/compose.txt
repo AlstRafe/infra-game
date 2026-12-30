@@ -186,7 +186,7 @@ validating /home/operator/compose.yaml: services.web additional properties 'port
 ℹ もしかして: ports
 $ printf 'services:\n  web:\n    image: nginx\n   ports: ["80:80"]\n' > compose.yaml
 $ docker compose config
-yaml: line 4: mapping values are not allowed in this context
+yaml: line 1: did not find expected key
 $ printf 'services:\n  web:\n    image: nginx\n    depends_on: [db]\n' > compose.yaml
 $ docker compose up -d
 service "web" depends on undefined service "db": invalid compose project

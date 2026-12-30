@@ -131,7 +131,7 @@ Commands:
       try {
         doc = IG.yaml.parse(text) || {};
       } catch (e) {
-        out += `  FAILED:\n${f}: yaml: ${e.message}\n\n`;
+        out += `  FAILED:\n${f}: ${e.message}\n\n`;
         bad = true;
         continue;
       }

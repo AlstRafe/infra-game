@@ -1,2680 +1,2083 @@
-/* kubectl and oc command-line simulation on top of IG.k8s.Cluster. */
+/* kubectl: reads the command line, finds the objects that it names, and shows them (get, describe, events, top, auth,
+ * config …). What changes something is in kubechange.js, what reaches into pods in podcmd.js, the texts of explain and
+ * --help in kubedocs.js, oc in oc.js. The words are those of kubectl 1.37. */
 (function (IG) {
   "use strict";
   const U = IG.util;
-  const Y = IG.yaml;
-  const { KINDS } = IG.k8s;
-  IG.commands = IG.commands || {};
-
-  const ok = (out) => ({ out, code: 0 });
-  const fail = (out, code = 1) => ({ out, code, err: true });
-
-  const VF = [
-    "k",
-    "kustomize",
-    "n",
-    "namespace",
-    "o",
-    "output",
-    "l",
-    "selector",
-    "f",
-    "filename",
-    "c",
-    "container",
-    "context",
-    "replicas",
-    "image",
-    "port",
-    "target-port",
-    "type",
-    "name",
-    "from-literal",
-    "from-file",
-    "from-env-file",
-    "docker-server",
-    "docker-username",
-    "docker-password",
-    "docker-email",
-    "to-revision",
-    "revision",
-    "tail",
-    "p",
-    "patch",
-    "hostname",
-    "protocol",
-    "dry-run",
-    "env",
-    "field-selector",
-    "s",
-    "server",
-    "u",
-    "username",
-    "password",
-    "token",
-    "sort-by",
-    "timeout",
-    "restart",
-    "service",
-    "path",
-    "insecure-policy",
-    "for",
-    "tcp",
-    "labels",
-    "grace-period",
-    "z",
-    "serviceaccount",
-    "display-name",
-    "description",
-    "cert",
-    "key",
-    "ca-cert",
-    "cluster",
-    "user",
-    "overrides",
-    "subresource",
-    "as",
-  ];
-
-  const TYPE_ALIASES = {
-    pods: ["po", "pod", "pods"],
-    deployments: ["deploy", "deployment", "deployments", "deployment.apps", "deployments.apps"],
-    replicasets: ["rs", "replicaset", "replicasets"],
-    services: ["svc", "service", "services"],
-    endpoints: ["ep", "endpoint", "endpoints"],
-    configmaps: ["cm", "configmap", "configmaps"],
-    secrets: ["secret", "secrets"],
-    namespaces: ["ns", "namespace", "namespaces"],
-    projects: ["project", "projects"],
-    nodes: ["no", "node", "nodes"],
-    events: ["ev", "event", "events"],
-    routes: ["route", "routes", "route.route.openshift.io"],
-    ingresses: ["ing", "ingress", "ingresses"],
-    persistentvolumeclaims: ["pvc", "persistentvolumeclaim", "persistentvolumeclaims"],
-    serviceaccounts: ["sa", "serviceaccount", "serviceaccounts"],
-    all: ["all"],
+  const { KINDS, LIST, PLURALS, plural, selectorOf, selects } = IG.kinds;
+  const P = IG.kubePrint;
+  const { PrintError } = P;
+  const { ApiError, refusal } = IG.k8s;
+  const { Stop } = IG.dockerCli;
+  const FLAGS = IG.kubeFlags;
+  const CLIENT = {
+    major: "1",
+    minor: "37",
+    gitVersion: "v1.37.4",
+    gitCommit: "f1f5c455cad34a306c94bf844cc68f5feb1ee861",
+    gitTreeState: "clean",
+    buildDate: "2026-12-08T22:12:35Z",
+    goVersion: "go1.26.11",
+    compiler: "gc",
+    platform: "linux/amd64",
   };
-  const TYPE_OF = {};
-  for (const [t, al] of Object.entries(TYPE_ALIASES)) for (const a of al) TYPE_OF[a] = t;
-  const KIND_OF = {
-    pods: "Pod",
-    deployments: "Deployment",
-    services: "Service",
-    configmaps: "ConfigMap",
-    secrets: "Secret",
-    namespaces: "Namespace",
-    projects: "Namespace",
-    routes: "Route",
+  const KUSTOMIZE = "v5.8.1";
+
+  const no = (text) => {
+    throw new PrintError("error: " + text);
   };
-  const SINGULAR = {
-    pods: "pod",
-    deployments: "deployment.apps",
-    services: "service",
-    configmaps: "configmap",
-    secrets: "secret",
-    namespaces: "namespace",
-    projects: "project.project.openshift.io",
-    routes: "route.route.openshift.io",
-    nodes: "node",
-    replicasets: "replicaset.apps",
-    endpoints: "endpoints",
-    events: "event",
+  /** A mistake in how a command is written. */
+  const usage = (x, text) =>
+    no(`${text}\nSee '${[x.flavor, x.path].filter(Boolean).join(" ")} -h' for help and examples`);
+  const quoted = (s) => JSON.stringify(String(s));
+
+  /* ================================================================ which command */
+  /** The commands in the order in which kubectl knows them: a wrong word finds its neighbours in here. */
+  const TOPS = {
+    kubectl:
+      "create expose run set explain get edit delete rollout scale autoscale certificate cluster-info top cordon uncordon drain taint describe logs attach exec port-forward proxy cp auth debug events diff apply patch replace wait kustomize label annotate completion api-resources api-versions config kuberc plugin version options".split(
+        " ",
+      ),
   };
-
-  /* ------------------------------------------------------------ helpers */
-  function ageOf(ts, w) {
-    return U.age(w.now() - (typeof ts === "number" ? ts : Date.parse(ts)));
-  }
-  function parseTargets(words) {
-    const out = [];
-    if (!words.length) return out;
-    if (words[0].includes("/")) {
-      for (const w of words) {
-        const [t, n] = w.split("/");
-        const type = TYPE_OF[t.toLowerCase()];
-        out.push({ raw: t, type, names: n ? [n] : [] });
-      }
-      return out;
-    }
-    const types = words[0].split(",");
-    for (const t of types) out.push({ raw: t, type: TYPE_OF[t.toLowerCase()], names: words.slice(1) });
-    return out;
-  }
-  function selectorMatch(sel, labels) {
-    if (!sel) return true;
-    return String(sel)
-      .split(",")
-      .every((term) => {
-        const m = term.match(/^([^!=]+)(!=|==|=)(.*)$/);
-        if (!m) return labels && term in labels;
-        const v = labels && labels[m[1].trim()];
-        return m[2] === "!=" ? v !== m[3].trim() : v === m[3].trim();
-      });
-  }
-  function jsonpath(obj, expr) {
-    const inner = String(expr)
-      .replace(/^'|'$/g, "")
-      .replace(/^\{|\}$/g, "");
-    const parts = inner.replace(/^\./, "").match(/[^.[\]]+|\[[^\]]*\]/g) || [];
-    let cur = [obj];
-    for (const p of parts) {
-      const next = [];
-      for (const c of cur) {
-        if (c == null) continue;
-        if (p === "[*]") {
-          if (Array.isArray(c)) next.push(...c);
-        } else if (/^\[\d+\]$/.test(p)) next.push(c[Number(p.slice(1, -1))]);
-        else if (/^\['.*'\]$/.test(p)) next.push(c[p.slice(2, -2)]);
-        else next.push(c[p.replace(/\\\./g, ".")]);
-      }
-      cur = next;
-    }
-    return cur
-      .filter((v) => v !== undefined)
-      .map((v) => (typeof v === "object" ? JSON.stringify(v) : String(v)))
-      .join(" ");
-  }
-  function readManifests(ctx, file) {
-    const res = [];
-    if (file === "-") return [{ file: "-", text: ctx.stdin || "" }];
-    const path = ctx.resolve(file);
-    if (ctx.vfs.isDir(path)) {
-      for (const c of ctx.vfs.children(path))
-        if (!c.dir && /\.(ya?ml|json)$/.test(c.name))
-          res.push({ file: c.path.replace(ctx.host.home, "~"), text: ctx.vfs.read(c.path) });
-      if (!res.length) throw new Error(`error: no objects passed to apply`);
-      return res;
-    }
-    if (!ctx.vfs.isFile(path)) throw new Error(`error: the path "${file}" does not exist`);
-    return [{ file, text: ctx.vfs.read(path) }];
-  }
-  function parseDocs(text, file) {
-    if (/^\s*[{[]/.test(text)) {
-      try {
-        const j = JSON.parse(text);
-        return j.kind === "List" ? j.items : [j];
-      } catch (e) {
-        throw new Error(`error: error parsing ${file}: ${e.message}`, { cause: e });
-      }
-    }
-    try {
-      const docs = Y.parseAll(text).filter((d) => d !== null);
-      return docs.flatMap((d) => (d && d.kind === "List" ? d.items || [] : [d]));
-    } catch (e) {
-      throw new Error(`error: error parsing ${file}: error converting YAML to JSON: ${e.message}`, {
-        cause: e,
-      });
-    }
-  }
-
-  /* ------------------------------------------------------------ authorization (OpenShift developer) */
-  function canAccess(cl, user, resource, ns) {
-    const u = cl.users[user] || {};
-    if (u.admin || !cl.openshift) return null;
-    if (resource === "nodes")
-      return `Error from server (Forbidden): nodes is forbidden: User "${user}" cannot list resource "nodes" in API group "" at the cluster scope`;
-    if (ns && !(cl.projectsOf[user] && cl.projectsOf[user].has(ns)))
-      return `Error from server (Forbidden): ${resource} is forbidden: User "${user}" cannot list resource "${resource}" in API group "${resource === "deployments" ? "apps" : resource === "routes" ? "route.openshift.io" : ""}" in the namespace "${ns}"`;
-    return null;
-  }
-
-  /* ------------------------------------------------------------ manifests for -o yaml */
-  function podManifest(cl, p) {
-    const st = cl.podStatus(p);
-    const v = st.verdict;
-    const over = /^(Succeeded|Failed)$/.test(st.phase);
-    const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
-    const ended = (c) => {
-      const end = (c.rt && c.rt.box && c.rt.box.end) || st.end;
-      return {
-        terminated: {
-          exitCode: c.exitCode || 0,
-          reason: c.state === "done" ? "Completed" : c.first || "Error",
-          startedAt: end ? iso(end.from) : undefined,
-          finishedAt: end ? iso(end.to) : undefined,
-        },
-      };
-    };
-    /** How the run before this one ended. */
-    const before = (c) => {
-      const { last } = (c.rt && c.rt.box) || {};
-      if (!over && /^(crash|done)$/.test(c.state) && c.first !== "RunContainerError") return ended(c);
-      return last
-        ? {
-            terminated: {
-              exitCode: last.exitCode,
-              reason: last.reason,
-              startedAt: iso(last.from),
-              finishedAt: iso(last.to),
-            },
-          }
-        : {};
-    };
-    return {
-      apiVersion: "v1",
-      kind: "Pod",
-      metadata: {
-        name: p.name,
-        namespace: p.ns,
-        labels: p.labels,
-        creationTimestamp: new Date(p.createdAt).toISOString(),
-        ownerReferences: p.owner
-          ? [{ apiVersion: "apps/v1", kind: "ReplicaSet", name: `${p.owner}-${p.hash}`, controller: true }]
-          : undefined,
-      },
-      spec: Object.assign({}, p.spec, { nodeName: p.node || undefined }),
-      status: {
-        phase: st.phase,
-        podIP: p.ip || undefined,
-        hostIP: p.node ? (cl.nodes.find((n) => n.name === p.node) || {}).ip : undefined,
-        conditions: p.node
-          ? undefined
-          : [{ type: "PodScheduled", status: "False", reason: "Unschedulable", message: p.schedMsg }],
-        containerStatuses: v
-          ? v.containers.map((c) => ({
-              name: c.name,
-              image: c.image,
-              ready: !!c.ready,
-              restartCount: c.rt && c.rt.box ? c.rt.box.n : /^(crash|done)$/.test(c.state) ? st.restarts : 0,
-              state:
-                c.state === "running"
-                  ? { running: { startedAt: iso(c.rt.box ? c.rt.box.at : p.createdAt + 2000) } }
-                  : over
-                    ? ended(c)
-                    : { waiting: { reason: c.state === "wait" ? c.reason : st.display, message: c.message } },
-              lastState: before(c),
-            }))
-          : undefined,
-      },
-    };
-  }
-  function deployStatus(cl, d) {
-    const pods = cl.deployPods(d.metadata.namespace, d.metadata.name);
-    const hash = cl.templateHash(d.spec.template);
-    const ready = pods.filter((p) => cl.podStatus(p).ready).length;
-    const updated = pods.filter((p) => p.hash === hash).length;
-    return {
-      replicas: pods.length,
-      updatedReplicas: updated,
-      readyReplicas: ready,
-      availableReplicas: ready,
-      observedGeneration: d.metadata.generation,
-      desired: d.spec.replicas ?? 1,
-    };
-  }
-  function objManifest(cl, kind, o) {
-    if (kind === "Pod") return podManifest(cl, o);
-    const out = U.clone(o);
-    if (kind === "Deployment") {
-      const s = deployStatus(cl, o);
-      delete s.desired;
-      out.status = s;
-    }
-    if (kind === "Service") out.status = { loadBalancer: {} };
-    return out;
-  }
-
-  /* ------------------------------------------------------------ get */
-  function listFor(cl, type, ns, allNs, w) {
-    const nsOk = (o) => allNs || (o.metadata ? o.metadata.namespace === ns : o.ns === ns);
-    switch (type) {
-      case "pods": {
-        const pods = cl.pods
-          .filter((p) => allNs || p.ns === ns)
-          .map((p) => ({ kind: "pod", name: p.name, ns: p.ns, labels: p.labels, p }));
-        const sys = cl.systemPods
-          .filter((p) => allNs || ns === "kube-system")
-          .map((p) => ({ kind: "pod", name: p.name, ns: p.ns, labels: {}, sys: p }));
-        return pods.concat(sys).sort((a, b) => a.ns.localeCompare(b.ns) || a.name.localeCompare(b.name));
-      }
-      case "replicasets": {
-        const out = [];
-        for (const d of cl.list("Deployment")) {
-          if (!nsOk(d)) continue;
-          const hist = cl.deployHistory(d.metadata.namespace, d.metadata.name).slice(-3);
-          const curHash = cl.templateHash(d.spec.template);
-          for (const h of hist) {
-            const pods = cl.deployPods(d.metadata.namespace, d.metadata.name).filter((p) => p.hash === h.hash);
-            out.push({
-              kind: "rs",
-              name: `${d.metadata.name}-${h.hash}`,
-              ns: d.metadata.namespace,
-              labels: d.spec.template.metadata.labels,
-              desired: h.hash === curHash ? pods.length : pods.length,
-              pods,
-              d,
-            });
-          }
-        }
-        return out;
-      }
-      case "endpoints":
-        return cl
-          .list("Service")
-          .filter(nsOk)
-          .map((s) => ({
-            kind: "ep",
-            name: s.metadata.name,
-            ns: s.metadata.namespace,
-            labels: s.metadata.labels,
-            o: s,
-          }));
-      case "nodes":
-        return cl.nodes.map((n) => ({
-          kind: "node",
-          name: n.name,
-          labels: Object.assign({ "kubernetes.io/hostname": n.name }, n.labels),
-          n,
-        }));
-      case "events":
-        return eventsFor(cl, allNs ? null : ns, w).map((e) => ({ kind: "event", name: e.object, ns: e.ns, e }));
-      case "serviceaccounts":
-        return (allNs ? cl.list("Namespace").map((n) => n.metadata.name) : [ns]).map((n) => ({
-          kind: "sa",
-          name: "default",
-          ns: n,
-          labels: {},
-          o: { metadata: { name: "default", namespace: n, creationTimestamp: new Date(cl.created).toISOString() } },
-        }));
-      case "ingresses":
-      case "persistentvolumeclaims":
-        return [];
-      default: {
-        const kind = KIND_OF[type];
-        if (!kind) return null;
-        let items = cl.list(kind, KINDS[kind].ns && !allNs ? ns : null);
-        const extra =
-          type === "configmaps"
-            ? cl
-                .list("Namespace")
-                .filter((n) => allNs || n.metadata.name === ns)
-                .map((n) => ({
-                  apiVersion: "v1",
-                  kind: "ConfigMap",
-                  metadata: {
-                    name: "kube-root-ca.crt",
-                    namespace: n.metadata.name,
-                    creationTimestamp: n.metadata.creationTimestamp,
-                  },
-                  data: { "ca.crt": "-----BEGIN CERTIFICATE-----\n(training)\n-----END CERTIFICATE-----\n" },
-                  synthetic: true,
-                }))
-            : [];
-        items = items
-          .concat(extra)
-          .sort(
-            (a, b) =>
-              (a.metadata.namespace || "").localeCompare(b.metadata.namespace || "") ||
-              a.metadata.name.localeCompare(b.metadata.name),
-          );
-        return items.map((o) => ({
-          kind,
-          name: o.metadata.name,
-          ns: o.metadata.namespace,
-          labels: o.metadata.labels || {},
-          o,
-        }));
-      }
-    }
-  }
-  function eventsFor(cl, ns, w) {
-    const out = [];
-    const t = (ts) => U.age(w.now() - ts);
-    for (const p of cl.pods) {
-      if (ns && p.ns !== ns) continue;
-      const st = cl.podStatus(p);
-      const obj = "pod/" + p.name;
-      const at = Math.max(p.createdAt, w.now() - 3600e3);
-      if (!p.node) {
-        out.push({ ns: p.ns, at, type: "Warning", reason: "FailedScheduling", object: obj, message: p.schedMsg });
-        continue;
-      }
-      out.push({
-        ns: p.ns,
-        at,
-        type: "Normal",
-        reason: "Scheduled",
-        object: obj,
-        message: `Successfully assigned ${p.ns}/${p.name} to ${p.node}`,
-      });
-      // n: how often it has happened since the pod was made
-      const say = (after, type, reason, message, n = 1) =>
-        out.push({ ns: p.ns, at: at + after, type, reason, object: obj, message, n, first: at + 1000 });
-      const v = st.verdict;
-      if (v && v.containers[0].state === "wait" && v.containers[0].message)
-        say(1000, "Warning", "FailedMount", v.containers[0].message);
-      if (w.now() - p.createdAt < 1500 || !v) continue;
-      for (const c of v.inits.concat(v.containers)) {
-        if (c.state === "wait") break;
-        if (c.state === "pull") {
-          say(1000, "Normal", "Pulling", `Pulling image "${c.image}"`);
-          say(2000, "Warning", "Failed", `Failed to pull image "${c.image}": ${c.message}`);
-          say(2000, "Warning", "Failed", "Error: ErrImagePull");
-          say(4000, "Normal", "BackOff", `Back-off pulling image "${c.image}"`);
-          continue;
-        }
-        if (c.state === "config") {
-          say(1000, "Warning", "Failed", `Error: ${c.message}`);
-          continue;
-        }
-        const box = c.rt.box;
-        const again = /^(crash|done)$/.test(c.state) && !v.inits.includes(c) && st.reason === "CrashLoopBackOff";
-        const runs = 1 + (box ? box.n : again ? st.restarts : 0);
-        const from = Math.max(0, (box ? box.at : again && st.end ? st.end.from : 0) - 1500 - at);
-        say(from + 1000, "Normal", "Pulled", `Container image "${c.image}" already present on machine`, runs);
-        say(from + 1500, "Normal", "Created", `Created container ${c.name}`, runs);
-        if (c.first === "RunContainerError") say(from + 1600, "Warning", "Failed", `Error: ${c.message}`, runs);
-        else say(from + 1600, "Normal", "Started", `Started container ${c.name}`, runs);
-        // the kubelet says it again every twelve seconds or so while it waits
-        const ended = (box && box.end) || st.end;
-        if (again && runs > 1 && ended)
-          say(
-            Math.min(w.now(), ended.to + Math.max(1000, w.now() - ended.to - ((w.now() - ended.to) % 12000))) - at,
-            "Warning",
-            "BackOff",
-            `Back-off restarting failed container ${c.name} in pod ${p.name}_${p.ns}(${p.uid})`,
-            Math.max(1, Math.floor((w.now() - p.createdAt) / 12000)),
-          );
-        else if (c.state === "running" && !c.ready && c.message)
-          say(w.now() - 8000 - at, "Warning", "Unhealthy", c.message);
-      }
-    }
-    for (const n of cl.nodes) {
-      const s = cl.nodeState(n);
-      if (s.diskPressure && (!ns || ns === "default"))
-        out.push({
-          ns: "default",
-          at: w.now() - 20000,
-          type: "Warning",
-          reason: "EvictionThresholdMet",
-          object: "node/" + n.name,
-          message: "Attempting to reclaim ephemeral-storage",
-        });
-      if (!s.ready && (!ns || ns === "default"))
-        out.push({
-          ns: "default",
-          at: w.now() - 30000,
-          type: "Normal",
-          reason: "NodeNotReady",
-          object: "node/" + n.name,
-          message: `Node ${n.name} status is now: NodeNotReady`,
-        });
-    }
-    for (const e of cl.events) if (!ns || e.ns === ns) out.push(e);
-    return out.sort((a, b) => a.at - b.at).map((e) => Object.assign({ last: t(e.at), since: t(e.first || e.at) }, e));
-  }
-
-  function tableFor(cl, type, items, wide, allNs, w, showLabels, prefix = "") {
-    const nsCol = allNs && !["nodes", "namespaces", "projects"].includes(type);
-    let headers, rows;
-    const lbl = (o) =>
-      Object.entries(o || {})
-        .map(([k, v]) => `${k}=${v}`)
-        .join(",") || "<none>";
-    switch (type) {
-      case "pods":
-        headers = ["NAME", "READY", "STATUS", "RESTARTS", "AGE"];
-        if (wide) headers.push("IP", "NODE", "NOMINATED NODE", "READINESS GATES");
-        rows = items.map((it) => {
-          if (it.sys) {
-            const r = [it.name, "1/1", "Running", "0", U.age(w.now() - cl.created)];
-            if (wide) r.push("10.244.0." + ((U.hash(it.name) % 200) + 2), it.sys.node, "<none>", "<none>");
-            return r;
-          }
-          const p = it.p,
-            st = cl.podStatus(p);
-          const r = [
-            p.name,
-            `${st.readyN}/${st.total}`,
-            st.display,
-            st.restarts ? `${st.restarts}${st.end ? ` (${U.age(w.now() - st.end.to)} ago)` : ""}` : "0",
-            U.age(w.now() - p.createdAt),
-          ];
-          if (wide) r.push(p.ip || "<none>", p.node || "<none>", "<none>", "<none>");
-          return r;
-        });
-        break;
-      case "deployments":
-        headers = ["NAME", "READY", "UP-TO-DATE", "AVAILABLE", "AGE"];
-        if (wide) headers.push("CONTAINERS", "IMAGES", "SELECTOR");
-        rows = items.map(({ o }) => {
-          const s = deployStatus(cl, o);
-          const r = [
-            o.metadata.name,
-            `${s.readyReplicas}/${s.desired}`,
-            String(Math.min(s.updatedReplicas, s.desired)),
-            String(s.availableReplicas),
-            ageOf(o.metadata.creationTimestamp, w),
-          ];
-          if (wide)
-            r.push(
-              o.spec.template.spec.containers.map((c) => c.name).join(","),
-              o.spec.template.spec.containers.map((c) => c.image).join(","),
-              lbl(o.spec.selector.matchLabels),
-            );
-          return r;
-        });
-        break;
-      case "replicasets":
-        headers = ["NAME", "DESIRED", "CURRENT", "READY", "AGE"];
-        rows = items.map((it) => [
-          it.name,
-          String(it.desired),
-          String(it.pods.length),
-          String(it.pods.filter((p) => cl.podStatus(p).ready).length),
-          ageOf(it.d.metadata.creationTimestamp, w),
-        ]);
-        break;
-      case "services":
-        headers = ["NAME", "TYPE", "CLUSTER-IP", "EXTERNAL-IP", "PORT(S)", "AGE"];
-        if (wide) headers.push("SELECTOR");
-        rows = items.map(({ o }) => {
-          const s = o.spec;
-          const ext =
-            s.type === "LoadBalancer"
-              ? cl.flavor === "eks"
-                ? `a${U.hex(o.metadata.name, 10)}-${U.hash(o.metadata.name) % 9999}.ap-northeast-1.elb.amazonaws.com`
-                : "<pending>"
-              : "<none>";
-          const r = [
-            o.metadata.name,
-            s.type,
-            s.clusterIP,
-            ext,
-            s.ports
-              .map((p) => (p.nodePort ? `${p.port}:${p.nodePort}` : p.port) + "/" + (p.protocol || "TCP"))
-              .join(","),
-            ageOf(o.metadata.creationTimestamp, w),
-          ];
-          if (wide) r.push(lbl(s.selector));
-          return r;
-        });
-        break;
-      case "endpoints":
-        headers = ["NAME", "ENDPOINTS", "AGE"];
-        rows = items.map(({ o }) => {
-          const eps = cl
-            .endpoints(o)
-            .flatMap((e) => o.spec.ports.map((sp) => `${e.pod.ip}:${cl.targetFor(e.pod, sp.targetPort)}`));
-          return [
-            o.metadata.name,
-            eps.length ? eps.slice(0, 3).join(",") + (eps.length > 3 ? ` + ${eps.length - 3} more...` : "") : "<none>",
-            ageOf(o.metadata.creationTimestamp, w),
-          ];
-        });
-        break;
-      case "configmaps":
-        headers = ["NAME", "DATA", "AGE"];
-        rows = items.map(({ o }) => [
-          o.metadata.name,
-          String(Object.keys(o.data || {}).length),
-          ageOf(o.metadata.creationTimestamp, w),
-        ]);
-        break;
-      case "secrets":
-        headers = ["NAME", "TYPE", "DATA", "AGE"];
-        rows = items.map(({ o }) => [
-          o.metadata.name,
-          o.type,
-          String(Object.keys(o.data || {}).length),
-          ageOf(o.metadata.creationTimestamp, w),
-        ]);
-        break;
-      case "namespaces":
-        headers = ["NAME", "STATUS", "AGE"];
-        rows = items.map(({ o }) => [o.metadata.name, "Active", ageOf(o.metadata.creationTimestamp, w)]);
-        break;
-      case "projects":
-        headers = ["NAME", "DISPLAY NAME", "STATUS"];
-        rows = items.map(({ o }) => [o.metadata.name, "", "Active"]);
-        break;
-      case "nodes":
-        headers = ["NAME", "STATUS", "ROLES", "AGE", "VERSION"];
-        if (wide) headers.push("INTERNAL-IP", "EXTERNAL-IP", "OS-IMAGE", "KERNEL-VERSION", "CONTAINER-RUNTIME");
-        rows = items.map(({ n }) => {
-          const s = cl.nodeState(n);
-          const r = [
-            n.name,
-            (s.ready ? "Ready" : "NotReady") + (n.cordoned ? ",SchedulingDisabled" : ""),
-            n.role === "worker" ? (cl.flavor === "eks" ? "<none>" : "worker") : n.role,
-            U.age(w.now() - n.created),
-            cl.flavor === "eks" ? "v1.30.4-eks-a737599" : cl.version,
-          ];
-          if (wide)
-            r.push(
-              n.ip,
-              "<none>",
-              cl.openshift
-                ? "Red Hat Enterprise Linux CoreOS 416.94"
-                : cl.flavor === "eks"
-                  ? "Amazon Linux 2023.5.20241001"
-                  : "Ubuntu 22.04.4 LTS",
-              cl.kernelOf(n.name),
-              cl.openshift ? "cri-o://1.29.8" : "containerd://1.7.22",
-            );
-          return r;
-        });
-        break;
-      case "events":
-        headers = ["LAST SEEN", "TYPE", "REASON", "OBJECT", "MESSAGE"];
-        rows = items.map(({ e }) => [e.last, e.type, e.reason, e.object, e.message]);
-        break;
-      case "routes":
-        headers = ["NAME", "HOST/PORT", "PATH", "SERVICES", "PORT", "TERMINATION", "WILDCARD"];
-        rows = items.map(({ o }) => [
-          o.metadata.name,
-          o.spec.host,
-          o.spec.path || "",
-          o.spec.to.name,
-          (o.spec.port && o.spec.port.targetPort) || "<all>",
-          o.spec.tls
-            ? o.spec.tls.termination +
-              (o.spec.tls.insecureEdgeTerminationPolicy ? "/" + o.spec.tls.insecureEdgeTerminationPolicy : "")
-            : "",
-          "None",
-        ]);
-        break;
-      case "serviceaccounts":
-        headers = ["NAME", "SECRETS", "AGE"];
-        rows = items.map(({ o }) => [o.metadata.name, "0", ageOf(o.metadata.creationTimestamp, w)]);
-        break;
-      default:
-        return "";
-    }
-    if (prefix)
-      rows.forEach((r) => {
-        r[0] = prefix + r[0];
-      });
-    if (nsCol) {
-      headers.unshift("NAMESPACE");
-      rows.forEach((r, i) => r.unshift(items[i].ns || ""));
-    }
-    if (showLabels) {
-      headers.push("LABELS");
-      rows.forEach((r, i) => r.push(lbl(items[i].labels)));
-    }
-    return U.table(headers, rows);
-  }
-
-  function cmdGet(cl, a, ns, allNs, w, user) {
-    const targets = parseTargets(a.pos.slice(1));
-    if (!targets.length)
-      return fail(
-        'error: you must specify the type of resource to get. Use "kubectl api-resources" for a complete list of supported resources.\n\nerror: Required resource not specified.',
-      );
-    const out = [],
-      errs = [],
-      objs = [];
-    const fmt = U.first(a.flags.o || a.flags.output);
-    const selector = U.first(a.flags.l || a.flags.selector);
-    const expanded = [];
-    for (const t of targets) {
-      if (!t.type) return fail(`error: the server doesn't have a resource type "${t.raw}"`);
-      if (t.type === "routes" && !cl.openshift)
-        return fail(`error: the server doesn't have a resource type "${t.raw}"`);
-      if (t.type === "all")
-        expanded.push(
-          { type: "pods", names: [] },
-          { type: "services", names: [] },
-          { type: "deployments", names: [] },
-          { type: "replicasets", names: [] },
-          ...(cl.openshift ? [{ type: "routes", names: [] }] : []),
-        );
-      else expanded.push(t);
-    }
-    const multi = expanded.length > 1;
-    for (const t of expanded) {
-      const denied = canAccess(
-        cl,
-        user,
-        t.type,
-        ["nodes", "namespaces", "projects"].includes(t.type) ? null : allNs ? "kube-system" : ns,
-      );
-      if (denied && !(t.type === "namespaces" || t.type === "projects")) {
-        errs.push(denied);
-        continue;
-      }
-      let items = listFor(cl, t.type, ns, allNs, w);
-      if ((t.type === "namespaces" || t.type === "projects") && cl.openshift && !(cl.users[user] || {}).admin)
-        items = items.filter((i) => cl.projectsOf[user] && cl.projectsOf[user].has(i.name));
-      if (selector) items = items.filter((i) => selectorMatch(selector, i.labels));
-      if (t.names.length) {
-        const found = [];
-        for (const n of t.names) {
-          const hit = items.find((i) => i.name === n);
-          if (hit) found.push(hit);
-          else
-            errs.push(
-              `Error from server (NotFound): ${t.type === "deployments" ? "deployments.apps" : t.type === "routes" ? "routes.route.openshift.io" : t.type} "${n}" not found`,
-            );
-        }
-        items = found;
-      }
-      if (!items.length) continue;
-      if (fmt === "yaml" || fmt === "json" || (fmt && fmt.startsWith("jsonpath"))) {
-        for (const i of items) {
-          if (i.p) objs.push(podManifest(cl, i.p));
-          else if (i.o) objs.push(objManifest(cl, i.kind, i.o));
-          else if (i.n)
-            objs.push({
-              apiVersion: "v1",
-              kind: "Node",
-              metadata: { name: i.n.name, labels: i.labels },
-              spec: {
-                unschedulable: i.n.cordoned || undefined,
-                taints: cl.nodeState(i.n).taints.length ? cl.nodeState(i.n).taints : undefined,
-              },
-              status: {
-                addresses: [{ type: "InternalIP", address: i.n.ip }],
-                allocatable: { cpu: i.n.cpu + "m", memory: i.n.mem + "Mi" },
-              },
-            });
-        }
-        continue;
-      }
-      if (fmt === "name") {
-        out.push(items.map((i) => `${SINGULAR[t.type] || t.type}/${i.name}`).join("\n"));
-        continue;
-      }
-      const prefix =
-        multi || targets.some((x) => x.type === "all") ? (SINGULAR[t.type] || t.type).replace(/\..*/, "") + "/" : "";
-      const table = tableFor(cl, t.type, items, fmt === "wide", allNs, w, a.flags["show-labels"], prefix);
-      // --no-headers: the rows only (for awk / wc -l)
-      out.push(
-        a.flags["no-headers"] && String(U.first(a.flags["no-headers"])) !== "false" && table
-          ? table.split("\n").slice(1).join("\n")
-          : table,
-      );
-    }
-    if (objs.length) {
-      const doc =
-        objs.length === 1 && !(targets.length === 1 && !targets[0].names.length)
-          ? objs[0]
-          : { apiVersion: "v1", kind: "List", items: objs, metadata: { resourceVersion: "" } };
-      if (fmt === "json") out.push(JSON.stringify(doc, null, 2));
-      else if (fmt === "yaml") out.push(Y.stringify(doc).trimEnd());
-      else out.push(jsonpath(doc, fmt.slice(fmt.indexOf("=") + 1)));
-    }
-    if (!out.length && !errs.length) {
-      const nsTxt = allNs ? "" : ` in ${ns} namespace`;
-      return ok(
-        `No resources found${expanded.every((t) => ["nodes", "namespaces", "projects"].includes(t.type)) ? "" : nsTxt}.`,
-      );
-    }
-    let text = out.join("\n\n");
-    if (a.flags.w || a.flags.watch)
-      text += IG.t("\n\nℹ ウォッチ（-w）は未対応です。状態の変化はもう一度 get して確認してください。");
-    if (errs.length) return { out: [text, ...errs].filter(Boolean).join("\n"), code: 1, err: !text };
-    return ok(text);
-  }
-
-  /* ------------------------------------------------------------ describe */
-  function eventsBlock(evs) {
-    if (!evs.length) return "Events:              <none>";
+  const ALIAS = {
+    "create cj": "cronjob",
+    "create cm": "configmap",
+    "create deploy": "deployment",
+    "create ing": "ingress",
+    "create ns": "namespace",
+    "create pc": "priorityclass",
+    "create pdb": "poddisruptionbudget",
+    "create resourcequota": "quota",
+    "create sa": "serviceaccount",
+    "create svc": "service",
+    "set sa": "serviceaccount",
+    "top no": "node",
+    "top nodes": "node",
+    "top po": "pod",
+    "top pods": "pod",
+    "config use": "use-context",
+  };
+  const ALSO = { get: ["list", "ps"], delete: ["rm", "remove"] };
+  /** What the real program has and this simulator has not, by the command above it: {"oc adm": "upgrade release …"}. */
+  const ABSENT = {};
+  function isAbsent(path, flavor) {
+    const words = path.split(" ");
+    const last = words.pop();
+    if (flavor === "oc" && (ABSENT[["oc", ...words].join(" ")] || "").split(" ").includes(last)) return true;
+    const own = flavor === "oc" ? [`oc ${path}`, path] : [path];
     return (
-      "Events:\n" +
-      U.table(
-        ["  Type", "Reason", "Age", "From", "Message"],
-        [["  ----", "------", "----", "----", "-------"]].concat(
-          evs
-            .slice(-8)
-            .map((e) => [
-              "  " + e.type,
-              e.reason,
-              e.n > 1 ? `${e.last} (x${e.n} over ${e.since})` : e.last,
-              e.reason === "Scheduled" || e.reason === "FailedScheduling"
-                ? "default-scheduler"
-                : e.object.startsWith("deployment")
-                  ? "deployment-controller"
-                  : "kubelet",
-              e.message,
-            ]),
-        ),
-      )
+      own.some((p) => p in FLAGS) &&
+      !own.some((p) => COMMANDS[p] || Object.keys(FLAGS).some((k) => k.startsWith(`${p} `)))
     );
   }
-  function volumeRows(v) {
-    const opt = (o) => ["Optional", !!o.optional];
-    if (v.configMap)
-      return ["ConfigMap (a volume populated by a ConfigMap)", [["Name", v.configMap.name], opt(v.configMap)]];
-    if (v.secret)
-      return ["Secret (a volume populated by a Secret)", [["SecretName", v.secret.secretName], opt(v.secret)]];
-    if (v.emptyDir)
-      return [
-        "EmptyDir (a temporary directory that shares a pod's lifetime)",
-        [
-          ["Medium", v.emptyDir.medium || ""],
-          ["SizeLimit", v.emptyDir.sizeLimit || "<unset>"],
-        ],
-      ];
-    if (v.hostPath)
-      return [
-        "HostPath (bare host directory volume)",
-        [
-          ["Path", v.hostPath.path],
-          ["HostPathType", v.hostPath.type || ""],
-        ],
-      ];
-    if (v.persistentVolumeClaim)
-      return [
-        "PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)",
-        [
-          ["ClaimName", v.persistentVolumeClaim.claimName],
-          ["ReadOnly", !!v.persistentVolumeClaim.readOnly],
-        ],
-      ];
-    if (v.projected) return ["Projected (a volume that contains injected data from multiple sources)", []];
-    if (v.downwardAPI) return ["DownwardAPI (a volume populated by information about the pod)", []];
-    return [Object.keys(v).find((k) => k !== "name") || "<unknown>", []];
+  const topsOf = (flavor) => TOPS[flavor] || TOPS.kubectl;
+  function childOf(path, word, flavor) {
+    if (!path) return topsOf(flavor).includes(word) || word === "help" ? word : "";
+    const name = ALIAS[`${path} ${word}`] || word;
+    const sub = `${path} ${name}`;
+    return sub in FLAGS || (flavor === "oc" && (`oc ${sub}` in FLAGS || isAbsent(sub, flavor))) ? name : "";
   }
-  function describePod(cl, p, w) {
-    const st = cl.podStatus(p);
-    const v = st.verdict;
-    const node = cl.nodes.find((n) => n.name === p.node);
-    const lines = [
-      `Name:             ${p.name}`,
-      `Namespace:        ${p.ns}`,
-      `Priority:         0`,
-      `Service Account:  ${p.spec.serviceAccountName || "default"}`,
-      `Node:             ${p.node ? `${p.node}/${node.ip}` : "<none>"}`,
-      `Start Time:       ${p.node ? new Date(p.createdAt).toUTCString().replace("GMT", "+0000") : "<none>"}`,
-      `Labels:           ${
-        Object.entries(p.labels)
-          .map(([k, val]) => `${k}=${val}`)
-          .join("\n                  ") || "<none>"
-      }`,
-      `Status:           ${st.phase}`,
-      `IP:               ${p.ip || ""}`,
-      p.owner ? `Controlled By:    ReplicaSet/${p.owner}-${p.hash}` : null,
-    ].filter((x) => x !== null);
-    const date = (ms) => new Date(ms).toUTCString().replace("GMT", "+0000");
-    const waiting = !p.node || st.display === "ContainerCreating" || !v;
-    const describe = (c, cv) => {
-      const box = cv && cv.rt && cv.rt.box;
-      lines.push(
-        `  ${c.name}:`,
-        `    Image:          ${c.image}`,
-        `    Port:           ${(c.ports || []).map((x) => x.containerPort + "/TCP").join(", ") || "<none>"}`,
-      );
-      for (const [k, words] of [
-        ["Command", c.command],
-        ["Args", c.args],
-      ])
-        if (words) lines.push(`    ${k}:`, ...words.flatMap((x) => String(x).split("\n")).map((x) => `      ${x}`));
-      const ended = (code, end = (box && box.end) || st.end) => [
-        `      Reason:       ${(end && end.reason) || (code ? "Error" : "Completed")}`,
-        `      Exit Code:    ${code}`,
-        ...(end ? [`      Started:      ${date(end.from)}`, `      Finished:     ${date(end.to)}`] : []),
-      ];
-      const state = cv && cv.state;
-      const over = /^(Succeeded|Failed)$/.test(st.phase) || (state === "done" && !v.containers.includes(cv));
-      if (waiting || state === "wait")
-        lines.push(
-          "    State:          Waiting",
-          `      Reason:       ${st.display === "Pending" ? "Pending" : (cv && cv.reason) || "ContainerCreating"}`,
+
+  /* ---------------------------------------------------------------- options */
+  /** Options that may stand without a value, and what they mean then. */
+  const ALONE = { "dry-run": "unchanged", "validate": "strict", "cascade": "background" };
+  /** Lists whose values stay whole: a comma in them does not begin another one. */
+  const WHOLE = /^(from-literal|env|rule|annotations?|exec-(arg|env)|auth-provider-arg|for|custom)$/;
+  /** Options that no help names any more: {name: [type, which commands have it, what kubectl says about it]}
+   * @type {Record<string, [string, RegExp, string]>} */
+  const OLD = {
+    "record": [
+      "",
+      /^(annotate|apply|autoscale|create|edit|expose|label|patch|run|scale|set (image|resources|selector|serviceaccount))$/,
+      "--record will be removed in the future",
+    ],
+    "cpu-percent": [
+      "int",
+      /^autoscale$/,
+      "Use --cpu with percentage or resource quantity format (e.g., '70%' for utilization or '500m' for milliCPU).",
+    ],
+  };
+  const tables = {};
+  /** The options of a command: {long, short}, two maps to {long, short, type, alone, old}. */
+  function optionsOf(path, flavor = "kubectl") {
+    const key = `${flavor} ${path}`;
+    if (tables[key]) return tables[key];
+    const t = { long: new Map(), short: new Map() };
+    const own = flavor === "oc" ? FLAGS[`oc ${path}`] : undefined;
+    const text = [own === undefined ? FLAGS[path] : own, FLAGS.options, "h/help"].filter(Boolean);
+    for (const word of text.join(" ").split(" ")) {
+      const [names, type = ""] = word.split(":");
+      const at = names.indexOf("/");
+      const o = { long: names.slice(at + 1), short: at < 0 ? "" : names.slice(0, at), type };
+      o.alone = type ? ALONE[o.long] : "true";
+      if (!t.long.has(o.long)) t.long.set(o.long, o);
+      if (o.short && !t.short.has(o.short)) t.short.set(o.short, o);
+    }
+    for (const [long, [type, has, old]] of Object.entries(OLD))
+      if (has.test(path)) t.long.set(long, { long, short: "", type, alone: type ? undefined : "true", old });
+    return (tables[key] = t);
+  }
+  /** The words of a command line that belong to no option, as kubectl looks for its command among them. */
+  function bare(args, known) {
+    const out = [];
+    for (let i = 0; i < args.length; i++) {
+      const s = args[i];
+      if (s === "--") break;
+      const long = s.startsWith("--");
+      if ((long || /^-.$/s.test(s)) && !s.includes("=")) {
+        const o = long ? known.long.get(s.slice(2)) : known.short.get(s[1]);
+        if (o && o.alone !== undefined) continue;
+        if (args.length - i <= 2) break;
+        i++;
+      } else if (s && s[0] !== "-") out.push({ word: s, at: i });
+    }
+    return out;
+  }
+  const UNITS = { ns: 1e-6, us: 1e-3, µs: 1e-3, μs: 1e-3, ms: 1, s: 1e3, m: 6e4, h: 36e5 };
+  /** A duration as Go writes it ("1m30s") in ms. */
+  function duration(text) {
+    let rest = text.replace(/^[+-]/, "");
+    if (rest === "0") return 0;
+    let ms = 0;
+    if (!rest) throw new Error(`time: invalid duration ${quoted(text)}`);
+    while (rest) {
+      const m = /^(\d+(?:\.\d*)?|\.\d+)([^\d.]*)/.exec(rest);
+      if (!m) throw new Error(`time: invalid duration ${quoted(text)}`);
+      if (!m[2]) throw new Error(`time: missing unit in duration ${quoted(text)}`);
+      if (!UNITS[m[2]]) throw new Error(`time: unknown unit ${quoted(m[2])} in duration ${quoted(text)}`);
+      ms += Number(m[1]) * UNITS[m[2]];
+      rest = rest.slice(m[0].length);
+    }
+    return text[0] === "-" ? -ms : ms;
+  }
+  function valueOf(o, text) {
+    if (o.type === "") {
+      if (/^(1|t|T|TRUE|true|True)$/.test(text)) return true;
+      if (/^(0|f|F|FALSE|false|False)$/.test(text)) return false;
+      throw new Error(`strconv.ParseBool: parsing ${quoted(text)}: invalid syntax`);
+    }
+    if (o.type === "int") {
+      if (/^[+-]?(\d+|0x[\da-f]+)$/i.test(text)) return Number(text);
+      throw new Error(`strconv.ParseInt: parsing ${quoted(text)}: invalid syntax`);
+    }
+    return o.type === "duration" ? duration(text) : text;
+  }
+  /** Reads options and words. Returns {f, pos, rest (after --), set (the options one after another, as --name=value)}.
+   * refuse(text) stops. ends: everything behind the first word stands as it is (oc rsh pod ls -la). */
+  function parse(args, known, refuse, ends = false) {
+    const f = {};
+    const pos = [];
+    const given = [];
+    let rest = null;
+    const set = (o, text) => {
+      let v;
+      given.push(`--${o.long}=${text}`);
+      try {
+        v = valueOf(o, text);
+      } catch (e) {
+        refuse(
+          `invalid argument ${quoted(text)} for "${o.short ? `-${o.short}, ` : ""}--${o.long}" flag: ${e.message}`,
         );
-      else if (state === "running") {
-        lines.push("    State:          Running", `      Started:      ${date(box ? box.at : p.createdAt + 2000)}`);
-        if (box && box.last) lines.push("    Last State:     Terminated", ...ended(box.last.exitCode, box.last));
-      } else if (cv && cv.first === "RunContainerError")
-        lines.push(
-          "    State:          Waiting",
-          "      Reason:       RunContainerError",
-          `      Message:      ${cv.message}`,
-        );
-      else if (over) lines.push("    State:          Terminated", ...ended(cv.exitCode || 0));
-      else if (state === "crash" || state === "done")
-        lines.push(
-          "    State:          Waiting",
-          "      Reason:       CrashLoopBackOff",
-          "    Last State:     Terminated",
-          ...ended(cv.exitCode || 0),
-        );
-      else if (cv) lines.push("    State:          Waiting", `      Reason:       ${st.display}`);
-      lines.push(
-        `    Ready:          ${(cv && cv.ready) || (state === "done" && !v.containers.includes(cv)) ? "True" : "False"}`,
-        `    Restart Count:  ${box ? box.n : /^(crash|done)$/.test(state) ? st.restarts : 0}`,
-      );
-      for (const k of ["limits", "requests"]) {
-        const r = c.resources && c.resources[k];
-        if (r)
-          lines.push(
-            `    ${k === "limits" ? "Limits" : "Requests"}:`,
-            ...Object.entries(r).map(([n, val]) => `      ${n}:     ${val}`),
-          );
       }
-      if (c.readinessProbe) {
-        const pr = c.readinessProbe;
-        const h = pr.httpGet || pr.tcpSocket || {};
-        const how = pr.httpGet
-          ? `http-get http://:${h.port}${h.path || "/"}`
-          : pr.exec
-            ? `exec [${(pr.exec.command || []).join(" ")}]`
-            : `tcp-socket :${h.port}`;
-        lines.push(
-          `    Readiness:      ${how} delay=${pr.initialDelaySeconds || 0}s timeout=${pr.timeoutSeconds || 1}s period=${pr.periodSeconds || 10}s #success=${pr.successThreshold || 1} #failure=${pr.failureThreshold || 3}`,
-        );
-      }
-      const shown = (e) => {
-        if (e.value !== undefined) return e.value;
-        const r = e.valueFrom || {};
-        const opt = (x) => `  Optional: ${!!x.optional}`;
-        if (r.configMapKeyRef)
-          return `<set to the key '${r.configMapKeyRef.key}' of config map '${r.configMapKeyRef.name}'>${opt(r.configMapKeyRef)}`;
-        if (r.secretKeyRef)
-          return `<set to the key '${r.secretKeyRef.key}' in secret '${r.secretKeyRef.name}'>${opt(r.secretKeyRef)}`;
-        if (r.fieldRef) return ` (v1:${r.fieldRef.fieldPath})`;
-        return "";
-      };
-      const env = (c.env || []).map((e) => `      ${e.name}:  ${shown(e)}`);
-      const envFrom = (c.envFrom || []).map((ef) => {
-        const r = ef.configMapRef || ef.secretRef || {};
-        return `      ${r.name}  ${ef.configMapRef ? "ConfigMap" : "Secret"}  Optional: ${!!r.optional}`;
-      });
-      if (envFrom.length) lines.push("    Environment Variables from:", ...envFrom);
-      lines.push(`    Environment:    ${env.length ? "" : "<none>"}`.trimEnd(), ...env);
-      if (c.volumeMounts)
-        lines.push(
-          "    Mounts:",
-          ...c.volumeMounts.map(
-            (m) =>
-              `      ${m.mountPath} from ${m.name} (${m.readOnly ? "ro" : "rw"}${m.subPath ? `,path="${m.subPath}"` : ""})`,
-          ),
-        );
+      if (o.type !== "strings") f[o.long] = v;
+      else f[o.long] = (f[o.long] || []).concat(WHOLE.test(o.long) ? [text] : text.split(","));
     };
-    const inits = cl.initsOf(p);
-    if (inits.length) lines.push("Init Containers:");
-    inits.forEach((c, i) => describe(c, v && v.inits[i]));
-    lines.push("Containers:");
-    cl.mainsOf(p).forEach((c, i) => describe(c, v && v.containers[i]));
-    const beside = p.spec.ephemeralContainers || []; // kubectl debug
-    if (beside.length) lines.push("Ephemeral Containers:");
-    for (const c of beside) describe(c, null);
-    lines.push(
-      "Conditions:",
-      "  Type              Status",
-      ...(inits.length ? [`  Initialized       ${v && !v.init && !waiting ? "True" : "False"}`] : []),
-      `  PodScheduled      ${p.node ? "True" : "False"}`,
-      `  Ready             ${st.ready ? "True" : "False"}`,
-    );
-    if (p.spec.volumes) {
-      lines.push("Volumes:");
-      for (const x of p.spec.volumes) {
-        const [type, rows] = /** @type {[string, any[][]]} */ (volumeRows(x));
-        lines.push(
-          `  ${x.name}:`,
-          `    Type:       ${type}`,
-          ...rows.map(([k, val]) => `    ${(k + ":").padEnd(12)}${val}`),
-        );
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (a === "--") {
+        rest = args.slice(i + 1);
+        break;
       }
-    }
-    if (p.spec.imagePullSecrets)
-      lines.push(`Image Pull Secrets: ${p.spec.imagePullSecrets.map((s) => s.name).join(", ")}`);
-    if (p.spec.nodeSelector)
-      lines.push(
-        `Node-Selectors:   ${Object.entries(p.spec.nodeSelector)
-          .map(([k, val]) => k + "=" + val)
-          .join(",")}`,
-      );
-    lines.push(eventsBlock(eventsFor(cl, p.ns, w).filter((e) => e.object === "pod/" + p.name)));
-    return lines.join("\n");
-  }
-  function describeDeployment(cl, d, w) {
-    const s = deployStatus(cl, d);
-    const t = d.spec.template;
-    const c = t.spec.containers;
-    const hist = cl.deployHistory(d.metadata.namespace, d.metadata.name);
-    const cur = hist[hist.length - 1];
-    const lines = [
-      `Name:                   ${d.metadata.name}`,
-      `Namespace:              ${d.metadata.namespace}`,
-      `CreationTimestamp:      ${new Date(d.metadata.creationTimestamp).toUTCString().replace("GMT", "+0000")}`,
-      `Labels:                 ${
-        Object.entries(d.metadata.labels || {})
-          .map(([k, v]) => k + "=" + v)
-          .join(",") || "<none>"
-      }`,
-      `Annotations:            deployment.kubernetes.io/revision: ${cur ? cur.rev : 1}`,
-      `Selector:               ${Object.entries(d.spec.selector.matchLabels || {})
-        .map(([k, v]) => k + "=" + v)
-        .join(",")}`,
-      `Replicas:               ${s.desired} desired | ${s.updatedReplicas} updated | ${s.replicas} total | ${s.availableReplicas} available | ${Math.max(0, s.replicas - s.availableReplicas)} unavailable`,
-      "StrategyType:           RollingUpdate",
-      "RollingUpdateStrategy:  25% max unavailable, 25% max surge",
-      "Pod Template:",
-      `  Labels:  ${Object.entries(t.metadata.labels || {})
-        .map(([k, v]) => k + "=" + v)
-        .join("\n           ")}`,
-      "  Containers:",
-    ];
-    for (const x of c) {
-      lines.push(
-        `   ${x.name}:`,
-        `    Image:      ${x.image}`,
-        `    Port:       ${(x.ports || []).map((p) => p.containerPort + "/TCP").join(", ") || "<none>"}`,
-      );
-      const r = x.resources && x.resources.requests;
-      if (r) lines.push("    Requests:", ...Object.entries(r).map(([k, v]) => `      ${k}:     ${v}`));
-      if (x.env)
-        lines.push(
-          "    Environment:",
-          ...x.env.map((e) => `      ${e.name}:  ${e.value !== undefined ? e.value : "<set from ref>"}`),
-        );
-      if (x.envFrom)
-        lines.push(
-          "    Environment Variables from:",
-          ...x.envFrom.map(
-            (ef) =>
-              `      ${ef.configMapRef ? ef.configMapRef.name + "  ConfigMap" : ef.secretRef.name + "  Secret"}  Optional: false`,
-          ),
-        );
-    }
-    if (t.spec.imagePullSecrets)
-      lines.push(`  Image Pull Secrets:  ${t.spec.imagePullSecrets.map((x) => x.name).join(", ")}`);
-    const avail = s.availableReplicas >= s.desired;
-    lines.push(
-      "Conditions:",
-      "  Type           Status  Reason",
-      "  ----           ------  ------",
-      `  Available      ${avail ? "True    MinimumReplicasAvailable" : "False   MinimumReplicasUnavailable"}`,
-      `  Progressing    ${s.updatedReplicas >= s.desired && avail ? "True    NewReplicaSetAvailable" : "True    ReplicaSetUpdated"}`,
-      `NewReplicaSet:   ${d.metadata.name}-${cl.templateHash(t)} (${s.updatedReplicas}/${s.desired} replicas created)`,
-    );
-    lines.push(
-      eventsBlock(eventsFor(cl, d.metadata.namespace, w).filter((e) => e.object === "deployment/" + d.metadata.name)),
-    );
-    return lines.join("\n");
-  }
-  function describeService(cl, o) {
-    const s = o.spec;
-    const eps = cl.endpoints(o);
-    return [
-      `Name:              ${o.metadata.name}`,
-      `Namespace:         ${o.metadata.namespace}`,
-      `Labels:            ${
-        Object.entries(o.metadata.labels || {})
-          .map(([k, v]) => k + "=" + v)
-          .join(",") || "<none>"
-      }`,
-      `Selector:          ${
-        Object.entries(s.selector || {})
-          .map(([k, v]) => k + "=" + v)
-          .join(",") || "<none>"
-      }`,
-      `Type:              ${s.type}`,
-      `IP:                ${s.clusterIP}`,
-      ...s.ports
-        .flatMap((p) => [
-          `Port:              ${p.name || "<unset>"}  ${p.port}/${p.protocol}`,
-          `TargetPort:        ${p.targetPort}/${p.protocol}`,
-          p.nodePort ? `NodePort:          ${p.name || "<unset>"}  ${p.nodePort}/TCP` : null,
-          `Endpoints:         ${eps.length ? eps.map((e) => `${e.pod.ip}:${cl.targetFor(e.pod, p.targetPort)}`).join(",") : "<none>"}`,
-        ])
-        .filter(Boolean),
-      "Session Affinity:  None",
-      "Events:            <none>",
-    ].join("\n");
-  }
-  function describeNode(cl, n, w) {
-    const s = cl.nodeState(n);
-    const used = cl.nodeAllocated(n);
-    const pods = cl.pods.filter((p) => p.node === n.name);
-    const hb = new Date(w.now() - 12000).toUTCString().replace("GMT", "+0000");
-    return [
-      `Name:               ${n.name}`,
-      `Roles:              ${n.role}`,
-      `Labels:             kubernetes.io/hostname=${n.name}${Object.entries(n.labels)
-        .map(([k, v]) => `\n                    ${k}=${v}`)
-        .join("")}`,
-      `CreationTimestamp:  ${new Date(n.created).toUTCString().replace("GMT", "+0000")}`,
-      `Taints:             ${s.taints.map((t) => `${t.key}:${t.effect}`).join("\n                    ") || "<none>"}`,
-      `Unschedulable:      ${n.cordoned}`,
-      "Conditions:",
-      U.table(
-        ["  Type", "Status", "LastHeartbeatTime", "Reason", "Message"],
-        [
-          ["  ----", "------", "-----------------", "------", "-------"],
-          ["  MemoryPressure", "False", hb, "KubeletHasSufficientMemory", "kubelet has sufficient memory available"],
-          [
-            "  DiskPressure",
-            s.diskPressure ? "True" : "False",
-            hb,
-            s.diskPressure ? "KubeletHasDiskPressure" : "KubeletHasNoDiskPressure",
-            s.diskPressure ? `kubelet has disk pressure (nodefs ${s.diskPct}% used)` : "kubelet has no disk pressure",
-          ],
-          ["  PIDPressure", "False", hb, "KubeletHasSufficientPID", "kubelet has sufficient PID available"],
-          [
-            "  Ready",
-            s.ready ? "True" : "Unknown",
-            hb,
-            s.ready ? "KubeletReady" : "NodeStatusUnknown",
-            s.ready ? "kubelet is posting ready status" : "Kubelet stopped posting node status.",
-          ],
-        ],
-      ),
-      "Addresses:",
-      `  InternalIP:  ${n.ip}`,
-      `  Hostname:    ${n.name}`,
-      "Allocatable:",
-      `  cpu:     ${n.cpu}m`,
-      `  memory:  ${n.mem}Mi`,
-      `Non-terminated Pods:  (${pods.length} in total)`,
-      ...pods.map(
-        (p) =>
-          `  ${p.ns.padEnd(12)} ${p.name.padEnd(40)} ${(p.spec.containers[0].resources && p.spec.containers[0].resources.requests && p.spec.containers[0].resources.requests.cpu) || "0"}`,
-      ),
-      "Allocated resources:",
-      `  cpu      ${used.cpu}m (${Math.round((used.cpu / n.cpu) * 100)}%)`,
-      `  memory   ${Math.round(used.mem)}Mi (${Math.round((used.mem / n.mem) * 100)}%)`,
-      eventsBlock(eventsFor(cl, null, w).filter((e) => e.object === "node/" + n.name)),
-    ].join("\n");
-  }
-  function cmdDescribe(cl, a, ns, w, user) {
-    const targets = parseTargets(a.pos.slice(1));
-    if (!targets.length)
-      return fail(
-        'error: You must specify the type of resource to describe. Use "kubectl api-resources" for a complete list of supported resources.',
-      );
-    const out = [],
-      errs = [];
-    for (const t of targets) {
-      if (!t.type || (t.type === "routes" && !cl.openshift))
-        return fail(`error: the server doesn't have a resource type "${t.raw}"`);
-      const denied = canAccess(cl, user, t.type, t.type === "nodes" ? null : ns);
-      if (denied) {
-        errs.push(denied);
-        continue;
-      }
-      let items = listFor(cl, t.type, ns, !!(a.flags.A || a.flags["all-namespaces"]), w) || [];
-      const wanted = U.first(a.flags.l || a.flags.selector);
-      if (wanted) items = items.filter((i) => selectorMatch(wanted, i.labels));
-      if (t.names.length) {
-        const sel = [];
-        for (const n of t.names) {
-          const exact = items.filter((i) => i.name === n);
-          const pref = exact.length ? exact : items.filter((i) => i.name.startsWith(n));
-          if (pref.length) sel.push(...pref);
-          else
-            errs.push(
-              `Error from server (NotFound): ${t.type === "deployments" ? "deployments.apps" : t.type} "${n}" not found`,
-            );
+      if (a.startsWith("--")) {
+        const at = a.indexOf("=");
+        const name = a.slice(2, at < 0 ? undefined : at);
+        if (!name || name[0] === "-") refuse(`bad flag syntax: ${a}`);
+        const o = known.long.get(name) || refuse(`unknown flag: --${name}`);
+        if (at >= 0) set(o, a.slice(at + 1));
+        else if (o.alone !== undefined) set(o, o.alone);
+        else if (++i < args.length) set(o, args[i]);
+        else refuse(`flag needs an argument: --${name}`);
+      } else if (a[0] === "-" && a.length > 1) {
+        for (let s = a.slice(1); s;) {
+          const o = known.short.get(s[0]) || refuse(`unknown shorthand flag: '${s[0]}' in -${s}`);
+          if (s.length > 2 && s[1] === "=") set(o, s.slice(2));
+          else if (o.alone !== undefined) {
+            set(o, o.alone);
+            s = s.slice(1);
+            continue;
+          } else if (s.length > 1) set(o, s.slice(1));
+          else if (++i < args.length) set(o, args[i]);
+          else refuse(`flag needs an argument: '${s[0]}' in -${s}`);
+          break;
         }
-        items = sel;
-      }
-      for (const i of items) {
-        if (t.type === "pods" && i.p) out.push(describePod(cl, i.p, w));
-        else if (t.type === "deployments") out.push(describeDeployment(cl, i.o, w));
-        else if (t.type === "services") out.push(describeService(cl, i.o));
-        else if (t.type === "nodes") out.push(describeNode(cl, i.n, w));
-        else if (t.type === "configmaps")
-          out.push(
-            [
-              `Name:         ${i.name}`,
-              `Namespace:    ${i.ns}`,
-              "",
-              "Data",
-              "====",
-              ...Object.entries(i.o.data || {}).flatMap(([k, v]) => [`${k}:`, "----", String(v), ""]),
-            ].join("\n"),
-          );
-        else if (t.type === "secrets")
-          out.push(
-            [
-              `Name:         ${i.name}`,
-              `Namespace:    ${i.ns}`,
-              "",
-              `Type:  ${i.o.type}`,
-              "",
-              "Data",
-              "====",
-              ...Object.entries(i.o.data || {}).map(([k, v]) => `${k}:  ${(U.unb64(v) || "").length} bytes`),
-            ].join("\n"),
-          );
-        else if (t.type === "routes")
-          out.push(
-            [
-              `Name:             ${i.name}`,
-              `Namespace:        ${i.ns}`,
-              `Requested Host:   ${i.o.spec.host}`,
-              `Path:             <none>`,
-              `TLS Termination:  ${i.o.spec.tls ? i.o.spec.tls.termination : "<none>"}`,
-              `Insecure Policy:  ${(i.o.spec.tls && i.o.spec.tls.insecureEdgeTerminationPolicy) || "<none>"}`,
-              `Service:          ${i.o.spec.to.name}`,
-              `Endpoints:        ${(() => {
-                const s = cl.get("Service", i.ns, i.o.spec.to.name);
-                return s
-                  ? cl
-                      .endpoints(s)
-                      .map((e) => e.pod.ip)
-                      .join(", ") || "<none>"
-                  : '<error: endpoints "' + i.o.spec.to.name + '" not found>';
-              })()}`,
-            ].join("\n"),
-          );
-        else if (i.o) out.push(Y.stringify(objManifest(cl, i.kind, i.o)).trimEnd());
-      }
+      } else if (ends) {
+        pos.push(...args.slice(i));
+        break;
+      } else pos.push(a);
     }
-    if (!out.length && !errs.length) return ok(`No resources found in ${ns} namespace.`);
-    return { out: out.concat(errs).join("\n\n\n"), code: errs.length ? 1 : 0, err: !out.length };
+    return { f, pos, rest, set: given };
   }
 
-  /* ------------------------------------------------------------ pods by target */
-  function findPod(cl, ns, target) {
-    if (!target) return { error: "error: expected 'logs [-f] [-p] (POD | TYPE/NAME) [-c CONTAINER]'." };
-    const [t, n] = target.includes("/") ? target.split("/") : ["pod", target];
-    const type = TYPE_OF[t];
-    if (type === "pods") {
-      const p = cl.pods.find((x) => x.ns === ns && x.name === n);
-      return p ? { pod: p } : { error: `Error from server (NotFound): pods "${n}" not found` };
+  /* ================================================================ one run of a command */
+  /** What a command works with: its options and words, the terminal, the time and the cluster. */
+  class Run {
+    constructor(ctx, flavor, path, got) {
+      this.ctx = ctx;
+      this.w = ctx.world;
+      this.sh = ctx.shell;
+      this.flavor = flavor;
+      this.path = path;
+      this.f = got.f;
+      this.pos = got.pos;
+      this.after = got.rest; // null: there was no "--"
+      this.rest = got.rest || [];
+      /** --record: the command, for the annotation that kubectl rollout history shows. */
+      this.cause = got.f.record ? [flavor, path, ...got.pos, ...this.rest, ...got.set].join(" ") : "";
+      this.said = 0;
+      /** The cluster and who asks it: see connect(). */
+      this.cl = null;
+      this.user = "";
+      this.who = { name: "", groups: [] };
+      this.ns = got.f.namespace || "default";
     }
-    const found = {
-      deployments: () => cl.get("Deployment", ns, n) && cl.deployPods(ns, n),
-      replicasets: () => cl.pods.filter((p) => p.ns === ns && `${p.owner}-${p.hash}` === n),
-      services() {
-        const s = cl.get("Service", ns, n);
-        return s && cl.pods.filter((p) => p.ns === ns && IG.k8s.matches(s.spec.selector, p.labels));
-      },
-    }[type];
-    if (found) {
-      const all = found();
-      if (!all)
-        return {
-          error: `Error from server (NotFound): ${type === "deployments" ? "deployments.apps" : type} "${n}" not found`,
-        };
-      const pods = all.sort((a, b) => Number(cl.podStatus(b).ready) - Number(cl.podStatus(a).ready));
-      return pods.length
-        ? { pod: pods[0], note: pods.length > 1 ? `Found ${pods.length} pods, using pod/${pods[0].name}` : null }
-        : { error: `error: timed out waiting for the condition` };
+    say(text) {
+      if (text) this.ctx.out(text);
+      this.said += text ? text.length : 0;
+      return 0;
     }
-    return { error: `error: cannot attach to ${t}: selector for ${t} not implemented` };
-  }
-
-  /* ------------------------------------------------------------ mutating commands */
-  function deploymentFrom(cl, a, ns) {
-    const [first, second] = a.pos.slice(1);
-    if (!first) return { error: "error: required resource not specified" };
-    let type, name;
-    if (first.includes("/")) [type, name] = first.split("/");
-    else {
-      type = first;
-      name = second;
+    err(text) {
+      if (text) this.ctx.err(text);
+      return 1;
     }
-    if (!TYPE_OF[type]) return { error: `error: the server doesn't have a resource type "${type}"` };
-    if (!name) return { error: "error: resource(s) were provided, but no name was specified" };
-    if (TYPE_OF[type] !== "deployments")
+    warn(text) {
+      this.err(`${/^Warning: /.test(text) ? "" : "Warning: "}${text}\n`);
+    }
+    pass(ms) {
+      if (ms > 0) this.sh.pass(ms);
+    }
+    now() {
+      return this.w.now();
+    }
+    /** What the tables and descriptions need: {cl, now, age(object), since(ms)}. */
+    shown() {
+      const now = this.now();
       return {
-        error: IG.t(`error: {0} "{1}" is not a deployment (このシミュレータでは Deployment のみ対応)`, {
-          0: type,
-          1: name,
-        }),
+        cl: this.cl,
+        now,
+        age: (o) =>
+          o.metadata.creationTimestamp ? P.ago(now - Date.parse(o.metadata.creationTimestamp)) : "<unknown>",
+        since: (t) => P.ago(now - t),
       };
-    const d = cl.get("Deployment", ns, name);
-    if (!d) return { error: `Error from server (NotFound): deployments.apps "${name}" not found` };
-    return { d: U.clone(d), name };
-  }
-  function save(cl, d, user) {
-    return cl.apply(d, d.metadata.namespace, { user });
-  }
-
-  function cmdCreate(cl, a, ns, ctx, user, flavor) {
-    const sub = a.pos[1];
-    const dry = a.flags["dry-run"];
-    const fmt = U.first(a.flags.o || a.flags.output);
-    const emit = (m) => {
-      if (dry)
-        return ok(
-          fmt === "json"
-            ? JSON.stringify(m, null, 2)
-            : fmt === "yaml"
-              ? Y.stringify(m).trimEnd()
-              : `${KINDS[m.kind].display}/${m.metadata.name} created (dry run)`,
+    }
+    /** A line of kubectl's own log. */
+    log(level, at, text) {
+      const us = String(this.now() % 1000).padStart(3, "0") + "000";
+      const pid = 2000 + (U.hash(this.path + this.now()) % 30000);
+      this.err(`${level}${IG.strftime("%m%d %T", this.now())}.${us} ${String(pid).padStart(7)} ${at}] ${text}\n`);
+    }
+    /** Waits until test() says yes, at most ms: false then. */
+    until(ms, test) {
+      for (let left = ms; ; left -= 1000) {
+        const r = test();
+        if (r) return r;
+        // the world stands still for a program in the background: it goes on waiting
+        if (this.sh.job) this.sh.pass(ms === Infinity ? Infinity : left);
+        if (left <= 0 || this.sh.job) return false;
+        this.pass(Math.min(1000, left));
+      }
+    }
+    /** Which cluster, user and namespace. Stops when there is none. calls: how often kubectl tries; first: gives the
+     * manifest that it wants to check before anything else. */
+    connect(calls = 5, first = () => "") {
+      const { f, w, flavor } = this;
+      const { contexts } = w.kube;
+      const has = Object.prototype.hasOwnProperty;
+      if (
+        f.kubeconfig !== undefined &&
+        f.kubeconfig !== "/dev/null" &&
+        !this.ctx.vfs.exists(this.ctx.resolve(f.kubeconfig))
+      )
+        if (!/(^|\/)\.kube\/config$/.test(f.kubeconfig)) no(`stat ${f.kubeconfig}: no such file or directory`);
+      let c = f.kubeconfig === "/dev/null" ? null : w.context();
+      if (f.context !== undefined) {
+        if (!has.call(contexts, f.context))
+          throw new PrintError(`Error in configuration: context was not found for specified context: ${f.context}`);
+        c = contexts[f.context];
+      }
+      if (f.cluster !== undefined) {
+        const cluster = clusterNamed(w, f.cluster);
+        if (!has.call(w.clusters, cluster)) no(`no server found for cluster "${f.cluster}"`);
+        c = Object.assign({}, c, { cluster });
+      }
+      // `create rolebinding --user=jane`: there it is a list, and not who one is
+      if (typeof f.user === "string") {
+        const user = userNamed(f.user);
+        if (!Object.values(contexts).some((k) => k.user === user)) no(`auth info "${f.user}" does not exist`);
+        c = Object.assign({}, c, { user });
+      }
+      if (f["request-timeout"] !== undefined && !/^\d+(ns|us|µs|ms|s|m|h)?$/.test(f["request-timeout"]))
+        no(
+          "Invalid timeout value. Timeout must be a single integer in seconds, or an integer followed by a corresponding time unit (e.g. 1s | 2m | 3h)",
         );
-      try {
-        const r = cl.apply(m, ns, { create: true, user });
-        return ok(r);
-      } catch (e) {
-        return fail(e.message);
-      }
-    };
-    if (a.flags.f || a.flags.filename) return applyFiles(cl, a, ns, ctx, user, true);
-    const name = a.pos[2];
-    switch (TYPE_OF[sub] || sub) {
-      case "deployments": {
-        const image = U.first(a.flags.image);
-        if (!name || !image) return fail('error: required flag(s) "image" not set');
-        const c = { name: IG.images.parse(image).name.split("/").pop(), image };
-        if (a.rest.length) c.command = a.rest; // -- sh -c '…'
-        if (a.flags.port) c.ports = [{ containerPort: Number(U.first(a.flags.port)) }];
-        return emit({
-          apiVersion: "apps/v1",
-          kind: "Deployment",
-          metadata: { name, namespace: ns, labels: { app: name } },
-          spec: {
-            replicas: Number(U.first(a.flags.replicas) || 1),
-            selector: { matchLabels: { app: name } },
-            template: { metadata: { labels: { app: name } }, spec: { containers: [c] } },
-          },
-        });
-      }
-      case "namespaces":
-        if (!name) return fail("error: exactly one NAME is required, got 0");
-        return emit({ apiVersion: "v1", kind: "Namespace", metadata: { name } });
-      case "configmaps": {
-        if (!name) return fail("error: exactly one NAME is required, got 0");
-        const data = {};
-        for (const lit of U.list(a.flags["from-literal"])) {
-          const i = lit.indexOf("=");
-          if (i < 1) return fail(`error: invalid literal source ${lit}, expected key=value`);
-          data[lit.slice(0, i)] = lit.slice(i + 1);
-        }
-        for (const f of U.list(a.flags["from-file"])) {
-          const [k, p] = f.includes("=") ? f.split("=") : [IG.VFS.base(ctx.resolve(f)), f];
-          const content = ctx.vfs.read(ctx.resolve(p));
-          if (content === undefined) return fail(`error: error reading ${p}: no such file or directory`);
-          data[k] = content;
-        }
-        for (const f of U.list(a.flags["from-env-file"])) {
-          const content = ctx.vfs.read(ctx.resolve(f));
-          if (content === undefined) return fail(`error: error reading ${f}: no such file or directory`);
-          for (const line of content.split("\n")) {
-            const m = line.match(/^\s*([A-Za-z_][\w.-]*)\s*=\s*(.*)$/);
-            if (m) data[m[1]] = m[2];
-          }
-        }
-        return emit({ apiVersion: "v1", kind: "ConfigMap", metadata: { name, namespace: ns }, data });
-      }
-      case "secrets": {
-        const kind = a.pos[2],
-          sname = a.pos[3];
-        if (kind === "generic") {
-          if (!sname) return fail("error: exactly one NAME is required, got 0");
-          const data = {};
-          for (const lit of U.list(a.flags["from-literal"])) {
-            const i = lit.indexOf("=");
-            if (i < 1) return fail(`error: invalid literal source ${lit}, expected key=value`);
-            data[lit.slice(0, i)] = U.b64(lit.slice(i + 1));
-          }
-          for (const f of U.list(a.flags["from-file"])) {
-            const [k, p] = f.includes("=") ? f.split("=") : [IG.VFS.base(ctx.resolve(f)), f];
-            const content = ctx.vfs.read(ctx.resolve(p));
-            if (content === undefined) return fail(`error: error reading ${p}: no such file or directory`);
-            data[k] = U.b64(content);
-          }
-          return emit({
-            apiVersion: "v1",
-            kind: "Secret",
-            metadata: { name: sname, namespace: ns },
-            type: "Opaque",
-            data,
-          });
-        }
-        if (kind === "docker-registry") {
-          if (!sname) return fail("error: exactly one NAME is required, got 0");
-          const server = U.first(a.flags["docker-server"]) || "https://index.docker.io/v1/";
-          const username = U.first(a.flags["docker-username"]),
-            password = U.first(a.flags["docker-password"]);
-          if (!username || !password)
-            return fail('error: required flag(s) "docker-password", "docker-username" not set');
-          const cfg = { auths: { [server]: { username, password, auth: U.b64(username + ":" + password) } } };
-          return emit({
-            apiVersion: "v1",
-            kind: "Secret",
-            metadata: { name: sname, namespace: ns },
-            type: "kubernetes.io/dockerconfigjson",
-            data: { ".dockerconfigjson": U.b64(JSON.stringify(cfg)) },
-          });
-        }
-        if (kind === "tls") return fail(IG.t("ℹ TLS Secret の作成はこのシミュレータでは未対応です。"));
-        return fail("error: Please specify the secret type: generic, docker-registry or tls");
-      }
-      case "services": {
-        const stype = a.pos[2],
-          sname = a.pos[3];
-        const tcp = U.first(a.flags.tcp);
-        if (!sname || !tcp)
-          return fail("error: at least one tcp port specifier must be provided (--tcp=port:targetPort)");
-        const [port, target] = tcp.split(":").map(Number);
-        const typ = { clusterip: "ClusterIP", nodeport: "NodePort", loadbalancer: "LoadBalancer" }[stype];
-        if (!typ) return fail(`error: unknown service type "${stype}"`);
-        return emit({
-          apiVersion: "v1",
-          kind: "Service",
-          metadata: { name: sname, namespace: ns, labels: { app: sname } },
-          spec: {
-            type: typ,
-            selector: { app: sname },
-            ports: [{ name: `${port}-${target || port}`, port, targetPort: target || port }],
-          },
-        });
-      }
-      case "routes": {
-        if (!cl.openshift)
-          return fail(
-            flavor === "oc"
-              ? `error: the server doesn't have a resource type "routes"\n\nℹ ${IG.t("Route は OpenShift のクラスタにだけあります（いまの接続先: {0}）。", { 0: cl.name })}`
-              : 'error: unknown command "route" for "kubectl create"',
+      const cl = c && w.clusters[c.cluster];
+      const at = f.server !== undefined ? f.server.replace(/\/$/, "") : cl ? cl.server : "http://localhost:8080";
+      const [, host] = /^(?:https?:\/\/)?([^/]*)/.exec(at) || [];
+      if (!cl || (f.server !== undefined && at !== cl.server)) {
+        if (flavor === "oc" && !cl)
+          no(
+            `Missing or incomplete configuration info.  Please point to an existing, complete config file:\n\n\n  1. Via the command-line flag --kubeconfig\n  2. Via the KUBECONFIG environment variable\n  3. In your home directory as ~/.kube/config\n\nTo view or setup config directly use the 'config' command.\n\nℹ ${IG.t("先に {0} でログインします。", { 0: `oc login ${(Object.values(w.clusters).find((k) => k.openshift) || { server: "<server>" }).server} -u <user> -p <password>` })}`,
           );
-        const term = a.pos[2],
-          rname = a.pos[3];
-        const svc = (U.first(a.flags.service) !== true && U.first(a.flags.service)) || rname;
-        if (!["edge", "passthrough", "reencrypt"].includes(term))
-          return fail("error: Please specify the route type: edge, passthrough, reencrypt");
-        if (!svc) return fail("error: you must specify a service name with --service or as the route name");
-        if (!cl.get("Service", ns, svc)) return fail(`Error from server (NotFound): services "${svc}" not found`);
-        const r = {
-          apiVersion: "route.openshift.io/v1",
-          kind: "Route",
-          metadata: { name: rname || svc, namespace: ns, labels: { app: svc } },
-          spec: {
-            to: { kind: "Service", name: svc },
-            tls: { termination: term, insecureEdgeTerminationPolicy: U.first(a.flags["insecure-policy"]) || undefined },
-          },
-        };
-        if (a.flags.hostname) r.spec.host = U.first(a.flags.hostname);
-        return emit(r);
-      }
-      default:
-        return fail(
-          `error: unknown command "${sub || ""}" for "kubectl create"\n\nAvailable: configmap, deployment, namespace, secret (generic|docker-registry), service (clusterip|nodeport)`,
-        );
-    }
-  }
-
-  // -k DIR: the manifests kustomize builds from DIR (as kubectl kustomize DIR prints them)
-  function kustomized(ctx, a) {
-    const dirs = U.list(a.flags.k || a.flags.kustomize);
-    if (dirs.length > 1) throw new Error("error: only one -k is allowed");
-    if (dirs.length && (a.flags.f || a.flags.filename)) throw new Error("error: only one of -f or -k can be specified");
-    return dirs.map((d) => ({ file: d, docs: IG.kustomize.build(ctx, d) }));
-  }
-  function applyFiles(cl, a, ns, ctx, user, create) {
-    const files = U.list(a.flags.f || a.flags.filename);
-    let kdocs;
-    try {
-      kdocs = kustomized(ctx, a);
-    } catch (e) {
-      return fail(e.message);
-    }
-    if (!files.length && !kdocs.length) return fail("error: must specify one of -f and -k");
-    const out = [];
-    let code = 0;
-    for (const f of kdocs.length ? [null] : files) {
-      let sources;
-      try {
-        sources = f === null ? kdocs : readManifests(ctx, f);
-      } catch (e) {
-        return fail(e.message);
-      }
-      for (const src of sources) {
-        let docs;
-        try {
-          docs = src.docs ? U.clone(src.docs) : parseDocs(src.text, src.file);
-        } catch (e) {
-          out.push(e.message);
-          code = 1;
-          continue;
-        }
-        if (!docs.length) {
-          out.push(`error: no objects passed to ${create ? "create" : "apply"}`);
-          code = 1;
-        }
-        for (const d of docs) {
-          if (cl.openshift && d && d.kind === "Namespace" && !(cl.users[user] || {}).admin) {
-            out.push(
-              IG.t(
-                `Error from server (Forbidden): namespaces is forbidden: User "{0}" cannot create resource "namespaces" (oc new-project を使ってください)`,
-                { 0: user },
-              ),
-            );
-            code = 1;
-            continue;
-          }
-          const targetNs = (d && d.metadata && d.metadata.namespace) || ns;
-          const denied =
-            d && d.kind !== "Namespace"
-              ? canAccess(cl, user, KINDS[d.kind] ? KINDS[d.kind].plural : "resources", targetNs)
-              : null;
-          if (denied) {
-            out.push(denied);
-            code = 1;
-            continue;
-          }
-          try {
-            out.push(cl.apply(d, ns, { file: src.file, create, user, merge: !create, warn: (t) => ctx.err(t + "\n") }));
-          } catch (e) {
-            out.push(e.message);
-            code = 1;
-          }
-        }
-      }
-    }
-    return { out: out.join("\n"), code, err: code !== 0 && out.every((l) => /^(error|Error|The )/.test(l)) };
-  }
-
-  function cmdDelete(cl, a, ns, ctx, user) {
-    if (a.flags.f || a.flags.filename || a.flags.k || a.flags.kustomize) {
-      const out = [];
-      let kdocs;
-      try {
-        kdocs = kustomized(ctx, a);
-      } catch (e) {
-        return fail(e.message);
-      }
-      for (const f of kdocs.length ? [null] : U.list(a.flags.f || a.flags.filename)) {
-        let sources;
-        try {
-          sources = f === null ? kdocs : readManifests(ctx, f);
-        } catch (e) {
-          return fail(e.message);
-        }
-        for (const s of sources)
-          for (const d of s.docs || parseDocs(s.text, s.file)) {
-            const k = KINDS[d.kind];
-            if (!k) continue;
-            const dns = (d.metadata && d.metadata.namespace) || ns;
-            out.push(
-              cl.remove(d.kind, dns, d.metadata.name)
-                ? `${k.display} "${d.metadata.name}" deleted`
-                : `Error from server (NotFound): error when deleting "${s.file}": ${k.plural} "${d.metadata.name}" not found`,
-            );
-          }
-      }
-      cl.reconcile();
-      return ok(out.join("\n"));
-    }
-    const targets = parseTargets(a.pos.slice(1));
-    if (!targets.length) return fail("error: You must provide one or more resources by argument or filename.");
-    const out = [];
-    let code = 0;
-    for (const t of targets) {
-      if (!t.type) return fail(`error: the server doesn't have a resource type "${t.raw}"`);
-      const denied = canAccess(cl, user, t.type, t.type === "namespaces" || t.type === "projects" ? null : ns);
-      if (denied) {
-        out.push(denied.replace("list", "delete"));
-        code = 1;
-        continue;
-      }
-      let names = t.names;
-      if (a.flags.all)
-        names = (listFor(cl, t.type, ns, false, ctx.world) || [])
-          .filter((i) => !i.sys && !(i.o && i.o.synthetic))
-          .map((i) => i.name);
-      if (!names.length) return fail("error: resource(s) were provided, but no name was specified");
-      for (const n of names) {
-        if (t.type === "pods") {
-          const p = cl.pods.find((x) => x.ns === ns && x.name === n);
-          if (!p) {
-            out.push(`Error from server (NotFound): pods "${n}" not found`);
-            code = 1;
-            continue;
-          }
-          cl.pods = cl.pods.filter((x) => x !== p);
-          if (!p.owner) cl.remove("Pod", ns, n);
-          out.push(`pod "${n}" deleted`);
-          continue;
-        }
-        if (t.type === "nodes") {
-          out.push(IG.t("ℹ ノードの削除はこのシミュレータでは無効化されています。"));
-          continue;
-        }
-        const kind = KIND_OF[t.type];
-        if (!kind) {
-          out.push(`error: deleting ${t.type} is not supported in this simulator`);
-          code = 1;
-          continue;
-        }
-        if (cl.remove(kind, ns, n)) {
-          out.push(`${t.type === "projects" ? "project.project.openshift.io" : KINDS[kind].display} "${n}" deleted`);
-          ctx.world.emit(`${KINDS[kind].display}/${n} deleted (${cl.name})`, "WARN");
-        } else {
-          out.push(
-            `Error from server (NotFound): ${t.type === "deployments" ? "deployments.apps" : t.type} "${n}" not found`,
+        const dial = `dial tcp ${host.replace(/^localhost\b/, "127.0.0.1")}: connect: connection refused`;
+        const file = first();
+        if (file)
+          no(
+            `error validating ${quoted(file)}: error validating data: failed to download openapi: Get "${at}/openapi/v2?timeout=32s": ${dial}; if you choose to ignore these errors, turn validation off with --validate=false`,
           );
-          code = 1;
-        }
+        for (let i = 0; i < calls; i++)
+          this.log(
+            "E",
+            "memcache.go:381",
+            `"Couldn't get current server API group list" err="Get \\"${at.replace(/^(?!http)/, "http://")}/api?timeout=32s\\": ${dial}"`,
+          );
+        throw new PrintError(
+          `The connection to the server ${host} was refused - did you specify the right host or port?`,
+        );
       }
+      if (f["as-group"] && f.as === undefined)
+        no(`requesting uid, groups or user-extra for ${c.user} without impersonating a user`);
+      this.context = c;
+      this.cl = cl;
+      this.user = c.user;
+      this.ns = f.namespace || c.namespace || "default";
+      this.who = cl.whoIs(c.user, f.as, f["as-group"]);
+      return cl;
     }
-    cl.reconcile();
-    return { out: out.join("\n"), code, err: code && out.length === 1 };
+    /** The text of a file, for --from-file and the like. shown: its name in the words of an error. */
+    file(name, shown = name, onError = (why) => no(`error reading ${shown}: ${why}`)) {
+      const { ctx, sh } = this;
+      const path = ctx.resolve(name);
+      if (!ctx.vfs.exists(path)) return onError("no such file or directory");
+      if (!sh.canRead(path)) return onError("permission denied");
+      if (ctx.vfs.isDir(path)) return onError("is a directory");
+      return ctx.vfs.read(path);
+    }
+    /** The object that a word names ("deploy/web"), as it is; stops when it is not there. */
+    one(word) {
+      return theOne(this, word).o;
+    }
   }
 
-  function cmdRollout(cl, a, ns, w, user) {
-    const sub = a.pos[1];
-    const b = { pos: a.pos.slice(1), flags: a.flags };
-    const r = deploymentFrom(cl, b, ns);
-    if (r.error) return fail(r.error);
-    const { d, name } = r;
-    const hist = cl.deployHistory(ns, name);
-    if (sub === "status") {
-      const s = deployStatus(cl, d);
-      const settled = cl.healthy(ns, name);
-      const lines = [];
-      if (s.updatedReplicas < s.desired)
-        lines.push(
-          `Waiting for deployment "${name}" rollout to finish: ${s.updatedReplicas} out of ${s.desired} new replicas have been updated...`,
-        );
-      if (s.replicas > s.updatedReplicas)
-        lines.push(
-          `Waiting for deployment "${name}" rollout to finish: ${s.replicas - s.updatedReplicas} old replicas are pending termination...`,
-        );
-      if (s.availableReplicas < s.desired)
-        lines.push(
-          `Waiting for deployment "${name}" rollout to finish: ${s.availableReplicas} of ${s.desired} updated replicas are available...`,
-        );
-      if (settled) {
-        lines.push(`deployment "${name}" successfully rolled out`);
-        return ok(lines.join("\n"));
-      }
-      lines.push(`error: deployment "${name}" exceeded its progress deadline`);
-      return { out: lines.join("\n"), code: 1 };
-    }
-    if (sub === "history") {
-      const rev = U.first(a.flags.revision);
-      if (rev) {
-        const h = hist.find((x) => String(x.rev) === String(rev));
-        if (!h) return fail(`error: unable to find the specified revision`);
-        return ok(
-          `deployment.apps/${name} with revision #${rev}\nPod Template:\n${Y.stringify(h.template)
-            .trimEnd()
-            .split("\n")
-            .map((l) => "  " + l)
-            .join("\n")}`,
-        );
-      }
-      return ok(
-        `deployment.apps/${name} \n` +
-          U.table(
-            ["REVISION", "CHANGE-CAUSE"],
-            hist.map((h) => [String(h.rev), h.cause || "<none>"]),
-          ),
-      );
-    }
-    if (sub === "undo") {
-      const to = U.first(a.flags["to-revision"]);
-      let target;
-      if (to && to !== "0") target = hist.find((h) => String(h.rev) === String(to));
-      else target = hist[hist.length - 2];
-      if (!target)
-        return fail(
-          to
-            ? `error: unable to find specified revision ${to} in history`
-            : `error: no rollout history found for deployment "${name}"`,
-        );
-      d.spec.template = U.clone(target.template);
-      try {
-        save(cl, d, user);
-      } catch (e) {
-        return fail(e.message);
-      }
-      w.emit(`deployment/${name} rolled back to revision ${target.rev}`, "WARN");
-      return ok(`deployment.apps/${name} rolled back`);
-    }
-    if (sub === "restart") {
-      d.spec.template.metadata.annotations = Object.assign({}, d.spec.template.metadata.annotations, {
-        "kubectl.kubernetes.io/restartedAt": new Date(w.now()).toISOString(),
-      });
-      save(cl, d, user);
-      return ok(`deployment.apps/${name} restarted`);
-    }
-    return fail(
-      `error: unknown command "${sub || ""}" for "kubectl rollout"\nAvailable: history, restart, status, undo`,
+  /* ================================================================ rights */
+  /** Stops unless the user may do this. ns: null for all namespaces; name: of one object; sub: "scale", "log" … */
+  function allow(x, verb, K, ns, name, sub) {
+    const space = K.ns ? ns : null;
+    const resource = K.plural + (sub ? "/" + sub : "");
+    if (x.cl.may(x.who, { verb, group: K.group, resource, name, ns: space })) return;
+    throw refusal(
+      "Forbidden",
+      `${K.full}${name ? ` "${name}"` : ""} is forbidden: User "${x.who.name}" cannot ${verb} resource "${resource}" in API group "${K.group}" ${space ? `in the namespace "${space}"` : "at the cluster scope"}`,
     );
   }
 
-  /* ------------------------------------------------------------ main dispatcher */
-  // logs, exec, run … are in cmd/podcmd.js: x says where they look
-  function podCommand(argv, ctx, flavor, verb, ns, cl) {
-    const at = argv.indexOf(verb);
-    const context = ctx.world.context();
-    const user = context && context.user;
-    const x = { cl, ns, user, flavor, findPod, selects: selectorMatch };
-    return IG.podCommand(verb, argv.slice(0, at).concat(argv.slice(at + 1)), ctx, x);
+  /* ================================================================ manifests */
+  /** What Go's JSON reader says about a text that JSON.parse refuses: {why, at: how many characters it has read}. */
+  function jsonProblem(text) {
+    try {
+      JSON.parse(text);
+      return null;
+    } catch (e) {
+      const [, at] = /position (\d+)/.exec(e.message) || [];
+      if (at === undefined || Number(at) >= text.trimEnd().length) return { why: "unexpected EOF", at: 0 };
+      const ch = text[Number(at)];
+      const where = /property name/.test(e.message)
+        ? "looking for beginning of object key string"
+        : /',' or '}'/.test(e.message)
+          ? "after object key:value pair"
+          : /',' or ']'/.test(e.message)
+            ? "after array element"
+            : /':'/.test(e.message)
+              ? "after object key"
+              : /No number after minus/.test(e.message)
+                ? "in numeric literal"
+                : "looking for beginning of value";
+      return { why: `invalid character ${ch === "'" ? "'\\''" : `'${ch}'`} ${where}`, at: Number(at) + 1 };
+    }
   }
-  function kubectl(argv, ctx, flavor = "kubectl") {
-    const w = ctx.world;
-    const a = U.args(argv, VF);
-    const verb = a.pos[0];
-    if ((a.flags.help || a.flags.h) && IG.podVerbs.includes(verb)) return podCommand(argv, ctx, flavor, verb);
-    if (!verb || verb === "help" || a.flags.help || a.flags.h) return ok(helpText(flavor));
-    if (verb === "version") {
-      const cl0 = w.currentCluster();
-      const client =
-        flavor === "oc"
-          ? "Client Version: 4.16.12\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3"
-          : "Client Version: v1.30.4\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3";
-      if (a.flags.client) return ok(client);
-      if (!cl0)
-        return {
-          out:
-            client +
-            "\nThe connection to the server localhost:8080 was refused - did you specify the right host or port?",
-          code: 1,
-        };
-      return ok(`${client}\nServer Version: ${cl0.version}`);
+  /** Where the JSON value that begins at i ends. */
+  function jsonEnd(text, i) {
+    let depth = 0;
+    for (const re = /"(?:[^"\\]|\\.)*"|[[\]{}]/gs; ;) {
+      re.lastIndex = i;
+      const m = re.exec(text);
+      if (!m) return text.length;
+      i = re.lastIndex;
+      if (/[[{]/.test(m[0])) depth++;
+      else if (/[\]}]/.test(m[0])) depth--;
+      if (depth <= 0) return i;
     }
-    if (verb === "config") return cmdConfig(a, w);
-    if (verb === "api-resources")
-      return ok(
-        U.table(
-          ["NAME", "SHORTNAMES", "APIVERSION", "NAMESPACED", "KIND"],
-          [
-            ["configmaps", "cm", "v1", "true", "ConfigMap"],
-            ["endpoints", "ep", "v1", "true", "Endpoints"],
-            ["events", "ev", "v1", "true", "Event"],
-            ["namespaces", "ns", "v1", "false", "Namespace"],
-            ["nodes", "no", "v1", "false", "Node"],
-            ["pods", "po", "v1", "true", "Pod"],
-            ["secrets", "", "v1", "true", "Secret"],
-            ["serviceaccounts", "sa", "v1", "true", "ServiceAccount"],
-            ["services", "svc", "v1", "true", "Service"],
-            ["deployments", "deploy", "apps/v1", "true", "Deployment"],
-            ["replicasets", "rs", "apps/v1", "true", "ReplicaSet"],
-            ...(w.currentCluster() && w.currentCluster().openshift
-              ? [["routes", "", "route.openshift.io/v1", "true", "Route"]]
-              : []),
-          ],
-        ),
-      );
-    if (verb === "explain") return ok(explain(a.pos[1]));
-    if (verb === "kustomize") {
+  }
+  const NOTHING = /^\s*$/;
+  /** The documents of a text one by one: JSON if it begins with a brace, or else YAML. */
+  function* documentsOf(text, file) {
+    let rest = String(text).replace(/^\uFEFF/, "");
+    let read = 0;
+    /** @type {{why: string, at: number}|null} */
+    let wrong = null;
+    while (/^\s*\{/.test(rest)) {
+      const start = rest.indexOf("{");
+      const end = jsonEnd(rest, start);
+      wrong = jsonProblem(rest.slice(0, end));
+      if (wrong) break;
+      yield JSON.parse(rest.slice(0, end));
+      read += end;
+      rest = rest.slice(end);
+    }
+    if (NOTHING.test(rest)) return;
+    // what is no JSON may still be YAML
+    if (!wrong && read) wrong = jsonProblem(rest);
+    const inJson = () =>
+      no(`error parsing ${file}: ${wrong.at ? `json: offset ${read + wrong.at}: ` : ""}${wrong.why}`);
+    try {
+      for (const part of IG.yaml.parts(rest)) {
+        const d = IG.yaml.parse(part, { v1: true });
+        yield d;
+        if (d !== null) wrong = null;
+      }
+    } catch (e) {
+      if (!(e instanceof IG.yaml.YAMLError)) throw e;
+      if (wrong) inJson();
+      const where = /^invalid Yaml/.test(e.message) ? "" : "error converting YAML to JSON: ";
+      no(`error parsing ${file}: ${where}${e.message}`);
+    }
+  }
+  const STRINGS = /^(name|generateName|namespace|selfLink|uid|resourceVersion)$/;
+  /** What Go says about a document that is not made like an object of Kubernetes, or "". */
+  function misfit(d) {
+    const kind = (v) => (Array.isArray(v) ? "array" : typeof v === "boolean" ? "bool" : typeof v);
+    const bad = (v, field, type) => `json: cannot unmarshal ${kind(v)} into Go struct field ${field} of type ${type}`;
+    if (!U.isObj(d)) return `json: cannot unmarshal ${kind(d)} into Go value of type unstructured.detector`;
+    const { kind: k, apiVersion: v, metadata: md } = d;
+    if (typeof k !== "string" || !k || (typeof v === "string" && v.split("/").length > 2))
+      return `Object 'Kind' is missing in '${U.stable(d)}'`;
+    if (v !== undefined && v !== null && typeof v !== "string")
+      return bad(v, "metadataOnlyObject.TypeMeta.apiVersion", "string");
+    if (md === undefined || md === null) return "";
+    if (!U.isObj(md)) return bad(md, "metadataOnlyObject.metadata", "v1.ObjectMeta");
+    for (const [name, x] of Object.entries(md)) {
+      const field = `ObjectMeta.metadata.${name}`;
+      const isMap = name === "labels" || name === "annotations";
+      if (x === null || !(isMap || name === "finalizers" || STRINGS.test(name))) continue;
+      if (STRINGS.test(name)) {
+        if (typeof x !== "string") return bad(x, field, "string");
+        continue;
+      }
+      if (isMap ? !U.isObj(x) : !Array.isArray(x)) return bad(x, field, isMap ? "map[string]string" : "[]string");
+      const odd = Object.values(x).find((y) => typeof y !== "string" && y !== null);
+      if (odd !== undefined) return bad(odd, field, "string");
+    }
+    return "";
+  }
+  /** Puts what is in a list of objects into `out`; anything else is one object itself. */
+  function unpack(d, file, out) {
+    if (d.items === undefined) return void (d.kind !== "List" && out.push({ file, doc: d }));
+    const items = d.items || [];
+    const cannot = (why) => no(`unable to decode ${quoted(file)}: ${why}`);
+    if (!Array.isArray(items))
+      cannot(`json: cannot unmarshal ${typeof items} into Go struct field decodeList.items of type []json.RawMessage`);
+    const odd = items.find((i) => !U.isObj(i));
+    if (odd !== undefined) cannot(`json: cannot unmarshal ${typeof odd} into Go value of type map[string]interface {}`);
+    for (const i of items) {
+      const own =
+        i.kind || i.apiVersion ? i : Object.assign({ apiVersion: d.apiVersion, kind: d.kind.replace(/List$/, "") }, i);
+      const why = misfit(own);
+      if (own.kind && why) cannot(why);
+      if (!own.kind || !own.apiVersion)
+        throw new PrintError(
+          `unable to get type info from the object "*unstructured.Unstructured": Object '${own.kind ? "apiVersion" : "Kind"}' is missing in 'object has no ${own.kind ? "apiVersion field" : "kind field "}'`,
+        );
+      unpack(own, file, out);
+    }
+  }
+  const EXTENSION = /\.(json|yaml|yml)$/;
+  /** The manifests of -f and -k: [{file, doc}]. What is wrong with one file goes to `errors`, the others go on. */
+  function documents(x, errors) {
+    const { f, ctx, w } = x;
+    const files = f.filename || [];
+    const out = [];
+    const guard = (fn) => {
       try {
-        return ok(
-          IG.kustomize
-            .build(ctx, a.pos[1] || ".")
-            .map((d) => Y.stringify(d))
-            .join("---\n")
-            .replace(/\n$/, ""),
-        );
+        fn();
       } catch (e) {
-        return fail(e.message.replace(/^Error: /, "error: "));
+        if (!(e instanceof PrintError)) throw e;
+        errors.push(e);
       }
+    };
+    // create, apply and replace look at a document first; what they find ends the reading of the file
+    const strict = /^(create|apply|replace)$/.test(x.path) && !/^(ignore|false)$/i.test(f.validate || "");
+    const take = (file, text) =>
+      guard(() => {
+        for (const doc of documentsOf(text, file)) {
+          if (doc === null) continue;
+          const lacks = strict && IG.k8s.lacks(doc);
+          if (lacks)
+            no(
+              `error validating ${quoted(file)}: error validating data: ${lacks}; if you choose to ignore these errors, turn validation off with --validate=false`,
+            );
+          guard(() => {
+            const why = misfit(doc);
+            if (why) no(`unable to decode ${quoted(file)}: ${why}`);
+            unpack(doc, file, out);
+          });
+        }
+      });
+    if (f.kustomize !== undefined) {
+      if (files.length) no("only one of -f or -k can be specified");
+      let docs;
+      try {
+        docs = IG.kustomize.build(ctx, f.kustomize, (line) => x.err(line + "\n"));
+      } catch (e) {
+        if (e instanceof TypeError || e instanceof RangeError) throw e;
+        no(e.message.replace(/^error: |^Error: /i, ""));
+      }
+      return U.clone(docs).map((doc) => ({ file: f.kustomize, doc }));
     }
-    const cl = w.currentCluster();
-    if (!cl)
-      return fail(
-        flavor === "oc"
-          ? "error: Missing or incomplete configuration info.  Please login or point to an existing, complete config file:\n\n  1. Via the command-line flag --kubeconfig\n  2. Via the KUBECONFIG environment variable\n  3. In your home directory as ~/.kube/config\n\nTo view or setup config directly use the 'config' command."
-          : 'E1024 01:02:03.123456   4242 memcache.go:265] couldn\'t get current server API group list: Get "http://localhost:8080/api?timeout=32s": dial tcp 127.0.0.1:8080: connect: connection refused\nThe connection to the server localhost:8080 was refused - did you specify the right host or port?',
-      );
-    const context = w.context();
-    const user = context.user;
-    const ns = U.first(a.flags.n || a.flags.namespace) || context.namespace || "default";
-    const allNs = !!(a.flags.A || a.flags["all-namespaces"]);
-    if (IG.podVerbs.includes(verb)) {
-      const denied = canAccess(cl, user, "pods", ns);
-      const r = denied ? fail(denied) : podCommand(argv, ctx, flavor, verb, ns, cl);
-      if (r) return r;
-    }
-    switch (verb) {
-      case "get":
-        return cmdGet(cl, a, ns, allNs, w, user);
-      case "describe":
-        return cmdDescribe(cl, a, ns, w, user);
-      case "apply": {
-        const r = applyFiles(cl, a, ns, ctx, user, false);
-        return r;
-      }
-      case "create":
-        return cmdCreate(cl, a, ns, ctx, user, flavor);
-      case "delete":
-        return cmdDelete(cl, a, ns, ctx, user);
-      case "edit": {
-        const targets = parseTargets(a.pos.slice(1));
-        const t = targets[0];
-        if (!t || !t.type || !t.names[0]) return fail("error: resource(s) were provided, but no name was specified");
-        const kind = KIND_OF[t.type];
-        const obj = kind && cl.get(kind, KINDS[kind].ns ? ns : null, t.names[0]);
-        if (!obj) return fail(`Error from server (NotFound): ${t.type} "${t.names[0]}" not found`);
-        const editable = U.clone(obj);
-        const header =
-          "# Please edit the object below. Lines beginning with a '#' will be ignored,\n# and an empty file will abort the edit. If an error occurs while saving this file will be\n# reopened with the relevant failures.\n#\n";
-        const original = Y.stringify(editable);
-        const path = `/tmp/kubectl-edit-${U.hex(t.names[0] + w.now(), 6)}.yaml`;
-        ctx.vfs.write(path, header + original, { mkdirs: true });
-        return {
-          out: "",
-          code: 0,
-          editor: {
-            path,
-            onSave(text) {
-              const body = text
-                .split("\n")
-                .filter((l) => !l.startsWith("#"))
-                .join("\n");
-              if (!body.trim()) return { out: "Edit cancelled, no changes made." };
-              let doc;
-              try {
-                doc = Y.parse(body);
-              } catch (e) {
-                return { out: `error: ${e.message}`, err: true };
-              }
-              if (IG.k8s.stable(doc) === IG.k8s.stable(Y.parse(original)))
-                return { out: "Edit cancelled, no changes made." };
-              try {
-                cl.apply(doc, ns, { user });
-              } catch (e) {
-                return { out: `error: ${t.type} "${t.names[0]}" is invalid\n${e.message}`, err: true };
-              }
-              return { out: `${KINDS[kind].display}/${t.names[0]} edited` };
-            },
-          },
-        };
-      }
-      case "scale": {
-        const r = deploymentFrom(cl, a, ns);
-        if (r.error) return fail(r.error);
-        const n = U.first(a.flags.replicas);
-        if (n === undefined || n === true) return fail('error: required flag(s) "replicas" not set');
-        if (!/^\d+$/.test(String(n)))
-          return fail(
-            `error: invalid argument "${n}" for "--replicas" flag: strconv.ParseInt: parsing "${n}": invalid syntax`,
+    let stdin = 0;
+    for (const file of files) {
+      if (file === "-") {
+        if (stdin++) no("standard input cannot be used for multiple arguments");
+        take("STDIN", ctx.stdin || "");
+      } else if (/^https?:\/\//.test(file)) {
+        const r = w.http(file, { kind: "host", host: ctx.host.name });
+        if (!r || r.error) {
+          const [, host = ""] = /^https?:\/\/([^/]+)/.exec(file) || [];
+          if (/refused|Failed to connect/i.test((r || {}).error || ""))
+            throw new PrintError(
+              `The connection to the server ${host} was refused - did you specify the right host or port?`,
+            );
+          throw new PrintError(
+            `Unable to connect to the server: dial tcp: lookup ${host.split(":")[0]} on 127.0.0.53:53: no such host`,
           );
-        r.d.spec.replicas = Number(n);
-        save(cl, r.d, user);
-        w.emit(`deployment/${r.name} scaled to ${n}`);
-        return ok(`deployment.apps/${r.name} scaled`);
-      }
-      case "set": {
-        const what = a.pos[1];
-        const b = { pos: a.pos.slice(1), flags: a.flags };
-        const r = deploymentFrom(cl, b, ns);
-        if (r.error) return fail(r.error);
-        const pairs = a.pos.slice(r.d && a.pos[2] && a.pos[2].includes("/") ? 3 : 4);
-        if (what === "image") {
-          if (!pairs.length) return fail("error: at least one image update is required");
-          for (const pr of pairs) {
-            const [cn, img] = pr.split("=");
-            const cs = r.d.spec.template.spec.containers.filter((c) => cn === "*" || c.name === cn);
-            if (!cs.length) return fail(`error: unable to find container named "${cn}"`);
-            cs.forEach((c) => {
-              c.image = img;
-            });
-          }
-          if (a.flags.record)
-            r.d.metadata.annotations = Object.assign({}, r.d.metadata.annotations, {
-              "kubernetes.io/change-cause": "kubectl set image " + a.pos.slice(2).join(" "),
-            });
-          save(cl, r.d, user);
-          w.emit(`deployment/${r.name} image updated`);
-          return ok(`deployment.apps/${r.name} image updated`);
         }
-        if (what === "env") {
-          if (!pairs.length) return fail("error: at least one environment variable must be provided");
-          for (const c of r.d.spec.template.spec.containers) {
-            c.env = c.env || [];
-            for (const pr of pairs) {
-              if (pr.endsWith("-")) {
-                c.env = c.env.filter((e) => e.name !== pr.slice(0, -1));
-                continue;
-              }
-              const i = pr.indexOf("=");
-              const k = pr.slice(0, i),
-                v = pr.slice(i + 1);
-              const ex = c.env.find((e) => e.name === k);
-              if (ex) {
-                ex.value = v;
-                delete ex.valueFrom;
-              } else c.env.push({ name: k, value: v });
-            }
-            if (!c.env.length) delete c.env;
-          }
-          save(cl, r.d, user);
-          return ok(`deployment.apps/${r.name} env updated`);
-        }
-        return fail(`error: unknown command "${what}" for "kubectl set" (image, env)`);
-      }
-      case "rollout":
-        return cmdRollout(cl, a, ns, w, user);
-      case "expose": {
-        const targets = parseTargets(a.pos.slice(1));
-        const t = targets[0];
-        if (!t || !t.type || !t.names[0])
-          return fail("error: You must provide one or more resources by argument or filename.");
-        if (t.type === "services" && flavor === "oc") return ocExposeRoute(cl, a, ns, t.names[0], user);
-        let selector,
-          port = U.first(a.flags.port);
-        if (t.type === "deployments") {
-          const d = cl.get("Deployment", ns, t.names[0]);
-          if (!d) return fail(`Error from server (NotFound): deployments.apps "${t.names[0]}" not found`);
-          selector = d.spec.selector.matchLabels;
-          port = port || (d.spec.template.spec.containers[0].ports || [])[0]?.containerPort;
-        } else if (t.type === "services") {
-          const s = cl.get("Service", ns, t.names[0]);
-          if (!s) return fail(`Error from server (NotFound): services "${t.names[0]}" not found`);
-          selector = s.spec.selector;
-          port = port || s.spec.ports[0].port;
-        } else if (t.type === "pods") {
-          const p = cl.pods.find((x) => x.ns === ns && x.name === t.names[0]);
-          if (!p) return fail(`Error from server (NotFound): pods "${t.names[0]}" not found`);
-          selector = p.labels;
-          port = port || (p.spec.containers[0].ports || [])[0]?.containerPort;
-        } else return fail(`error: cannot expose a ${t.raw}`);
-        if (!port)
-          return fail(
-            `error: couldn't find port via --port flag or introspection\nSee 'kubectl expose -h' for help and examples`,
+        if (r.status !== 200)
+          no(
+            `unable to read URL ${quoted(file)}, server reported ${r.status} ${r.statusText || { 401: "Unauthorized", 403: "Forbidden", 404: "Not Found" }[r.status] || ""}, status code=${r.status}`,
           );
-        const name = U.first(a.flags.name) || t.names[0];
-        const tp = U.first(a.flags["target-port"]);
-        const svc = {
-          apiVersion: "v1",
-          kind: "Service",
-          metadata: { name, namespace: ns, labels: Object.assign({}, selector) },
-          spec: {
-            type: U.first(a.flags.type) || "ClusterIP",
-            selector: Object.assign({}, selector),
-            ports: [
-              {
-                port: Number(port),
-                targetPort: tp ? (/^\d+$/.test(tp) ? Number(tp) : tp) : Number(port),
-                protocol: "TCP",
-              },
-            ],
-          },
-        };
-        try {
-          cl.apply(svc, ns, { create: true, user });
-        } catch (e) {
-          return fail(e.message);
-        }
-        return ok(`service/${name} exposed`);
-      }
-      case "patch": {
-        const targets = parseTargets(a.pos.slice(1));
-        const t = targets[0];
-        const kind = t && KIND_OF[t.type];
-        if (!kind) return fail("error: resource(s) were provided, but no name was specified");
-        const obj = cl.get(kind, KINDS[kind].ns ? ns : null, t.names[0]);
-        if (!obj) return fail(`Error from server (NotFound): ${t.type} "${t.names[0]}" not found`);
-        const raw = U.first(a.flags.p || a.flags.patch);
-        if (!raw || raw === true)
-          return fail("error: must specify --patch or --patch-file containing the contents of the patch");
-        let patch;
-        try {
-          patch = /^\s*\{/.test(raw) ? JSON.parse(raw) : Y.parse(raw);
-        } catch (e) {
-          return fail(`error: unable to parse "${raw}": ${e.message}`);
-        }
-        const merged = U.merge(obj, patch);
-        try {
-          const r = cl.apply(merged, ns, { user });
-          return ok(
-            r.endsWith("unchanged")
-              ? `${KINDS[kind].display}/${t.names[0]} patched (no change)`
-              : `${KINDS[kind].display}/${t.names[0]} patched`,
+        take(file, r.body);
+      } else {
+        const path = ctx.resolve(file);
+        if (!ctx.vfs.exists(path)) no(`the path ${quoted(file)} does not exist`);
+        if (!ctx.vfs.isDir(path))
+          take(
+            file,
+            x.file(file, file, (why) => no(`open ${file}: ${why}`)),
           );
-        } catch (e) {
-          return fail(e.message);
-        }
-      }
-      case "label": {
-        const targets = parseTargets([a.pos[1], a.pos[1] && a.pos[1].includes("/") ? null : a.pos[2]].filter(Boolean));
-        const t = targets[0];
-        if (!t || !t.type) return fail("error: resource(s) were provided, but no name was specified");
-        const kvs = a.pos.slice(a.pos[1].includes("/") ? 2 : 3);
-        let labels, apply;
-        if (t.type === "pods") {
-          const p = cl.pods.find((x) => x.ns === ns && x.name === t.names[0]);
-          if (!p) return fail(`Error from server (NotFound): pods "${t.names[0]}" not found`);
-          labels = p.labels;
-          apply = () => {};
-        } else if (t.type === "nodes") {
-          const n = cl.nodes.find((x) => x.name === t.names[0]);
-          if (!n) return fail(`Error from server (NotFound): nodes "${t.names[0]}" not found`);
-          labels = n.labels;
-          apply = () => cl.reconcile();
-        } else {
-          const kind = KIND_OF[t.type];
-          const obj = kind && cl.get(kind, KINDS[kind].ns ? ns : null, t.names[0]);
-          if (!obj) return fail(`Error from server (NotFound): ${t.type} "${t.names[0]}" not found`);
-          const c = U.clone(obj);
-          c.metadata.labels = c.metadata.labels || {};
-          labels = c.metadata.labels;
-          apply = () => cl.apply(c, ns, { user });
-        }
-        for (const kv of kvs) {
-          if (kv.endsWith("-")) {
-            delete labels[kv.slice(0, -1)];
-            continue;
-          }
-          const [k, v] = kv.split("=");
-          if (k in labels && labels[k] !== v && !a.flags.overwrite)
-            return fail(`error: '${k}' already has a value (${labels[k]}), and --overwrite is false`);
-          labels[k] = v;
-        }
-        apply();
-        return ok(`${SINGULAR[t.type] || t.type}/${t.names[0]} labeled`);
-      }
-      case "cordon":
-      case "uncordon":
-      case "drain": {
-        if (!a.pos[1])
-          return fail(`error: USAGE: ${verb} NODE [flags]\nSee 'kubectl ${verb} -h' for help and examples`);
-        if (!(cl.users[user] || {}).admin)
-          return fail(
-            `Error from server (Forbidden): nodes "${a.pos[1]}" is forbidden: User "${user}" cannot patch resource "nodes" in API group "" at the cluster scope`,
-          );
-        const n = cl.nodes.find((x) => x.name === a.pos[1]);
-        if (!n) return fail(`Error from server (NotFound): nodes "${a.pos[1]}" not found`);
-        if (verb === "uncordon") {
-          const was = n.cordoned;
-          n.cordoned = false;
-          cl.reconcile();
-          return ok(`node/${n.name} ${was ? "uncordoned" : "already uncordoned"}`);
-        }
-        const was = n.cordoned;
-        n.cordoned = true;
-        if (verb === "cordon") {
-          cl.reconcile();
-          return ok(`node/${n.name} ${was ? "already cordoned" : "cordoned"}`);
-        }
-        const sys = cl.systemPods.filter(
-          (p) =>
-            (p.node === n.name && p.name.startsWith("kube-proxy")) ||
-            (p.node === n.name && p.name.startsWith("aws-node")),
-        );
-        if (sys.length && !a.flags["ignore-daemonsets"])
-          return {
-            out: `node/${n.name} cordoned\nerror: unable to drain node "${n.name}" due to error: cannot delete DaemonSet-managed Pods (use --ignore-daemonsets to ignore): kube-system/${sys[0].name}, continuing command...\nThere are pending nodes to be drained:\n ${n.name}`,
-            code: 1,
+        else {
+          const all = [];
+          const walk = (dir, shown) => {
+            for (const c of ctx.vfs.children(dir).sort((a, b) => (a.name < b.name ? -1 : 1)))
+              if (c.dir) f.recursive && walk(c.path, `${shown}/${c.name}`);
+              else if (EXTENSION.test(c.name)) all.push([`${shown}/${c.name}`, c.path]);
           };
-        const victims = cl.pods.filter((p) => p.node === n.name);
-        cl.pods = cl.pods.filter((p) => p.node !== n.name);
-        cl.reconcile();
-        return ok(
-          [
-            `node/${n.name} cordoned`,
-            sys.length
-              ? `Warning: ignoring DaemonSet-managed Pods: ${sys.map((p) => "kube-system/" + p.name).join(", ")}`
-              : null,
-            ...victims.map((p) => `evicting pod ${p.ns}/${p.name}`),
-            ...victims.map((p) => `pod/${p.name} evicted`),
-            `node/${n.name} drained`,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
-      }
-      case "top": {
-        const what = TYPE_OF[a.pos[1]];
-        if (what === "nodes") {
-          return ok(
-            U.table(
-              ["NAME", "CPU(cores)", "CPU(%)", "MEMORY(bytes)", "MEMORY(%)"],
-              cl.nodes.map((n) => {
-                const u = cl.nodeAllocated(n);
-                const s = cl.nodeState(n);
-                if (!s.ready) return [n.name, "<unknown>", "<unknown>", "<unknown>", "<unknown>"];
-                const np =
-                  cl.pods.filter((p) => p.node === n.name).length +
-                  cl.systemPods.filter((p) => p.node === n.name).length;
-                const cpu = Math.round(u.cpu * 0.6 + 90 + np * 28 + (U.hash(n.name) % 40)),
-                  mem = Math.round(u.mem * 0.7 + 700 + np * 96 + (U.hash(n.name) % 300));
-                return [
-                  n.name,
-                  cpu + "m",
-                  Math.round((cpu / n.cpu) * 100) + "%",
-                  mem + "Mi",
-                  Math.round((mem / n.mem) * 100) + "%",
-                ];
-              }),
-            ),
-          );
+          walk(path, file.replace(/(.)\/+$/, "$1"));
+          if (!all.length) no(`error reading [${file}]: recognized file extensions are [.json .yaml .yml]`);
+          for (const [shown, p] of all) take(shown, ctx.vfs.read(p));
         }
-        if (what === "pods") {
-          const pods = cl.pods.filter((p) => allNs || p.ns === ns).filter((p) => cl.podStatus(p).display === "Running");
-          if (!pods.length) return ok(`No resources found in ${ns} namespace.`);
-          return ok(
-            U.table(
-              ["NAME", "CPU(cores)", "MEMORY(bytes)"],
-              pods.map((p) => {
-                const r = cl.podRequests(p.spec);
-                return [
-                  p.name,
-                  Math.round((r.cpu || 50) * 0.4 + (U.hash(p.name) % 9)) + "m",
-                  Math.round((r.mem || 64) * 0.55 + (U.hash(p.name) % 13)) + "Mi",
-                ];
-              }),
-            ),
-          );
-        }
-        return fail('error: unknown command "' + (a.pos[1] || "") + '" for "kubectl top" (nodes, pods)');
       }
-      case "wait": {
-        const cond = U.first(a.flags.for) || "";
-        const t = parseTargets(a.pos.slice(1))[0];
-        if (!t || !t.names[0]) return fail("error: resource name may not be empty");
-        if (t.type === "deployments") {
-          if (!cl.get("Deployment", ns, t.names[0]))
-            return fail(`Error from server (NotFound): deployments.apps "${t.names[0]}" not found`);
-          return cl.healthy(ns, t.names[0])
-            ? ok(`deployment.apps/${t.names[0]} condition met`)
-            : fail(`error: timed out waiting for the condition on deployments/${t.names[0]}`);
-        }
-        if (t.type === "pods") {
-          const p = cl.pods.find((x) => x.ns === ns && x.name === t.names[0]);
-          if (!p) return fail(`Error from server (NotFound): pods "${t.names[0]}" not found`);
-          return cl.podStatus(p, true).ready
-            ? ok(`pod/${p.name} condition met`)
-            : fail(`error: timed out waiting for the condition on pods/${p.name}`);
-        }
-        return fail(`error: wait for ${cond} on ${t.raw} is not supported in this simulator`);
-      }
-      case "cluster-info":
-        return ok(
-          `Kubernetes control plane is running at ${cl.server}\nCoreDNS is running at ${cl.server}/api/v1/namespaces/kube-system/services/kube-dns:dns/proxy\n\nTo further debug and diagnose cluster problems, use 'kubectl cluster-info dump'.`,
-        );
-      case "auth": {
-        if (a.pos[1] !== "can-i") return fail('error: unknown command "' + (a.pos[1] || "") + '" for "kubectl auth"');
-        const res = TYPE_OF[a.pos[3]] || a.pos[3];
-        const denied = canAccess(cl, user, res, res === "nodes" ? null : ns);
-        return denied ? { out: "no", code: 1 } : ok("yes");
-      }
-      case "port-forward":
-        return IG.portForward(ctx, cl, ns, a.pos[1], a.pos.slice(2), findPod);
-      default:
-        return fail(
-          `error: unknown command "${verb}" for "${flavor}"\n\nDid you mean this?\n\t${["get", "describe", "logs", "apply", "delete", "scale", "rollout", "exec", "edit", "create"].find((x) => x[0] === verb[0]) || "get"}`,
-        );
     }
+    return out;
   }
 
-  function cmdConfig(a, w) {
-    const sub = a.pos[1];
-    const k = w.kube;
-    switch (sub) {
-      case "current-context":
-        return k.current ? ok(k.current) : fail("error: current-context is not set");
-      case "get-contexts":
-        return ok(
-          U.table(
-            ["CURRENT", "NAME", "CLUSTER", "AUTHINFO", "NAMESPACE"],
-            Object.entries(k.contexts).map(([n, c]) => [
-              n === k.current ? "*" : "",
-              n,
-              c.cluster,
-              c.user,
-              c.namespace || "",
-            ]),
-          ),
-        );
-      case "use-context": {
-        const n = a.pos[2];
-        if (!n) return fail("error: Unexpected args: []\nSee 'kubectl config use-context -h' for help and examples");
-        if (!k.contexts[n]) return fail(`error: no context exists with the name: "${n}"`);
-        k.current = n;
-        return ok(`Switched to context "${n}".`);
-      }
-      case "set-context": {
-        const n = a.flags.current ? k.current : a.pos[2];
-        if (!n || !k.contexts[n]) return fail("error: current-context is not set");
-        const ns = U.first(a.flags.namespace || a.flags.n);
-        if (ns) k.contexts[n].namespace = ns;
-        return ok(`Context "${n}" modified.`);
-      }
-      case "view":
-        return ok(
-          Y.stringify({
-            "apiVersion": "v1",
-            "kind": "Config",
-            "clusters": Object.values(k.contexts).map((c) => ({
-              cluster: {
-                "server": w.clusters[c.cluster] ? w.clusters[c.cluster].server : "",
-                "certificate-authority-data": "DATA+OMITTED",
-              },
-              name: c.cluster,
-            })),
-            "contexts": Object.entries(k.contexts).map(([n, c]) => ({
-              context: { cluster: c.cluster, namespace: c.namespace, user: c.user },
-              name: n,
-            })),
-            "current-context": k.current || "",
-            "users": [...new Set(Object.values(k.contexts).map((c) => c.user))].map((u) => ({
-              name: u,
-              user: { token: "REDACTED" },
-            })),
-          }).trimEnd(),
-        );
-      default:
-        return fail(
-          'error: unknown command "' +
-            (sub || "") +
-            '" for "kubectl config"\nAvailable: current-context, get-contexts, use-context, set-context, view',
-        );
-    }
-  }
-
-  const EXPLAIN = {
-    "deployment":
-      "KIND:     Deployment\nVERSION:  apps/v1\n\nDESCRIPTION:\n     Deployment enables declarative updates for Pods and ReplicaSets.\n\nFIELDS:\n   apiVersion\t<string>\n   kind\t<string>\n   metadata\t<Object>\n   spec\t<Object>\n     Specification of the desired behavior of the Deployment.",
-    "deployment.spec":
-      "FIELDS:\n   replicas\t<integer>\n     Number of desired pods. Defaults to 1.\n   selector\t<Object> -required-\n     Label selector for pods. Must match the pod template's labels.\n   template\t<Object> -required-\n     Template describes the pods that will be created.\n   strategy\t<Object>\n     The deployment strategy to use to replace existing pods with new ones.",
-    "deployment.spec.replicas":
-      "FIELD:    replicas <integer>\n\nDESCRIPTION:\n     Number of desired pods. This is a pointer to distinguish between explicit\n     zero and not specified. Defaults to 1.",
-    "service":
-      "KIND:     Service\nVERSION:  v1\n\nFIELDS:\n   spec\t<Object>\n     selector\t<map[string]string>  Route service traffic to pods with label keys and values matching this selector.\n     ports\t<[]Object>  The list of ports that are exposed by this service.\n     type\t<string>  ClusterIP (default), NodePort, LoadBalancer, ExternalName.",
-    "service.spec.ports.targetport":
-      "FIELD:    targetPort <IntOrString>\n\nDESCRIPTION:\n     Number or name of the port to access on the pods targeted by the service.\n     If this is a string, it will be looked up as a named port in the target\n     Pod's container ports. If not specified, the value of the 'port' field is used.",
-    "pod":
-      "KIND:     Pod\nVERSION:  v1\n\nDESCRIPTION:\n     Pod is a collection of containers that can run on a host.",
-    "pod.spec.imagepullsecrets":
-      "FIELD:    imagePullSecrets <[]LocalObjectReference>\n\nDESCRIPTION:\n     ImagePullSecrets is an optional list of references to secrets in the same\n     namespace to use for pulling any of the images used by this PodSpec.",
-  };
-  function explain(p) {
-    if (!p)
-      return IG.t("You must specify the type of resource to explain. 例: kubectl explain deployment.spec.replicas");
-    const key = p
-      .toLowerCase()
-      .replace(/^deployments?/, "deployment")
-      .replace(/^svc|^services?/, "service")
-      .replace(/^pods?/, "pod")
-      .replace(/\.template\.spec/, "");
-    return (
-      EXPLAIN[key] ||
-      EXPLAIN[key.split(".").slice(0, 2).join(".")] ||
-      IG.t(
-        `ℹ このシミュレータに "{0}" の説明は収録されていません。実環境では kubectl explain {1} で API スキーマを確認できます。`,
-        { 0: p, 1: p },
-      )
+  /* ================================================================ which objects */
+  const EVERY =
+    "pods,replicationcontrollers,services,daemonsets,deployments,replicasets,statefulsets,horizontalpodautoscalers,cronjobs,jobs";
+  const EXAMPLES =
+    "You must provide one or more resources by argument or filename.\nExample resource specifications include:\n   '-f rsrc.yaml'\n   '--filename=rsrc.json'\n   '<resource> <name>'\n   '<resource>'";
+  /** Kinds that are only a question to the API server: there is nothing to list. */
+  const ASKED = /^(Binding|TokenReview|(Local|Self)?Subject\w+Reviews?)$/;
+  /** The kind that a word means, or an error. */
+  function kindOf(x, word) {
+    const K = PLURALS[plural(word)];
+    if (K && (!K.openshift || (x.cl && x.cl.openshift))) return K;
+    const [type, ...group] = String(word).split(".");
+    return no(
+      `the server doesn't have a resource type ${quoted(type)}${group.length ? ` in group ${quoted(group.join("."))}` : ""}`,
     );
   }
-
-  function helpText(flavor) {
-    const n = flavor;
-    return `${n} controls the ${flavor === "oc" ? "OpenShift" : "Kubernetes"} cluster manager (simulated subset).
-
-Basic Commands:
-  get           Display one or many resources
-  describe      Show details of a specific resource
-  create        Create a resource (deployment, configmap, secret, namespace, service)
-  apply         Apply a configuration to a resource by file name (-f)
-  delete        Delete resources by file names or resources and names
-  edit          Edit a resource in the editor
-  expose        Expose a deployment as a service${flavor === "oc" ? " / a service as a route" : ""}
-  run           Run a pod (--rm -it ... -- sh for one-off checks)
-
-Deploy Commands:
-  rollout       status | history | undo | restart
-  scale         Set a new size for a deployment
-  set           image | env
-
-Troubleshooting:
-  logs          Print the logs for a container in a pod
-  exec          Execute a command in a container (exec -it POD -- sh)
-  attach        Attach to a running container
-  cp            Copy files to and from containers
-  debug         Add a container with tools to a running pod
-  port-forward  Forward local ports to a pod
-  top           Display resource usage (nodes | pods)
-  explain       Get documentation for a resource
-
-Cluster Management:
-  cordon / uncordon / drain    Node maintenance
-  config        current-context | get-contexts | use-context | set-context --current --namespace=NS
-${
-  flavor === "oc"
-    ? `
-OpenShift:
-  login / logout / whoami / project / projects / new-project / new-app / status
-  adm policy add-scc-to-user <scc> -z <serviceaccount>
-`
-    : ""
-}
-Global flags: -n NAMESPACE, -A, -o wide|yaml|json|name|jsonpath=..., -l key=value`;
-  }
-
-  /* ------------------------------------------------------------ oc */
-  function ocExposeRoute(cl, a, ns, svcName, user) {
-    const svc = cl.get("Service", ns, svcName);
-    if (!svc) return fail(`Error from server (NotFound): services "${svcName}" not found`);
-    const name = U.first(a.flags.name) || svcName;
-    const r = {
-      apiVersion: "route.openshift.io/v1",
-      kind: "Route",
-      metadata: { name, namespace: ns, labels: Object.assign({}, svc.metadata.labels) },
-      spec: { to: { kind: "Service", name: svcName } },
-    };
-    if (a.flags.hostname) r.spec.host = U.first(a.flags.hostname);
-    if (a.flags.port)
-      r.spec.port = {
-        targetPort: /^\d+$/.test(U.first(a.flags.port)) ? Number(U.first(a.flags.port)) : U.first(a.flags.port),
+  const notFound = (x, K, ns, name) =>
+    refusal(
+      "NotFound",
+      K.ns && !x.cl.get("Namespace", null, ns) ? `namespaces "${ns}" not found` : `${K.full} "${name}" not found`,
+    );
+  /** The fields that can stand in --field-selector, by kind; the others only know the name and the namespace. */
+  const FIELDS = {
+    Pod: "spec.nodeName spec.restartPolicy spec.schedulerName spec.serviceAccountName spec.hostNetwork status.phase status.podIP status.nominatedNodeName",
+    Event:
+      "involvedObject.kind involvedObject.namespace involvedObject.name involvedObject.uid involvedObject.apiVersion involvedObject.resourceVersion involvedObject.fieldPath reason reportingComponent source type",
+    Node: "spec.unschedulable",
+    Secret: "type",
+    Namespace: "status.phase",
+    Service: "spec.clusterIP spec.type",
+    ReplicationController: "status.replicas",
+    ReplicaSet: "status.replicas",
+    Job: "status.successful",
+    CertificateSigningRequest: "spec.signerName",
+  };
+  /** What --field-selector asks for: a test for an object. */
+  function fieldTest(K, text, label) {
+    const own = (FIELDS[K.kind] || "").split(" ").filter(Boolean);
+    const wrong = (why) =>
+      refusal(
+        "BadRequest",
+        `Unable to find "${K.group}/${K.version}, Resource=${K.plural}" that match label selector ${quoted(label)}, field selector ${quoted(text)}: ${why}`,
+      );
+    const tests = text.split(",").map((part) => {
+      const m = /^([^!=]+)(!=|==?)(.*)$/.exec(part);
+      if (!m) no(`invalid selector: '${text}'; can't understand '${part}'`);
+      const [, field, op, want] = m;
+      if (!/^metadata\.(name|namespace)$/.test(field) && !own.includes(field))
+        throw wrong(
+          own.length || !K.group
+            ? `field label not supported: ${field}`
+            : `${quoted(field)} is not a known field selector: only "metadata.name", "metadata.namespace"`,
+        );
+      return (o) => {
+        let v = field.split(".").reduce((at, k) => (at === undefined || at === null ? at : at[k]), o);
+        if (field === "source") v = (o.source || {}).component;
+        if (v === undefined || v === null) v = /unschedulable|hostNetwork/.test(field) ? false : "";
+        return (String(v) === want) === (op !== "!=");
       };
+    });
+    return (o) => tests.every((t) => t(o));
+  }
+  /** What --selector asks for: a test for an object. */
+  function labelTest(K, text, fields) {
+    let sel;
     try {
-      cl.apply(r, ns, { create: true, user });
+      sel = selectorOf(text);
     } catch (e) {
-      return fail(e.message);
+      throw refusal(
+        "BadRequest",
+        `Unable to find "${K.group}/${K.version}, Resource=${K.plural}" that match label selector ${quoted(text)}, field selector ${quoted(fields)}: ${e.message}`,
+      );
     }
-    return ok(`route.route.openshift.io/${name} exposed`);
+    return (o) => selects(sel, (o.metadata || {}).labels || {});
+  }
+  /** The objects of a kind that a list shows, with the rights and the warnings of the API server. */
+  function listed(x, K, ns, label = "", fields = "") {
+    const space = K.ns ? ns : null;
+    if (ASKED.test(K.kind))
+      throw refusal("MethodNotAllowed", "the server does not allow this method on the requested resource");
+    if (K.kind !== "Project") allow(x, "list", K, space);
+    if (K.kind === "Endpoints") x.warn("v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice");
+    if (K.kind === "ComponentStatus") x.warn("v1 ComponentStatus is deprecated in v1.19+");
+    let all = x.cl.every(K.kind, space);
+    if (label) all = all.filter(labelTest(K, label, fields));
+    if (fields) all = all.filter(fieldTest(K, fields, label));
+    if (K.kind === "Project") {
+      const mine = x.cl.projectsFor(x.who);
+      all = all.filter((o) => mine.includes(o.metadata.name));
+    }
+    if (K.kind === "Event") {
+      const key = (o) => `${o.metadata.namespace}/${o.metadata.name}`;
+      all.sort((a, b) => (key(a) < key(b) ? -1 : 1));
+    }
+    return all;
+  }
+  /** The objects that the words and options of a command mean.
+   * opt: {every: a type alone means all of it, need: more rights that one object needs, raw: only read the manifests}
+   * Returns {items: [{K, ns, name, o, file, doc}], errors, single, kinds}. Stops when kubectl cannot even ask. */
+  function objects(x, words, opt = {}) {
+    const { f, cl } = x;
+    const everywhere = !!f["all-namespaces"];
+    const label = f.selector || "";
+    const fields = f["field-selector"] || "";
+    const errors = [];
+    const items = [];
+    let args = words.slice();
+    if (args.length > 1) {
+      const types = [...new Set(args[0].split(","))];
+      if (types.length > 1) args = types.flatMap((t) => args.slice(1).map((n) => `${t}/${n}`));
+    }
+    const slashes = args.filter((a) => a.includes("/")).length;
+    if (slashes && slashes < args.length)
+      no(
+        `there is no need to specify a resource type as a separate argument when passing arguments in resource/name form (e.g. '${x.flavor} get resource/<resource_name>' instead of '${x.flavor} get resource resource/<resource_name>'`,
+      );
+    const pairs = slashes
+      ? args.map((s) => {
+          const seg = s.split("/");
+          if (seg.length > 2) no("arguments in resource/name form may not have more than one slash");
+          if (!seg[0] || !seg[1] || seg[0].includes(","))
+            no("arguments in resource/name form must have a single resource and name");
+          return seg;
+        })
+      : [];
+    const types =
+      !slashes && args.length
+        ? [...new Set(args[0].split(",").flatMap((t) => (t.toLowerCase() === "all" ? EVERY.split(",") : [t])))]
+        : [];
+    const names = slashes ? [] : args.slice(1);
+    const files = (f.filename || []).length > 0 || f.kustomize !== undefined;
+    if (f.all && (label || fields)) no("setting 'all' parameter but found a non empty selector. ");
+    const one = (K, ns, name, more = {}) => {
+      try {
+        allow(x, "get", K, ns, name);
+        const o = cl.object(K.kind, K.ns ? ns : null, name);
+        if (!o) throw notFound(x, K, ns, name);
+        if (K.kind === "Endpoints")
+          x.warn("v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice");
+        items.push(Object.assign({ K, ns: K.ns ? ns : null, name, o }, more));
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        errors.push(e);
+      }
+    };
+    if (files) {
+      if (types.length)
+        no("when paths, URLs, or stdin is provided as input, you may not specify resource arguments as well");
+      if (pairs.length)
+        no("resource/name arguments cannot be provided when paths, URLs, or stdin is provided as input");
+      const docs = documents(x, errors);
+      for (const { file, doc } of docs) {
+        let K;
+        try {
+          K = cl.kindOf(doc, { file });
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          errors.push(e);
+          continue;
+        }
+        const md = doc.metadata || {};
+        if (label && !selects(selectorOf(label), md.labels || {})) continue;
+        const ns = K.ns ? md.namespace || x.ns : null;
+        if (K.ns && f.namespace && md.namespace && md.namespace !== f.namespace)
+          no(
+            `the namespace from the provided object "${md.namespace}" does not match the namespace "${f.namespace}". You must pass '--namespace=${md.namespace}' to perform this operation.`,
+          );
+        if (opt.raw) items.push({ K, ns, name: md.name || "", o: null, file, doc });
+        else one(K, ns, md.name, { file, doc });
+      }
+      return { items, errors, single: docs.length === 1, kinds: [...new Set(items.map((i) => i.K))] };
+    }
+    if (f.all || label || fields || (opt.every && types.length && !names.length)) {
+      if (names.length) no("name cannot be provided when a selector is specified");
+      if (pairs.length) no("selectors and the all flag cannot be used when passing resource/name arguments");
+      if (!types.length) no("at least one resource must be specified to use a selector");
+      const kinds = types.map((t) => kindOf(x, t));
+      for (const K of kinds)
+        try {
+          for (const o of listed(x, K, everywhere ? null : x.ns, label, fields))
+            items.push({ K, ns: o.metadata.namespace || null, name: o.metadata.name, o });
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          errors.push(e);
+        }
+      return { items, errors, single: false, kinds, listed: true };
+    }
+    if (pairs.length || names.length) {
+      const all = pairs.length
+        ? pairs.map(([t, n]) => [kindOf(x, t), n])
+        : (types.length > 1 ? no("you must specify only one resource") : names).map((n) => [kindOf(x, types[0]), n]);
+      if (everywhere && all.some(([K]) => K.ns)) no("a resource cannot be retrieved by name across all namespaces");
+      for (const [K, name] of all) one(K, x.ns, name);
+      return { items, errors, single: all.length === 1, kinds: [...new Set(all.map(([K]) => K))] };
+    }
+    for (const t of types) kindOf(x, t);
+    return no(types.length ? "resource(s) were provided, but no name was specified" : EXAMPLES);
+  }
+  /** One object that a command wants by its name ("deploy/web"), as it is; stops when it is not there. */
+  function theOne(x, word, more = []) {
+    const found = objects(Object.assign(Object.create(x), { f: { namespace: x.f.namespace } }), [word, ...more]);
+    if (found.errors.length) throw found.errors[0];
+    return found.items[0];
+  }
+  /** Tells what went wrong, one error alone in its own words, several one below the other. Returns the exit code. */
+  function tell(x, errors) {
+    for (const e of errors) x.err(((errors.length > 1 && e.many) || e.message) + "\n");
+    return errors.length ? 1 : 0;
   }
 
-  function oc(argv, ctx) {
-    const w = ctx.world;
-    const a = U.args(argv, VF);
-    const verb = a.pos[0];
-    const ocp = Object.values(w.clusters).find((c) => c.openshift);
-    const context = w.context();
-    const cl = w.currentCluster();
-    switch (verb) {
-      case "login": {
-        const server = a.pos[1] || U.first(a.flags.server || a.flags.s);
-        let target = ocp;
-        if (server)
-          target = Object.values(w.clusters).find(
-            (c) =>
-              c.server.replace(/\/$/, "") === server.replace(/\/$/, "") ||
-              c.apiHost() === server.replace(/^https?:\/\//, "").replace(/:\d+$/, ""),
+  /* ================================================================ -o */
+  const CHANGED =
+    "go-template,go-template-file,json,jsonpath,jsonpath-as-json,jsonpath-file,kyaml,name,template,templatefile,yaml";
+  /** What -o and --template ask for: {is, arg}. Files are read. */
+  function formatOf(x, list) {
+    const got = P.format(x.f.output, x.f.template, list);
+    const file = /^(.*?)-?file$/.exec(got.is);
+    if (!file) return got;
+    const what = { "jsonpath": "template", "custom-columns": "columns" }[file[1]] || "template";
+    const text = x.file(got.arg, got.arg, (why) => no(`error reading ${what} ${got.arg}, open ${got.arg}: ${why}`));
+    return { is: file[1], arg: file[1] === "custom-columns" ? columnsOf(text) : text };
+  }
+  /** A file for -o custom-columns-file: the names in the first line, the paths in the second. */
+  function columnsOf(text) {
+    const [heads = [], paths = []] = text.split("\n").map((l) => l.trim().split(/\s+/).filter(Boolean));
+    return heads.map((h, i) => `${h}:${paths[i] || ""}`).join(",");
+  }
+  /** An object in one of the formats. own: its keys stand in the order in which kubectl makes them. */
+  function written(o, { is, arg }, own = false) {
+    if (is === "json") return P.json(o, own);
+    if (is === "yaml") return P.yaml(o);
+    if (is === "kyaml") return P.kyaml(o);
+    if (is === "jsonpath") return P.jsonpath(arg, o);
+    if (is === "jsonpath-as-json") return P.jsonpath(arg, o, true);
+    return P.template(arg, o);
+  }
+  /** Says what has happened to an object ("deployment.apps/web scaled"), or shows it with -o. */
+  const formatted = (x) => (x.format = x.format || formatOf(x, CHANGED));
+  function done(x, K, o, what, { own = false, dry = x.dry } = {}) {
+    const { is } = formatted(x);
+    const label = `${K.display}/${o.metadata.name}`;
+    if (is === "name") x.say(label + "\n");
+    else if (!is) x.say(`${label} ${what}${dry ? (dry === "server" ? " (server dry run)" : " (dry run)") : ""}\n`);
+    else {
+      if (is === "yaml" && x.written) x.say("---\n");
+      x.written = (x.written || 0) + 1;
+      x.say(written(o, x.format, own));
+    }
+  }
+  /** --dry-run: "", "client" or "server". */
+  function dryOf(x) {
+    const v = x.f["dry-run"];
+    if (v === undefined || v === "none") return "";
+    if (v === "client" || v === "server") return v;
+    if (v === "unchanged") {
+      x.log("W", "helpers.go:714", "--dry-run is deprecated and can be replaced with --dry-run=client.");
+      return "client";
+    }
+    const is = /^(1|t|true)$/i.test(v) ? "client" : /^(0|f|false)$/i.test(v) ? "none" : "";
+    if (!is) no(`Invalid dry-run value (${v}). Must be "none", "server", or "client".`);
+    x.log(
+      "W",
+      "helpers.go:704",
+      `--dry-run=${v} is deprecated (boolean value) and can be replaced with --dry-run=${is}.`,
+    );
+    return is === "none" ? "" : is;
+  }
+
+  /* ================================================================ get */
+  const COMMANDS = {};
+  /** Sorts objects by a field: numbers and amounts by their size, texts as people count. */
+  function sortedBy(list, path) {
+    const steps = P.relaxed(path);
+    const keyed = list.map((o) => ({ o, v: P.find(steps, o)[0] }));
+    if (list.length && keyed.every((k) => k.v === undefined)) return null;
+    const size = (v) => (typeof v === "string" && IG.kinds.AMOUNT.test(v) ? IG.policy.amount(v) : v);
+    const none = (v) => v === undefined || v === null;
+    return keyed
+      .sort((a, b) => {
+        if (none(a.v) || none(b.v)) return none(a.v) && none(b.v) ? 0 : none(a.v) ? -1 : 1;
+        const [p, q] = [size(a.v), size(b.v)];
+        if (typeof p === "number" && typeof q === "number") return p - q;
+        return P.natural(String(a.v), String(b.v)) || 0;
+      })
+      .map((k) => k.o);
+  }
+  /** The tables of `get`: one for every kind. Returns what is written. */
+  function tablesOf(x, parts, o) {
+    const shown = x.shown();
+    let out = "";
+    for (const { K, list } of parts) {
+      if (!list.length) continue;
+      const rows = P.rowsOf(
+        K.kind,
+        list,
+        shown,
+        Object.assign({}, o, { prefix: o.kinds ? K.display + "/" : "", namespaces: o.everywhere && K.ns }),
+      );
+      out += (out && o.heads !== false ? "\n" : "") + P.table(rows) + "\n";
+    }
+    return out;
+  }
+  function raw(x) {
+    const { f, pos } = x;
+    if (pos.length) no("arguments may not be passed when --raw is specified");
+    if (f.watch || f["watch-only"] || f.selector)
+      no("--raw may not be specified with other flags that filter the server request or alter the output");
+    if (f.output) no("--raw and --output are mutually exclusive");
+    if (!/^\/|^https?:/.test(f.raw))
+      no(`--raw must be a valid URL path: parse ${quoted(f.raw)}: invalid URI for request`);
+    const cl = x.connect();
+    const r = cl.apiAnswer(f.raw.replace(/^https?:\/\/[^/]+/, ""), x.who);
+    if (r.reason) throw refusal(r.reason, r.message);
+    if (r.http) {
+      if (r.http.status < 400) return x.say(r.http.body);
+      throw r.http.status === 404
+        ? refusal("NotFound", "the server could not find the requested resource")
+        : refusal(
+            "InternalError",
+            "an error on the server (" + quoted(r.http.body.trim()) + ") has prevented the request from succeeding",
           );
-        // no server given and no OpenShift cluster here: oc tries its default, https://localhost:8443
-        if (!target && !server)
-          return fail(
-            "error: dial tcp 127.0.0.1:8443: connect: connection refused - verify you have provided the correct host and port and that the server is currently running.",
+    }
+    if (typeof r.body === "string") return x.say(r.body);
+    return x.say(/^\/version/.test(f.raw) ? JSON.stringify(r.body, null, 2) : JSON.stringify(r.body) + "\n");
+  }
+  /** Looks again every second and lets `look` tell what is new, until it says "end" or nothing happens any more: at
+   * most `most` seconds, or `quiet` seconds without news. */
+  function watch(x, look, { most = 120, quiet = 25 } = {}) {
+    const { sh } = x;
+    const limited = sh.deadline !== Infinity;
+    if (sh.job) return sh.pass(Infinity);
+    for (let s = 0, still = 0; limited || (s < most && still < quiet); s++) {
+      x.pass(1000);
+      const news = look();
+      if (news === "end") return undefined;
+      still = news ? 0 : still + 1;
+    }
+    x.err(IG.t("ℹ 変化が止まったので、ここで Ctrl+C を押した扱いにしました（本物は待ち続けます）。\n"));
+    return undefined;
+  }
+  COMMANDS.get = (x) => {
+    const { f, pos } = x;
+    if (f.raw !== undefined) return raw(x);
+    const see = f.watch || f["watch-only"];
+    const files = (f.filename || []).length || f.kustomize !== undefined;
+    if (!pos.length && !files) {
+      x.err(
+        `You must specify the type of resource to get. Use "${x.flavor} api-resources" for a complete list of supported resources.\n\n`,
+      );
+      return usage(
+        x,
+        `Required resource not specified.\nUse "${x.flavor} explain <resource>" for a detailed description of that resource (e.g. ${x.flavor} explain pods).`,
+      );
+    }
+    if (f["show-labels"] && f.output && f.output !== "wide")
+      no(`--show-labels option cannot be used with ${f.output} printer`);
+    if (see && f["sort-by"]) x.err("warning: --watch requested, --sort-by will be ignored for watch events received\n");
+    const cl = x.connect();
+    const found = objects(x, pos, { every: true });
+    let { errors } = found;
+    if (f["ignore-not-found"]) errors = errors.filter((e) => e.reason !== "NotFound");
+    let { items } = found;
+    const table = !f.output && !f.template ? true : f.output === "wide";
+    if (found.single && errors.length) return tell(x, errors);
+    if (see && found.kinds.length > 1) no("you may only specify a single resource type");
+    const by = f["sort-by"];
+    if (f.subresource && f.subresource !== "status") {
+      if (f.subresource !== "scale") throw refusal("NotFound", "the server could not find the requested resource");
+      items = items.map((i) => Object.assign({}, i, { o: scaleOf(i) }));
+    }
+    if (!table) {
+      const format = formatOf(x);
+      let list = items.map((i) => i.o);
+      if (by && list.length)
+        list =
+          sortedBy(list, by) ||
+          no(
+            `couldn't find any field with path ${quoted(`{.${by.replace(/^\{?\.?|\}$/g, "")}}`)} in the list of objects`,
           );
-        if (!target)
-          return fail(
-            `error: dial tcp: lookup ${String(server)
-              .replace(/^https?:\/\//, "")
-              .replace(
-                /:\d+$/,
-                "",
-              )}: no such host - verify you have provided the correct host and port and that the server is currently running.`,
+      if (!list.length && f["ignore-not-found"]) return tell(x, errors);
+      if (format.is === "name")
+        for (const o of list) x.say(`${kindOf(x, KINDS[o.kind].full).display}/${o.metadata.name}\n`);
+      else if (format.is === "custom-columns") x.say(P.customColumns(format.arg, list, !f["no-headers"]));
+      else
+        x.say(
+          written(
+            found.single && list.length === 1
+              ? list[0]
+              : { apiVersion: "v1", items: list, kind: "List", metadata: { resourceVersion: "" } },
+            format,
+          ),
+        );
+      if (see) sh(x);
+      return tell(x, errors);
+    }
+    // objects of one kind that follow each other share a table
+    const parts = [];
+    for (const i of items) {
+      const last = parts[parts.length - 1];
+      if (last && last.K === i.K) last.list.push(i.o);
+      else parts.push({ K: i.K, list: [i.o] });
+    }
+    const kinds = found.listed ? found.kinds : [...new Set(items.map((i) => i.K))];
+    const o = {
+      wide: f.output === "wide",
+      everywhere: !!f["all-namespaces"],
+      labels: (f["label-columns"] || []).filter(Boolean),
+      showLabels: !!f["show-labels"],
+      kinds: kinds.length > 1 || !!f["show-kind"],
+      heads: f["no-headers"] ? false : undefined,
+    };
+    let empty = false;
+    if (by && items.length) {
+      if (kinds.length > 1)
+        no(
+          `couldn't find any field with path ${quoted(`{.${by.replace(/^\{?\.?|\}$/g, "")}}`)} in the list of objects`,
+        );
+      const list = sortedBy(
+        items.map((i) => i.o),
+        by,
+      );
+      if (list) parts[0] = { K: parts[0].K, list };
+      else empty = true;
+    }
+    const text = empty || f["watch-only"] ? "" : f.subresource === "scale" ? scales(x, parts) : tablesOf(x, parts, o);
+    x.say(f["server-print"] === false && !o.wide ? plainTable(x, parts, o) : text);
+    if (see) {
+      const row = (list) =>
+        new Map(
+          list.map((y) => [
+            `${y.metadata.namespace}/${y.metadata.name}`,
+            P.rowsOf(kinds[0].kind, [y], x.shown(), {
+              wide: o.wide,
+              labels: o.labels,
+              showLabels: o.showLabels,
+              namespaces: o.everywhere && kinds[0].ns,
+              heads: false,
+            })[0],
+          ]),
+        );
+      const [K] = kinds;
+      const head = P.rowsOf(
+        K.kind,
+        items.map((i) => i.o),
+        x.shown(),
+        Object.assign({}, o, { heads: undefined, namespaces: o.everywhere && K.ns }),
+      );
+      const width = head[0].map((_, c) => Math.max(...head.map((r) => r[c].length)) + 3);
+      const only = pos.length > 1 || /\//.test(pos[0] || "") ? new Set(items.map((i) => i.name)) : null;
+      const again = () =>
+        row(
+          listed(x, K, o.everywhere ? null : x.ns, f.selector, f["field-selector"]).filter(
+            (y) => !only || only.has(y.metadata.name),
+          ),
+        );
+      let headed = !!text || o.heads === false;
+      const line = (cells) =>
+        cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(Math.max(width[i], c.length + 3)))).join("") + "\n";
+      // the age alone is no news
+      const AGE = head[0].indexOf("AGE");
+      const RESTARTS = head[0].indexOf("RESTARTS");
+      const plain = (cells) =>
+        cells.map((c, i) => (i === AGE ? "" : i === RESTARTS ? c.replace(/ \(.*/, "") : c)).join("\t");
+      let before = row(items.map((i) => i.o));
+      if (f["watch-only"]) before = again();
+      watch(x, () => {
+        const now = again();
+        let news = false;
+        for (const [name, cells] of now)
+          if (!before.has(name) || plain(before.get(name)) !== plain(cells)) {
+            if (!headed) x.say(line(head[0]));
+            headed = true;
+            x.say(line(cells));
+            news = true;
+          }
+        for (const [name, cells] of before)
+          if (!now.has(name)) {
+            x.say(line(cells));
+            news = true;
+          }
+        before = now;
+        return news;
+      });
+      return 0;
+    }
+    if (!x.said && !errors.length && !f["ignore-not-found"])
+      x.err(
+        o.everywhere || kinds.some((K) => !K.ns)
+          ? "No resources found\n"
+          : `No resources found in ${x.ns} namespace.\n`,
+      );
+    if (cl.openshift && errors.some((e) => e.reason === "Forbidden")) return tell(x, errors);
+    return tell(x, errors);
+  };
+  /** -w with -o: the objects again whenever they change; here only once. */
+  const sh = (x) => watch(x, () => false);
+  /** The table of --server-print=false: what kubectl knows by itself. */
+  const plainTable = (x, parts, o) =>
+    parts
+      .map(({ K, list }) => {
+        const age = x.shown().age;
+        const rows = list.map((y) =>
+          (o.everywhere && K.ns ? [y.metadata.namespace] : []).concat(y.metadata.name, age(y)),
+        );
+        if (o.heads !== false) rows.unshift((o.everywhere && K.ns ? ["NAMESPACE"] : []).concat("NAME", "AGE"));
+        return P.table(rows) + "\n";
+      })
+      .join("\n");
+  /** The subresource scale of an object. */
+  function scaleOf({ K, o }) {
+    if (!/^(Deployment|ReplicaSet|StatefulSet|ReplicationController)$/.test(K.kind))
+      throw refusal("NotFound", "the server could not find the requested resource");
+    const { creationTimestamp, name, namespace, resourceVersion, uid } = o.metadata;
+    return {
+      apiVersion: "autoscaling/v1",
+      kind: "Scale",
+      metadata: { creationTimestamp, name, namespace, resourceVersion, uid },
+      spec: { replicas: o.spec.replicas === undefined ? 1 : o.spec.replicas },
+      status: { replicas: (o.status || {}).replicas || 0, selector: P.selector(o.spec.selector) },
+    };
+  }
+  const scales = (x, parts) =>
+    P.table(
+      [["NAME", "DESIRED", "AVAILABLE", "AGE"]].concat(
+        parts.flatMap(({ list }) =>
+          list.map((o) => [o.metadata.name, String(o.spec.replicas), String(o.status.replicas), x.shown().age(o)]),
+        ),
+      ),
+    ) + "\n";
+
+  /* ================================================================ describe */
+  function describeOne(x, { o }) {
+    const { cl, f } = x;
+    const { name, namespace = "" } = o.metadata;
+    const events =
+      f["show-events"] === false
+        ? null
+        : cl
+            .every("Event", o.kind === "Node" ? null : namespace || null)
+            .filter((e) => {
+              const on = e.involvedObject;
+              return (
+                on.kind === o.kind &&
+                on.name === name &&
+                (on.namespace || "") === (o.kind === "Node" ? on.namespace || "" : namespace)
+              );
+            })
+            // those of the scheduler have no lastTimestamp: they stand at the top
+            .sort((a, b) => (Date.parse(a.lastTimestamp) || 0) - (Date.parse(b.lastTimestamp) || 0));
+    const own = x.flavor === "oc" && IG.ocDescribe[o.kind];
+    return own ? own(o, x) : IG.kubeDescribe(o, { cl, now: x.now(), events });
+  }
+  COMMANDS.describe = (x) => {
+    const { f, pos } = x;
+    if (!pos.length && !(f.filename || []).length && f.kustomize === undefined)
+      no(
+        `You must specify the type of resource to describe. Use "${x.flavor} api-resources" for a complete list of supported resources.`,
+      );
+    x.connect();
+    const found = objects(x, pos, { every: true });
+    // describe pod web: every pod whose name begins so
+    if (!found.items.length && pos.length === 2 && found.errors.every((e) => e.reason === "NotFound")) {
+      const K = kindOf(x, pos[0]);
+      const near = listed(x, K, x.ns).filter((o) => o.metadata.name.startsWith(pos[1]));
+      for (const o of near) x.say(describeOne(x, { o }) + "\n");
+      if (near.length) return 0;
+    }
+    found.items.forEach((i, n) => x.say((n ? "\n\n" : "") + describeOne(x, i)));
+    if (!found.items.length && !found.errors.length)
+      x.err(
+        f["all-namespaces"] || found.kinds.some((K) => !K.ns)
+          ? "No resources found\n"
+          : `No resources found in ${x.ns} namespace.\n`,
+      );
+    return tell(x, found.errors);
+  };
+
+  /* ================================================================ events */
+  COMMANDS.events = (x) => {
+    const { f } = x;
+    const cl = x.connect();
+    const types = (f.types || []).map((t) => t.toLowerCase());
+    if (types.some((t) => !/^(normal|warning)$/.test(t))) no("valid --types are Normal or Warning");
+    let on = null;
+    if (f.for !== undefined) {
+      const seg = f.for.split("/");
+      if (seg.length !== 2 || !seg[0] || !seg[1]) no("--for must be in resource/name form");
+      const K = PLURALS[plural(seg[0])];
+      if (!K) throw new PrintError(`the server doesn't have a resource type ${quoted(seg[0])}`);
+      on = { K, name: seg[1] };
+    }
+    const everywhere = !!f["all-namespaces"];
+    const EV = KINDS.Event;
+    const take = () => {
+      allow(x, "list", EV, everywhere ? null : x.ns);
+      return cl
+        .every("Event", everywhere ? null : x.ns)
+        .filter(
+          (e) =>
+            (!types.length || types.includes(e.type.toLowerCase())) &&
+            (!on || (e.involvedObject.kind === on.K.kind && e.involvedObject.name === on.name)),
+        );
+    };
+    const list = take();
+    const { is, arg } = formatOf(x, CHANGED);
+    if (!list.length && !f.watch) {
+      x.err(everywhere ? "No events found.\n" : `No events found in ${x.ns} namespace.\n`);
+      return 0;
+    }
+    // kubectl does not know the kind of what it lists here, and it does not say so either
+    if (is === "name") return 0;
+    if (is) return x.say(written({ apiVersion: "v1", items: list, kind: "List", metadata: {} }, { is, arg }));
+    const cells = (e) => {
+      const { since } = x.shown();
+      const { first, last, count } = P.moments(e);
+      return (everywhere ? [e.metadata.namespace] : []).concat(
+        count > 1 ? `${since(last)} (x${count} over ${since(first)})` : since(first),
+        e.type,
+        e.reason,
+        `${e.involvedObject.kind}/${e.involvedObject.name}`,
+        e.message.trim(),
+      );
+    };
+    const heads = (everywhere ? ["NAMESPACE"] : []).concat("LAST SEEN", "TYPE", "REASON", "OBJECT", "MESSAGE");
+    const rows = list.map(cells);
+    x.say(P.table((f["no-headers"] ? [] : [heads]).concat(rows)) + "\n");
+    if (f.watch) {
+      const key = (e) => `${e.metadata.namespace}/${e.metadata.name}/${P.moments(e).count}`;
+      const seen = new Set(list.map(key));
+      const width = heads.map((h, c) => Math.max(...[heads].concat(rows).map((r) => r[c].length)) + 3);
+      watch(x, () => {
+        const fresh = take().filter((e) => !seen.has(key(e)));
+        for (const e of fresh) {
+          seen.add(key(e));
+          x.say(
+            cells(e)
+              .map((c, i, all) => (i === all.length - 1 ? c : c.padEnd(width[i])))
+              .join("") + "\n",
           );
-        if (!target.openshift)
-          return fail("error: the server is not an OpenShift cluster (use kubectl / aws eks update-kubeconfig)");
-        const u = U.first(a.flags.u || a.flags.username);
-        const p = U.first(a.flags.p || a.flags.password);
-        const token = U.first(a.flags.token);
-        let user;
-        if (token) user = Object.entries(target.users).find(([, x]) => x.token === token)?.[0];
-        else if (u) user = target.users[u] && target.users[u].password === p ? u : null;
-        else
-          return fail(
-            IG.t("ℹ ユーザー名とパスワードを指定してください: oc login ") + target.server + " -u <user> -p <password>",
-          );
-        if (!user) return fail("Login failed (401 Unauthorized)\nVerify you have provided the correct credentials.");
-        const projects = [...(target.projectsOf[user] || [])].sort();
-        const isAdmin = target.users[user].admin;
-        const ns = projects[0] || "default";
-        w.addContext(`${ns}/${target.apiHost().replace(/\./g, "-")}:6443/${user}`, target.name, ns, user);
-        w.emit(`oc login: ${user}@${target.name}`);
-        const lines = ["Login successful.", ""];
-        if (isAdmin)
-          lines.push(
-            "You have access to " +
-              (target.list("Namespace").length + 61) +
-              " projects, the list has been suppressed. You can list all projects with 'oc projects'",
-            "",
-            `Using project "${ns}".`,
-          );
-        else if (!projects.length)
-          lines.push(
-            "You don't have any projects. You can try to create a new project, by running",
-            "",
-            "    oc new-project <projectname>",
-          );
-        else
-          lines.push(
-            projects.length > 1
-              ? "You have access to the following projects and can switch between them with 'oc project <projectname>':\n\n" +
-                  projects.map((x) => (x === ns ? "  * " : "    ") + x).join("\n") +
-                  "\n"
-              : `You have one project on this server: "${ns}"`,
-            "",
-            `Using project "${ns}".`,
-          );
-        return ok(lines.join("\n"));
+        }
+        return fresh.length > 0;
+      });
+    }
+    return 0;
+  };
+
+  /* ================================================================ top */
+  /** How much a node uses: its pods and what runs on it besides them. */
+  function nodeUse(cl, n, loads) {
+    const h = (what, k) => U.hash(n.name + what) % k;
+    const use = { cpu: 45 + h("cpu", 30), mem: 230 + h("mem", 90) };
+    if (n.role === "control-plane") {
+      use.cpu += 60;
+      use.mem += 420;
+    }
+    for (const p of cl.everyPod())
+      if (p.node === n.name) {
+        const u = cl.usageOf(p, loads);
+        if (u) {
+          use.cpu += u.cpu;
+          use.mem += u.mem;
+        }
       }
-      case "logout": {
-        if (!context) return fail("error: You must have a token in order to logout.");
-        const name = w.kube.current;
-        const u = context.user;
-        delete w.kube.contexts[name];
-        w.kube.current = null;
-        return ok(`Logged "${u}" out on "${cl ? cl.server : ""}"`);
-      }
-      case "whoami":
-        if (!cl || !cl.openshift) return fail("error: You must be logged in to the server (Unauthorized)");
-        if (a.flags["show-server"]) return ok(cl.server);
-        if (a.flags["show-console"]) return ok(`https://console-openshift-console.${cl.appsDomain}`);
-        return ok(context.user);
-      case "project": {
-        if (!cl) return fail("error: You must be logged in to the server (Unauthorized)");
-        const target = a.pos[1];
-        if (!target) return ok(`Using project "${context.namespace}" on server "${cl.server}".`);
-        const has = (cl.users[context.user] || {}).admin
-          ? !!cl.get("Namespace", null, target)
-          : cl.projectsOf[context.user] && cl.projectsOf[context.user].has(target);
-        if (!has)
-          return fail(
-            `error: A project named "${target}" does not exist on "${cl.server}".\nYour projects are:\n${[...(cl.projectsOf[context.user] || [])].map((p) => "* " + p).join("\n") || "(none)"}`,
-          );
-        context.namespace = target;
-        return ok(`Now using project "${target}" on server "${cl.server}".`);
-      }
-      case "projects": {
-        if (!cl) return fail("error: You must be logged in to the server (Unauthorized)");
-        const ps = (cl.users[context.user] || {}).admin
-          ? cl.list("Namespace").map((n) => n.metadata.name)
-          : [...(cl.projectsOf[context.user] || [])].sort();
-        if (!ps.length)
-          return ok(
-            "You are not a member of any projects. You can request a project to be created with the 'new-project' command.",
-          );
-        return ok(
-          "You have access to the following projects and can switch between them with ' project <projectname>':\n\n" +
-            ps.map((p) => (p === context.namespace ? "  * " : "    ") + p).join("\n") +
-            `\n\nUsing project "${context.namespace}" on server "${cl.server}".`,
+    return use;
+  }
+  const HEAVY = { cpu: (a, b) => b.cpu - a.cpu, memory: (a, b) => b.mem - a.mem };
+  const measured = (x, cl) => {
+    if (x.f["sort-by"] && !HEAVY[x.f["sort-by"]]) no("--sort-by accepts only cpu or memory");
+    if (!cl.every("Deployment", "kube-system").some((d) => /metrics-server/.test(d.metadata.name)) && !cl.openshift)
+      no("Metrics API not available");
+  };
+  /** A table whose last column is filled up too, as `top` writes it. */
+  const filled = (rows) => P.table(rows.map((r) => r.concat(""))) + "\n";
+  COMMANDS["top node"] = (x) => {
+    const { f, pos } = x;
+    if (pos.length > 1) usage(x, "node [NAME | -l label]");
+    if (pos.length && f.selector) no("only one of NAME or selector can be provided");
+    const cl = x.connect();
+    measured(x, cl);
+    const K = KINDS.Node;
+    allow(x, pos.length ? "get" : "list", Object.assign({}, K, { group: "metrics.k8s.io" }), null, pos[0]);
+    if (pos.length && !cl.nodes.some((n) => n.name === pos[0])) throw refusal("NotFound", `node "${pos[0]}" not found`);
+    const test = f.selector ? labelTest(K, f.selector, "") : null;
+    const loads = cl.loads();
+    const list = cl.nodes
+      .filter((n) => (!pos.length || n.name === pos[0]) && (!test || test({ metadata: { labels: cl.nodeLabels(n) } })))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+      .map((n) => Object.assign({ n }, nodeUse(cl, n, loads)));
+    if (!list.length) no("metrics not available yet");
+    if (f["sort-by"]) list.sort(HEAVY[f["sort-by"]]);
+    const share = (a, b) => `${Math.floor((a / b) * 100)}%`;
+    const rows = list.map(({ n, cpu, mem }) =>
+      cl.nodeState(n).ready
+        ? [n.name, `${cpu}m`, share(cpu, n.cpu), `${Math.round(mem)}Mi`, share(mem, n.mem)]
+        : [n.name, "<unknown>", "<unknown>", "<unknown>", "<unknown>"],
+    );
+    if (!f["no-headers"]) rows.unshift(["NAME", "CPU(cores)", "CPU(%)", "MEMORY(bytes)", "MEMORY(%)"]);
+    return x.say(filled(rows));
+  };
+  COMMANDS["top pod"] = (x) => {
+    const { f, pos } = x;
+    if (pos.length > 1) usage(x, "pod [NAME | -l label]");
+    if (pos.length && f.selector) no("only one of NAME or selector can be provided");
+    const cl = x.connect();
+    measured(x, cl);
+    const everywhere = !!f["all-namespaces"];
+    const K = Object.assign({}, KINDS.Pod, { group: "metrics.k8s.io" });
+    allow(x, pos.length ? "get" : "list", K, everywhere ? null : x.ns, pos[0]);
+    const tests = [
+      f.selector ? labelTest(KINDS.Pod, f.selector, "") : null,
+      f["field-selector"] ? fieldTest(KINDS.Pod, f["field-selector"], f.selector || "") : null,
+    ].filter(Boolean);
+    const loads = cl.loads();
+    const pods = cl
+      .everyPod()
+      .filter((p) => (everywhere || p.ns === x.ns) && (!pos.length || p.name === pos[0]))
+      .filter((p) => tests.every((t) => t(cl.podObject(p))))
+      .sort((a, b) => (a.ns + "/" + a.name < b.ns + "/" + b.name ? -1 : 1));
+    if (pos.length && !pods.length) throw notFound(x, KINDS.Pod, x.ns, pos[0]);
+    const list = pods
+      .map((p) => Object.assign({ p }, cl.usageOf(p, loads) || { cpu: -1, mem: -1 }))
+      .filter((u) => u.cpu >= 0);
+    if (!list.length) {
+      if (pods.length) {
+        const [p] = pods;
+        const ago = x.now() - p.createdAt;
+        no(
+          `Metrics not available for pod ${p.ns}/${p.name}, age: ${Math.floor(ago / 1000)}.${String(ago % 1000).padStart(3, "0")}s`,
         );
       }
-      case "new-project": {
-        if (!cl || !cl.openshift) return fail("error: You must be logged in to the server (Unauthorized)");
-        const name = a.pos[1];
-        if (!name) return fail("error: must have exactly one argument");
-        if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name))
-          return fail(
-            `The ProjectRequest "${name}" is invalid: metadata.name: Invalid value: "${name}": a lowercase RFC 1123 label must consist of lower case alphanumeric characters or '-'`,
-          );
-        if (cl.get("Namespace", null, name))
-          return fail(`Error from server (AlreadyExists): project.project.openshift.io "${name}" already exists`);
-        cl.apply(
+      x.err(everywhere ? "No resources found\n" : `No resources found in ${x.ns} namespace.\n`);
+      return 0;
+    }
+    if (f["sort-by"]) list.sort(HEAVY[f["sort-by"]]);
+    const own = ({ p, cpu, mem }) => {
+      const boxes = cl.mainsOf(p);
+      const part = (n, i) => (i ? Math.floor(n / boxes.length) : n - Math.floor(n / boxes.length) * (boxes.length - 1));
+      return boxes.map((c, i) => [c.name, part(cpu, i), part(Math.round(mem), i)]);
+    };
+    const space = (p) => (everywhere ? [p.ns] : []);
+    const rows = f.containers
+      ? list.flatMap((u) => own(u).map(([name, cpu, mem]) => space(u.p).concat(u.p.name, name, `${cpu}m`, `${mem}Mi`)))
+      : list.map((u) => space(u.p).concat(u.p.name, `${u.cpu}m`, `${Math.round(u.mem)}Mi`));
+    if (!f["no-headers"])
+      rows.unshift(
+        (everywhere ? ["NAMESPACE"] : []).concat(
+          f.containers ? ["POD", "NAME"] : ["NAME"],
+          "CPU(cores)",
+          "MEMORY(bytes)",
+        ),
+      );
+    if (f.sum) {
+      const blank = rows[0].slice(0, -2).map(() => "");
+      const all = (k) => list.reduce((s, u) => s + Math.round(u[k]), 0);
+      rows.push(blank.concat("________", "________"), blank.concat(`${all("cpu")}m`, `${all("mem")}Mi`));
+    }
+    return x.say(filled(rows));
+  };
+
+  /* ================================================================ about the cluster */
+  const VERBS = "create,delete,deletecollection,get,list,patch,update,watch";
+  const verbsOf = (K) =>
+    ASKED.test(K.kind)
+      ? "create"
+      : K.kind === "ComponentStatus"
+        ? "get,list"
+        : K.kind === "Namespace"
+          ? "create,delete,get,list,patch,update,watch"
+          : VERBS;
+  const categoryOf = (K) =>
+    EVERY.split(",").includes(K.plural)
+      ? "all"
+      : /admissionregistration|apiextensions|apiregistration/.test(K.group)
+        ? "api-extensions"
+        : "";
+  COMMANDS["api-resources"] = (x) => {
+    const { f, pos } = x;
+    if (pos.length) usage(x, `unexpected arguments: [${pos.join(" ")}]`);
+    if (f.output && !/^(wide|name|json|yaml|kyaml)$/.test(f.output))
+      P.format(f.output, undefined, "json,kyaml,name,wide,yaml");
+    const by = f["sort-by"];
+    if (by && !/^(name|kind)$/.test(by)) no("--sort-by accepts only name or kind");
+    const cl = x.connect(1);
+    let list = LIST.filter((K) => !K.openshift || cl.openshift)
+      .filter((K) => f["api-group"] === undefined || K.group === f["api-group"])
+      .filter((K) => f.namespaced === undefined || K.ns === f.namespaced)
+      .filter((K) => (f.verbs || []).every((v) => verbsOf(K).split(",").includes(v)))
+      .filter((K) => (f.categories || []).every((c) => categoryOf(K).split(",").includes(c)));
+    const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    list = list.sort((a, b) =>
+      by === "kind"
+        ? less(a.kind, b.kind)
+        : by === "name"
+          ? less(a.plural, b.plural)
+          : less(a.group, b.group) || less(a.plural, b.plural),
+    );
+    if (f.output === "name") return x.say(list.map((K) => K.full + "\n").join(""));
+    if (/json|yaml/.test(f.output || ""))
+      return x.say(
+        written(
           {
             apiVersion: "v1",
-            kind: "Namespace",
-            metadata: { name, annotations: { "openshift.io/requester": context.user } },
+            groupVersion: "",
+            kind: "APIResourceList",
+            resources: list.map((K) => ({
+              group: K.group,
+              kind: K.kind,
+              name: K.plural,
+              namespaced: K.ns,
+              singularName: K.singular,
+              verbs: verbsOf(K).split(","),
+              version: K.version,
+            })),
           },
-          null,
-          { user: context.user },
-        );
-        context.namespace = name;
-        return ok(
-          `Now using project "${name}" on server "${cl.server}".\n\nYou can add applications to this project with the 'new-app' command. For example, try:\n\n    oc new-app rails-postgresql-example\n\nto build a new example application in Ruby. Or use kubectl to deploy a simple Kubernetes application:\n\n    kubectl create deployment hello-node --image=registry.k8s.io/e2e-test-images/agnhost:2.43 -- /agnhost serve-hostname`,
-        );
-      }
-      case "new-app": {
-        if (!cl || !cl.openshift) return fail("error: You must be logged in to the server (Unauthorized)");
-        const ns = U.first(a.flags.n || a.flags.namespace) || context.namespace;
-        const image = a.pos[1] || U.first(a.flags.image);
-        if (!image)
-          return fail(
-            "error: You must specify one or more images, image streams, templates, or source code locations to create an application.",
-          );
-        const pull = w.pullImage(image, {});
-        if (!pull.ok)
-          return fail(
-            `error: unable to locate any images in image streams, local docker images with name "${image}"\n\nThe 'oc new-app' command will match arguments to the following types:\n\n  1. Images tagged into image streams in the current project or the 'openshift' project\n  2. Images in the Docker Hub, on remote registries, or on the local Docker engine`,
-          );
-        const parsed = IG.images.parse(image);
-        const name = U.first(a.flags.name) || parsed.name.split("/").pop();
-        const labels = { "app": name, "app.kubernetes.io/component": name, "app.kubernetes.io/instance": name };
-        const port = pull.meta.port;
-        const env = U.list(a.flags.e || a.flags.env).map((kv) => {
-          const i = kv.indexOf("=");
-          return { name: kv.slice(0, i), value: kv.slice(i + 1) };
-        });
-        const dep = {
-          apiVersion: "apps/v1",
-          kind: "Deployment",
-          metadata: { name, namespace: ns, labels: Object.assign({}, labels) },
-          spec: {
-            replicas: 1,
-            selector: { matchLabels: { deployment: name } },
-            template: {
-              metadata: { labels: { deployment: name } },
-              spec: {
-                containers: [
-                  Object.assign(
-                    { name, image },
-                    port ? { ports: [{ containerPort: port, protocol: "TCP" }] } : {},
-                    env.length ? { env } : {},
-                  ),
-                ],
-              },
-            },
-          },
-        };
-        try {
-          cl.apply(dep, ns, { create: true, user: context.user });
-          if (port)
-            cl.apply(
-              {
-                apiVersion: "v1",
-                kind: "Service",
-                metadata: { name, namespace: ns, labels: Object.assign({}, labels) },
-                spec: {
-                  selector: { deployment: name },
-                  ports: [{ name: `${port}-tcp`, port, targetPort: port, protocol: "TCP" }],
-                },
-              },
-              ns,
-              { create: true, user: context.user },
-            );
-        } catch (e) {
-          return fail(e.message);
-        }
-        return ok(
-          `--> Found container image ${IG.images.id(image).slice(0, 7)} (12 days old) from ${parsed.host || "Docker Hub"} for "${image}"\n\n    * An image stream tag will be created as "${name}:${parsed.tag}" that will track this image\n\n--> Creating resources ...\n    deployment.apps "${name}" created\n${port ? `    service "${name}" created\n` : ""}--> Success\n    Application is not exposed. You can expose services to the outside world by executing one or more of the commands below:\n     'oc expose service/${name}' \n    Run 'oc status' to view your app.`,
-        );
-      }
-      case "expose": {
-        if (!cl) break;
-        const t = parseTargets(a.pos.slice(1))[0];
-        const ns = U.first(a.flags.n || a.flags.namespace) || context.namespace;
-        if (t && t.type === "services" && t.names[0]) return ocExposeRoute(cl, a, ns, t.names[0], context.user);
-        break;
-      }
-      case "status": {
-        if (!cl || !cl.openshift) return fail("error: You must be logged in to the server (Unauthorized)");
-        const ns = context.namespace;
-        const lines = [`In project ${ns} on server ${cl.server}`, ""];
-        for (const s of cl.list("Service", ns)) {
-          const route = cl.list("Route", ns).find((r) => r.spec.to.name === s.metadata.name);
-          lines.push(
-            `${route ? `${route.spec.tls ? "https" : "http"}://${route.spec.host} to pod port ${s.spec.ports[0].targetPort}` : `svc/${s.metadata.name}`} (svc/${s.metadata.name})`,
-          );
-          for (const d of cl
-            .list("Deployment", ns)
-            .filter((x) => IG.k8s.matches(s.spec.selector, x.spec.template.metadata.labels))) {
-            const st = deployStatus(cl, d);
-            lines.push(
-              `  deployment/${d.metadata.name} deploys ${d.spec.template.spec.containers[0].image}`,
-              `    deployment #${cl.deployHistory(ns, d.metadata.name).slice(-1)[0]?.rev || 1} running for ${ageOf(d.metadata.creationTimestamp, w)} - ${st.readyReplicas} pod${st.readyReplicas === 1 ? "" : "s"}`,
-            );
-          }
-          lines.push("");
-        }
-        const crash = cl.pods.filter((p) => p.ns === ns && cl.podStatus(p).reason === "CrashLoopBackOff");
-        if (crash.length)
-          lines.push(
-            `Errors:\n  pod/${crash[0].name} is crash-looping\n\n    The container is starting and exiting repeatedly. This usually means the container is unable\n    to start, misconfigured, or limited by security restrictions. Check the container logs with\n\n      oc logs ${crash[0].name}`,
-          );
-        lines.push("View details with 'oc describe <resource>/<name>' or list resources with 'oc get all'.");
-        return ok(lines.join("\n"));
-      }
-      case "adm": {
-        if (!cl || !cl.openshift) return fail("error: You must be logged in to the server (Unauthorized)");
-        if (a.pos[1] === "policy" && a.pos[2] === "add-scc-to-user") {
-          const scc = a.pos[3];
-          const sa = U.first(a.flags.z || a.flags.serviceaccount);
-          const ns = U.first(a.flags.n || a.flags.namespace) || context.namespace;
-          if (!(cl.users[context.user] || {}).admin)
-            return fail(
-              `Error from server (Forbidden): clusterroles.rbac.authorization.k8s.io "system:openshift:scc:${scc}" is forbidden: User "${context.user}" cannot get resource "clusterroles" in API group "rbac.authorization.k8s.io" at the cluster scope`,
-            );
-          if (!sa) return fail("error: you must specify at least one user or service account");
-          if (scc === "anyuid" || scc === "privileged") cl.anyuid.add(ns + "/" + sa);
-          return ok(`clusterrole.rbac.authorization.k8s.io/system:openshift:scc:${scc} added: "${sa}"`);
-        }
-        return fail(IG.t('ℹ このシミュレータの oc adm は "policy add-scc-to-user" のみ対応しています。'));
-      }
-      case "get":
-        if (["projects", "project"].includes(a.pos[1]) && cl) {
-          const ps = (cl.users[context.user] || {}).admin
-            ? cl.list("Namespace").map((n) => n.metadata.name)
-            : [...(cl.projectsOf[context.user] || [])].sort();
-          return ok(
-            ps.length
-              ? U.table(
-                  ["NAME", "DISPLAY NAME", "STATUS"],
-                  ps.map((p) => [p, "", "Active"]),
-                )
-              : "No resources found.",
-          );
-        }
-        break;
-    }
-    if (!cl && !["version", "config", "help", "explain", "api-resources", undefined].includes(verb) && !a.flags.help)
-      return fail(
-        IG.t(
-          "error: You must be logged in to the server (Unauthorized)\n\nℹ まず oc login <server> -u <user> -p <password> でログインしてください。",
+          { is: f.output, arg: "" },
         ),
       );
-    return kubectl(argv, ctx, "oc");
+    const wide = f.output === "wide";
+    const rows = list.map((K) =>
+      [K.plural, K.short.join(","), K.api, String(K.ns), K.kind].concat(wide ? [verbsOf(K), categoryOf(K)] : []),
+    );
+    if (!f["no-headers"])
+      rows.unshift(
+        ["NAME", "SHORTNAMES", "APIVERSION", "NAMESPACED", "KIND"].concat(wide ? ["VERBS", "CATEGORIES"] : []),
+      );
+    return x.say(P.table(rows) + "\n");
+  };
+  COMMANDS["api-versions"] = (x) => {
+    if (x.pos.length) usage(x, `unexpected arguments: [${x.pos.join(" ")}]`);
+    return x.say(x.connect(1).versions().join("\n") + "\n");
+  };
+  COMMANDS.version = (x) => {
+    const { f, pos } = x;
+    if (pos.length) no(`extra arguments: [${pos.join(" ")}]`);
+    if (f.output !== undefined && !/^(json|yaml)$/.test(f.output)) no("--output must be 'yaml' or 'json'");
+    const out = { clientVersion: CLIENT, kustomizeVersion: KUSTOMIZE };
+    let refused = null;
+    if (!f.client)
+      try {
+        out.serverVersion = x.connect(0).versionInfo();
+      } catch (e) {
+        if (!(e instanceof PrintError)) throw e;
+        refused = e;
+      }
+    if (f.output === "json") x.say(JSON.stringify(out, null, 2) + "\n");
+    else if (f.output === "yaml") x.say(P.yaml(out) + "\n");
+    else {
+      x.say(`Client Version: ${CLIENT.gitVersion}\nKustomize Version: ${KUSTOMIZE}\n`);
+      if (out.serverVersion) {
+        x.say(`Server Version: ${out.serverVersion.gitVersion}\n`);
+        const { major, minor } = out.serverVersion;
+        if (Math.abs(Number(minor) - Number(CLIENT.minor)) > 1)
+          x.err(
+            `WARNING: version difference between client (${CLIENT.major}.${CLIENT.minor}) and server (${major}.${minor}) exceeds the supported minor version skew of +/-1\n`,
+          );
+      }
+    }
+    if (refused) throw refused;
+    return 0;
+  };
+  COMMANDS["cluster-info"] = (x) => {
+    const HINT = "\nTo further debug and diagnose cluster problems, use 'kubectl cluster-info dump'.\n";
+    let cl;
+    try {
+      cl = x.connect();
+    } catch (e) {
+      if (e instanceof PrintError) x.say(HINT);
+      throw e;
+    }
+    allow(x, "list", KINDS.Service, "kube-system");
+    x.say(`Kubernetes control plane is running at ${cl.server}\n`);
+    for (const s of cl.every("Service", "kube-system")) {
+      const labels = s.metadata.labels || {};
+      if (labels["kubernetes.io/cluster-service"] !== "true") continue;
+      const [port] = s.spec.ports;
+      const scheme = port.name === "https" || port.port === 443 ? "https:" : "";
+      const at = `${scheme}${s.metadata.name}${port.name ? ":" + port.name : ""}`;
+      x.say(
+        `${labels["kubernetes.io/name"] || s.metadata.name} is running at ${cl.server}/api/v1/namespaces/kube-system/services/${at}/proxy\n`,
+      );
+    }
+    return x.say(HINT);
+  };
+  COMMANDS["cluster-info dump"] = (x) => {
+    const { f, ctx } = x;
+    const cl = x.connect();
+    const spaces = f["all-namespaces"]
+      ? cl.every("Namespace").map((n) => n.metadata.name)
+      : f.namespaces || [...new Set([x.ns, "kube-system"])];
+    const dir = f["output-directory"];
+    const files = [];
+    const put = (name, text) => (dir && dir !== "-" ? files.push([name, text]) : x.say(text));
+    const list = (kind, ns) =>
+      P.json(
+        {
+          kind: `${kind}List`,
+          apiVersion: KINDS[kind].api,
+          metadata: { resourceVersion: String(1000 + cl.seq * 7) },
+          items: listed(x, KINDS[kind], ns).map(({ apiVersion, kind: k, ...more }) => P.sorted(more)),
+        },
+        true,
+      );
+    put("nodes.json", list("Node", null));
+    for (const ns of spaces) {
+      const at = (name) => `${ns}/${name}`;
+      for (const [name, kind] of [
+        ["events.json", "Event"],
+        ["replication-controllers.json", "ReplicationController"],
+        ["services.json", "Service"],
+        ["daemonsets.json", "DaemonSet"],
+        ["deployments.json", "Deployment"],
+        ["replicasets.json", "ReplicaSet"],
+        ["pods.json", "Pod"],
+      ])
+        put(at(name), list(kind, ns));
+      for (const p of cl.everyPod().filter((q) => q.ns === ns))
+        for (const c of cl.mainsOf(p)) {
+          const { lines = [], error } = cl.podLogs(p, c.name);
+          put(
+            at(`${p.name}/logs.txt`),
+            `==== START logs for container ${c.name} of pod ${ns}/${p.name} ====\n${error ? error + "\n" : lines.map((l) => l.text).join("")}==== END logs for container ${c.name} of pod ${ns}/${p.name} ====\n`,
+          );
+        }
+    }
+    if (files.length) {
+      for (const [name, text] of files)
+        ctx.vfs.write(ctx.resolve(`${dir}/${name}`), text, { mkdirs: true, owner: ctx.user });
+      x.say(`Cluster info dumped to ${dir}\n`);
+    }
+    return 0;
+  };
+
+  /* ================================================================ auth */
+  const KNOWN_VERBS =
+    /^(\*|get|list|watch|create|update|patch|delete|deletecollection|use|bind|impersonate|escalate|approve|sign|proxy)$/;
+  /** The rules of who asks, as `auth can-i --list` shows them: put together and sorted. */
+  function accessRows(x) {
+    const { cl, who } = x;
+    const all = cl.rulesFor(who, x.ns);
+    if (who.admin || who.groups.includes("system:masters"))
+      if (!all.some((r) => (r.apiGroups || []).includes("*") && r.resources.includes("*")))
+        all.push({ apiGroups: ["*"], resources: ["*"], verbs: ["*"] }, { nonResourceURLs: ["*"], verbs: ["*"] });
+    const by = new Map();
+    const urls = [];
+    for (const r of all) {
+      for (const u of r.nonResourceURLs || []) urls.push({ verbs: r.verbs, url: u });
+      for (const g of r.apiGroups || [])
+        for (const res of r.resources || [])
+          for (const name of (r.resourceNames || []).length ? r.resourceNames : [""]) {
+            const key = `${g}|${res}|${name}`;
+            const old = by.get(key) || { group: g, res, name, verbs: [] };
+            for (const v of r.verbs) if (!old.verbs.includes(v)) old.verbs.push(v);
+            by.set(key, old);
+          }
+    }
+    const rows = [...by.values()]
+      .map((r) => ({
+        key: `Verbs:[${r.verbs.join(" ")}],APIGroups:[${r.group}],Resources:[${r.res}],ResourceNames:[${r.name}]`,
+        cells: [r.group ? `${r.res}.${r.group}` : r.res, "[]", `[${r.name}]`, `[${r.verbs.join(" ")}]`],
+      }))
+      .concat(
+        urls.map((r) => ({
+          key: `Verbs:[${r.verbs.join(" ")}],APIGroups:[],Resources:[],ResourceNames:[],NonResourceURLs:[${r.url}]`,
+          cells: ["", `[${r.url}]`, "[]", `[${r.verbs.join(" ")}]`],
+        })),
+      );
+    return rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((r) => r.cells);
+  }
+  COMMANDS["auth can-i"] = (x) => {
+    const { f, pos } = x;
+    if (f.list) {
+      if (pos.length) no("list option must be specified with no arguments");
+      x.connect(2);
+      const rows = accessRows(x);
+      if (!f["no-headers"]) rows.unshift(["Resources", "Non-Resource URLs", "Resource Names", "Verbs"]);
+      return x.say(P.table(rows) + "\n");
+    }
+    if (pos.length < 2 || pos.length > 3)
+      no(
+        `you must specify two arguments: verb resource or verb resource/resourceName.\nSee '${x.flavor} auth can-i -h' for help and examples.`,
+      );
+    let cl;
+    try {
+      cl = x.connect(2);
+    } catch (e) {
+      if (/did you specify the right host/.test(e.message) && pos[1][0] !== "/")
+        x.err(`Warning: the server doesn't have a resource type '${pos[1].split("/")[0]}'\n\n`);
+      throw e;
+    }
+    const [verb, what] = pos;
+    let ask;
+    if (what[0] === "/") ask = { verb, url: what };
+    else {
+      const [type, name = pos[2]] = what.split("/");
+      const K = PLURALS[plural(type)];
+      if (type === "*") ask = { verb, group: "*", resource: "*", name, ns: x.ns };
+      else if (!K || (K.openshift && !cl.openshift)) {
+        x.err(`Warning: the server doesn't have a resource type '${type}'\n\n`);
+        ask = { verb, group: "", resource: type, name, ns: f["all-namespaces"] ? null : x.ns };
+      } else {
+        if (!K.ns && !f["all-namespaces"])
+          x.err(
+            `Warning: resource '${K.plural}' is not namespace scoped${K.group ? ` in group '${K.group}'` : ""}\n\n`,
+          );
+        ask = {
+          verb,
+          group: K.group,
+          resource: K.plural + (f.subresource ? "/" + f.subresource : ""),
+          name,
+          ns: K.ns && !f["all-namespaces"] ? x.ns : null,
+        };
+      }
+    }
+    if (!KNOWN_VERBS.test(verb)) x.err(`Warning: verb '${verb}' is not a known verb\n\n`);
+    const yes = cl.may(x.who, ask);
+    if (!f.quiet) x.say(yes ? "yes\n" : "no\n");
+    return yes ? 0 : 1;
+  };
+  COMMANDS["auth whoami"] = (x) => {
+    const cl = x.connect(2);
+    const { name, groups } = x.who;
+    const extra =
+      x.f.as === undefined && !cl.openshift
+        ? { "authentication.kubernetes.io/credential-id": [`X509SHA256=${IG.hash.sha256(cl.name + name)}`] }
+        : null;
+    const { is, arg } = formatOf(x, CHANGED);
+    if (is)
+      return x.say(
+        written(
+          {
+            apiVersion: "authentication.k8s.io/v1",
+            kind: "SelfSubjectReview",
+            metadata: { creationTimestamp: new Date(x.now()).toISOString().replace(/\.\d+Z/, "Z") },
+            status: { userInfo: Object.assign({ groups, username: name }, extra ? { extra } : {}) },
+          },
+          { is, arg },
+        ),
+      );
+    const rows = [
+      ["ATTRIBUTE", "VALUE"],
+      ["Username", name],
+      ["Groups", `[${groups.join(" ")}]`],
+    ];
+    for (const [k, v] of Object.entries(extra || {})) rows.push([`Extra: ${k}`, `[${v.join(" ")}]`]);
+    return x.say(P.table(rows) + "\n");
+  };
+
+  /* ================================================================ config */
+  const configFile = (x) =>
+    x.f.kubeconfig || (x.ctx.env.KUBECONFIG || "").split(":")[0] || `${x.ctx.host.home}/.kube/config`;
+  /** How oc calls a cluster in the kubeconfig: https://api.ocp.lab.local:6443 → api-ocp-lab-local:6443. */
+  const nick = (cl) => cl.server.replace(/^https?:\/\//, "").replace(/\./g, "-");
+  /** A context as the kubeconfig has it: {cluster, namespace, user}. */
+  function asWritten(w, { cluster, namespace, user }) {
+    const cl = w.clusters[cluster];
+    const by = cl && cl.openshift ? nick(cl) : "";
+    return { cluster: by || cluster, namespace, user: by && user ? `${user}/${by}` : user };
+  }
+  /** The names of --cluster and --user as the lab knows them: ocp, developer. */
+  const clusterNamed = (w, name) =>
+    (Object.values(w.clusters).find((c) => c.openshift && nick(c) === name) || { name }).name;
+  const userNamed = (name) => name.replace(/\/[^/]+:\d+$/, "");
+  /** The kubeconfig as an object. raw: with what is secret. */
+  function kubeconfig(x, { minify = false, raw: open = false } = {}) {
+    const { w } = x;
+    const { contexts, current } = w.kube;
+    const none = x.f.kubeconfig === "/dev/null";
+    const names = none ? [] : Object.keys(contexts).filter((n) => !minify || n === (x.f.context || current));
+    const made = (w.kube.more = w.kube.more || { clusters: {}, users: {} });
+    const uniq = (list) => [...new Set(list)].filter(Boolean).sort();
+    const keep = (text) => (open ? text : "DATA+OMITTED");
+    const clusters = uniq(
+      names.map((n) => contexts[n].cluster).concat(minify || none ? [] : Object.keys(made.clusters)),
+    );
+    const users = uniq(names.map((n) => contexts[n].user).concat(minify || none ? [] : Object.keys(made.users)));
+    const list = (l) => (l.length ? l : null);
+    return {
+      "apiVersion": "v1",
+      "clusters": list(
+        clusters.map((name) => {
+          const cl = w.clusters[name];
+          return {
+            cluster: cl
+              ? {
+                  "certificate-authority-data": keep(
+                    U.b64(`-----BEGIN CERTIFICATE-----\n${U.b64(U.hex(cl.server, 90))}\n-----END CERTIFICATE-----\n`),
+                  ),
+                  "server": cl.server,
+                }
+              : Object.assign({ server: "" }, made.clusters[name]),
+            name: asWritten(w, { cluster: name, namespace: "", user: "" }).cluster,
+          };
+        }),
+      ),
+      "contexts": list(
+        names.sort().map((name) => {
+          const { cluster, namespace, user } = asWritten(w, contexts[name]);
+          return { context: Object.assign({ cluster }, namespace ? { namespace } : {}, { user }), name };
+        }),
+      ),
+      "current-context": none ? "" : x.f.context || current || "",
+      "kind": "Config",
+      "users": list(
+        users.map((name) => {
+          const c = names.map((n) => contexts[n]).find((k) => k.user === name);
+          const cl = c && w.clusters[c.cluster];
+          const user = !cl
+            ? made.users[name] || {}
+            : cl.openshift
+              ? c.out
+                ? {}
+                : { token: open ? cl.tokenOf(name) : "REDACTED" }
+              : cl.flavor === "eks"
+                ? {
+                    exec: {
+                      apiVersion: "client.authentication.k8s.io/v1beta1",
+                      args: [
+                        "--region",
+                        "ap-northeast-1",
+                        "eks",
+                        "get-token",
+                        "--cluster-name",
+                        cl.name,
+                        "--output",
+                        "json",
+                      ],
+                      command: "aws",
+                      env: null,
+                      interactiveMode: "IfAvailable",
+                      provideClusterInfo: false,
+                    },
+                  }
+                : {
+                    "client-certificate-data": keep(
+                      U.b64(`-----BEGIN CERTIFICATE-----\n${U.b64(U.hex(name, 90))}\n-----END CERTIFICATE-----\n`),
+                    ),
+                    "client-key-data": keep(
+                      U.b64(
+                        `-----BEGIN RSA PRIVATE KEY-----\n${U.b64(U.hex(name + "key", 90))}\n-----END RSA PRIVATE KEY-----\n`,
+                      ),
+                    ),
+                  };
+          return { name: c ? asWritten(w, c).user : name, user };
+        }),
+      ),
+    };
+  }
+  const exact = (x, n, text) => {
+    if (x.pos.length === n) return;
+    help(x);
+    no(text || `Unexpected args: [${x.pos.join(" ")}]`);
+  };
+  const isContext = (x, name) => Object.prototype.hasOwnProperty.call(x.w.kube.contexts, name);
+  COMMANDS["config current-context"] = (x) => {
+    if (!x.w.kube.current || x.f.kubeconfig === "/dev/null") no("current-context is not set");
+    return x.say(x.w.kube.current + "\n");
+  };
+  COMMANDS["config get-contexts"] = (x) => {
+    const { f, pos } = x;
+    const { contexts, current } = x.w.kube;
+    if (f.output && f.output !== "name") no(`output must be one of '' or 'name': ${f.output}`);
+    const known = f.kubeconfig === "/dev/null" ? [] : Object.keys(contexts).sort();
+    const names = pos.length ? pos.filter((n) => known.includes(n)) : known;
+    if (f.output === "name") x.say(names.map((n) => n + "\n").join(""));
+    else {
+      const rows = names.map((n) => {
+        const { cluster, namespace, user } = asWritten(x.w, contexts[n]);
+        return [n === current ? "*" : "", n, cluster || "", user || "", namespace || ""];
+      });
+      if (!f["no-headers"]) rows.unshift(["CURRENT", "NAME", "CLUSTER", "AUTHINFO", "NAMESPACE"]);
+      if (rows.length) x.say(P.table(rows) + "\n");
+    }
+    return tell(
+      x,
+      pos.filter((n) => !known.includes(n)).map((n) => new PrintError(`error: context ${n} not found`)),
+    );
+  };
+  COMMANDS["config use-context"] = (x) => {
+    exact(x, 1);
+    const [name] = x.pos;
+    if (!isContext(x, name) || x.f.kubeconfig === "/dev/null") no(`no context exists with the name: "${name}"`);
+    x.w.kube.current = name;
+    return x.say(`Switched to context "${name}".\n`);
+  };
+  COMMANDS["config set-context"] = (x) => {
+    const { f, pos } = x;
+    const { kube } = x.w;
+    if (pos.length > 1) usage(x, `Unexpected args: [${pos.join(" ")}]`);
+    if (!pos.length && !f.current) no("you must specify a non-empty context name or --current");
+    if (pos.length && f.current) no("you cannot specify both a context name and --current");
+    if (f.current && (!kube.current || f.kubeconfig === "/dev/null")) no("no current context is set");
+    const name = f.current ? kube.current : pos[0];
+    const old = isContext(x, name) ? kube.contexts[name] : null;
+    const next = Object.assign({ cluster: "", user: "" }, old);
+    if (f.cluster !== undefined) next.cluster = clusterNamed(x.w, f.cluster);
+    if (f.user !== undefined) next.user = userNamed(f.user);
+    if (f.namespace !== undefined) next.namespace = f.namespace;
+    kube.contexts[name] = next;
+    return x.say(`Context "${name}" ${old ? "modified" : "created"}.\n`);
+  };
+  COMMANDS["config delete-context"] = (x) => {
+    exact(x, 1);
+    const [name] = x.pos;
+    const { kube } = x.w;
+    if (!isContext(x, name)) no(`cannot delete context ${name}, not in ${configFile(x)}`);
+    if (kube.current === name)
+      x.err('warning: this removed your active context, use "kubectl config use-context" to select a different one\n');
+    delete kube.contexts[name];
+    if (kube.current === name) kube.current = null;
+    return x.say(`deleted context ${name} from ${configFile(x)}\n`);
+  };
+  COMMANDS["config rename-context"] = (x) => {
+    exact(x, 2);
+    const [from, to] = x.pos;
+    const { kube } = x.w;
+    if (!isContext(x, from)) no(`cannot rename the context "${from}", it's not in ${configFile(x)}`);
+    if (isContext(x, to))
+      no(`cannot rename the context "${from}", the context "${to}" already exists in ${configFile(x)}`);
+    kube.contexts[to] = kube.contexts[from];
+    delete kube.contexts[from];
+    if (kube.current === from) kube.current = to;
+    return x.say(`Context "${from}" renamed to "${to}".\n`);
+  };
+  COMMANDS["config get-clusters"] = (x) =>
+    x.say(["NAME", ...(kubeconfig(x).clusters || []).map((c) => c.name)].map((n) => n + "\n").join(""));
+  COMMANDS["config get-users"] = (x) =>
+    x.say(["NAME", ...(kubeconfig(x).users || []).map((c) => c.name)].map((n) => n + "\n").join(""));
+  const forget = (what) => (x) => {
+    exact(x, 1);
+    const [name] = x.pos;
+    const key = what === "cluster" ? "clusters" : "users";
+    if (!(kubeconfig(x)[key] || []).some((c) => c.name === name))
+      no(`cannot delete ${what} ${name}, not in ${configFile(x)}`);
+    delete x.w.kube.more[key][name];
+    for (const c of Object.values(x.w.kube.contexts)) if (c[what] === name) c[what] = "";
+    return x.say(`deleted ${what} ${name} from ${configFile(x)}\n`);
+  };
+  COMMANDS["config delete-cluster"] = forget("cluster");
+  COMMANDS["config delete-user"] = forget("user");
+  COMMANDS["config set-cluster"] = (x) => {
+    exact(x, 1);
+    kubeconfig(x);
+    const { more } = x.w.kube;
+    const old = more.clusters[x.pos[0]];
+    more.clusters[x.pos[0]] = Object.assign({}, old, { server: x.f.server || (old || {}).server || "" });
+    return x.say(`Cluster "${x.pos[0]}" set.\n`);
+  };
+  COMMANDS["config set-credentials"] = (x) => {
+    exact(x, 1);
+    kubeconfig(x);
+    const { token, username, password } = x.f;
+    const { more } = x.w.kube;
+    more.users[x.pos[0]] = Object.assign(
+      {},
+      more.users[x.pos[0]],
+      token ? { token: "REDACTED" } : {},
+      username ? { username } : {},
+      password ? { password: "DATA+OMITTED" } : {},
+    );
+    return x.say(`User "${x.pos[0]}" set.\n`);
+  };
+  /** contexts.NAME.namespace (or .cluster, .user) and current-context: what `config set` and `unset` can change. */
+  function property(x, path, value) {
+    const { kube } = x.w;
+    if (path === "current-context") {
+      kube.current = value || null;
+      return;
+    }
+    const m = /^contexts\.(.+?)(?:\.(namespace|cluster|user))?$/.exec(path);
+    if (!m) return;
+    const [, name, field] = m;
+    if (!field) {
+      if (value === undefined) delete kube.contexts[name];
+      return;
+    }
+    if (value === undefined) {
+      if (isContext(x, name)) delete kube.contexts[name][field];
+    } else kube.contexts[name] = Object.assign({ cluster: "", user: "" }, kube.contexts[name], { [field]: value });
+  }
+  COMMANDS["config set"] = (x) => {
+    exact(x, 2);
+    property(x, x.pos[0], x.pos[1]);
+    return x.say(`Property "${x.pos[0]}" set.\n`);
+  };
+  COMMANDS["config unset"] = (x) => {
+    exact(x, 1);
+    property(x, x.pos[0]);
+    return x.say(`Property "${x.pos[0]}" unset.\n`);
+  };
+  COMMANDS["config view"] = (x) => {
+    const { f, pos } = x;
+    if (pos.length) usage(x, `unexpected arguments: [${pos.join(" ")}]`);
+    const { is, arg } = formatOf(x, CHANGED);
+    if (f.minify && !x.w.kube.current && !f.context) no("current-context must exist in order to minify");
+    return x.say(written(kubeconfig(x, { minify: f.minify, raw: f.raw || f.flatten }), { is: is || "yaml", arg }));
+  };
+
+  /* ================================================================ the rest */
+  COMMANDS.completion = (x) => {
+    const [shell, ...more] = x.pos;
+    if (!shell) usage(x, "Shell not specified.");
+    if (more.length) usage(x, "Too many arguments. Expected only the shell type.");
+    if (!/^(bash|zsh|fish|powershell)$/.test(shell)) usage(x, `Unsupported shell type ${quoted(shell)}.`);
+    return x.say(
+      `\n# Copyright 2016 The Kubernetes Authors.\n#\n# Licensed under the Apache License, Version 2.0 (the "License");\n# you may not use this file except in compliance with the License.\n\n# ${shell} completion for kubectl\n${shell === "bash" ? "complete -o default -F __start_kubectl kubectl\n" : ""}`,
+    );
+  };
+  COMMANDS["plugin list"] = (x) => {
+    const { ctx } = x;
+    const found = (ctx.env.PATH || "")
+      .split(":")
+      .flatMap((d) => (ctx.vfs.isDir(d) ? ctx.vfs.children(d).filter((c) => /^kubectl-/.test(c.name)) : []));
+    if (!found.length) no("unable to find any kubectl plugins in your PATH");
+    return x.say(
+      "The following compatible plugins are available:\n\n" +
+        found.map((c) => (x.f["name-only"] ? c.name : c.path) + "\n").join(""),
+    );
+  };
+  COMMANDS.kustomize = (x) => {
+    const { ctx, pos } = x;
+    if (pos.length > 1) no("specify one path to kustomization.yaml");
+    try {
+      return x.say(
+        IG.kustomize
+          .build(ctx, pos[0] || ".", (line) => x.err(line + "\n"))
+          .map((d) => P.yaml(d))
+          .join("---\n"),
+      );
+    } catch (e) {
+      if (e instanceof TypeError || e instanceof RangeError) throw e;
+      return no(e.message.replace(/^error: /i, ""));
+    }
+  };
+  COMMANDS.options = (x) => x.say(IG.kubeDocs.help("options", x.flavor));
+  COMMANDS.explain = (x) => IG.kubeDocs.explain(x, { no, kindOf });
+
+  /* ================================================================ the pods that a command means */
+  /** Kinds with pods behind them. */
+  const PODS_OF = /^(Pod|ReplicaSet|ReplicationController|StatefulSet|DaemonSet|Deployment|Job|Service)$/;
+  /** The pods behind "web-1", "deploy/web", "svc/web" …, the best one first: {K, o, pods}. Waits until there is one.
+   * what: what the command wants of them, in the words of its error; ms: how long it waits. */
+  function podsBehind(x, target, { what = "cannot attach to", ms = 60e3 } = {}) {
+    const { cl } = x;
+    const { K, o, name, ns } = theOne(x, target.includes("/") ? target : `pods/${target}`);
+    if (K.kind === "Pod")
+      return { K, o, pods: [cl.podNamed(ns, name) || cl.leaving.find((p) => p.ns === ns && p.name === name)] };
+    const type = `*${K.version}.${K.kind}`;
+    if (!PODS_OF.test(K.kind)) no(`${what} ${type}: selector for ${type} not implemented`);
+    let { selector: sel } = o.spec || {};
+    if (/^(Service|ReplicationController)$/.test(K.kind)) {
+      if (K.kind === "Service" && !Object.keys(sel || {}).length)
+        no(`${what} ${type}: invalid service '${name}': Service is defined without a selector`);
+      sel = { matchLabels: sel || {} };
+    }
+    const all = () => cl.everyPod().filter((p) => p.ns === ns && selects(sel, p.labels || {}));
+    x.until(ms, () => all().length);
+    const rank = (p) => {
+      const { phase, ready, restarts } = cl.podStatus(p);
+      return [p.node ? 0 : 1, phase === "Pending" ? 1 : 0, ready ? 0 : 1, restarts, p.createdAt];
+    };
+    const pods = all()
+      .map((p) => ({ p, rank: rank(p) }))
+      .sort((a, b) => {
+        const i = a.rank.findIndex((v, n) => v !== b.rank[n]);
+        return i < 0 ? (a.p.name < b.p.name ? -1 : 1) : a.rank[i] - b.rank[i];
+      })
+      .map(({ p }) => p);
+    if (!pods.length) no("timed out waiting for the condition");
+    return { K, o, pods };
   }
 
-  IG.commands.kubectl = (argv, ctx) => kubectl(argv, ctx, "kubectl");
+  /* ================================================================ the way in */
+  /** The help of a command, to the standard output. */
+  const help = (x) => x.say(IG.kubeDocs.help(x.path, x.flavor, x.ctx.env.HOME));
+  /** Options that a command cannot do without, in the words of kubectl. */
+  const NEEDS = {
+    "autoscale": ["max"],
+    "create cronjob": ["image", "schedule"],
+    "create deployment": ["image"],
+    "run": ["image"],
+    "scale": ["replicas"],
+  };
+  function find(argv, flavor) {
+    let path = "";
+    const args = argv.slice();
+    for (;;) {
+      const [first] = bare(args, optionsOf(path, flavor));
+      const name = first && childOf(path, first.word, flavor);
+      if (!name || path === "help") return { path, args };
+      args.splice(first.at, 1);
+      path = path ? `${path} ${name}` : name;
+    }
+  }
+  function unknown(word, flavor) {
+    const w = word.toLowerCase();
+    const near = topsOf(flavor).filter((c) => U.distance(w, c) <= 2 || c.startsWith(w) || (ALSO[c] || []).includes(w));
+    no(
+      `unknown command ${quoted(word)} for "${flavor}"${near.length ? `\n\nDid you mean this?\n${near.map((c) => `\t${c}`).join("\n")}` : ""}`,
+    );
+  }
+  function start(argv, ctx, flavor) {
+    const { path, args } = find(argv, flavor);
+    const known = optionsOf(path, flavor);
+    if (path && path !== "help" && isAbsent(path, flavor) && !args.some((a) => /^(-h|--help)$/.test(a)))
+      throw new PrintError(IG.t("ℹ {0} はこのシミュレータでは未対応です。", { 0: `${flavor} ${path}` }));
+    if (!path) {
+      const [first] = bare(args, known);
+      if (first) {
+        if (argv[0][0] === "-") {
+          ctx.err(`Error: flags cannot be placed before plugin name: ${argv[0]}\n`);
+          return 1;
+        }
+        unknown(first.word, flavor);
+      }
+    }
+    if (path === "help") {
+      const words = args.filter((a) => a[0] !== "-");
+      const at = find(words, flavor).path;
+      if (words.length && !at) {
+        ctx.err(`Unknown help topic [${words.map((s) => "`" + s + "`").join(" ")}]\n`);
+        ctx.out("\n\n" + IG.kubeDocs.help("", flavor, ctx.env.HOME).replace(/^[^]*?\n\n(?=Basic Commands)/, ""));
+      } else ctx.out(IG.kubeDocs.help(at, flavor, ctx.env.HOME));
+      return 0;
+    }
+    const fn = (flavor === "oc" && COMMANDS[`oc ${path}`]) || COMMANDS[path];
+    const wrong = (text) => no(`${text}\nSee '${[flavor, path].filter(Boolean).join(" ")} --help' for usage.`);
+    const got = parse(args, known, wrong, !!(fn && fn.stops));
+    const x = new Run(ctx, flavor, path, got);
+    for (const [name, [, , why]] of Object.entries(OLD))
+      if (got.f[name] !== undefined && known.long.get(name).old) x.err(`Flag --${name} has been deprecated, ${why}\n`);
+    if (got.f.help || (!path && !got.pos.length)) return help(x);
+    const lacks = (NEEDS[path] || []).filter((n) => got.f[n] === undefined);
+    if (lacks.length) no(`required flag(s) ${lacks.map(quoted).join(", ")} not set`);
+    // without "-- command" the words behind "--" are words as the others
+    if (!(fn && fn.rest)) x.pos.push(...x.rest);
+    if (fn) return fn(x);
+    if (x.pos.length) usage(x, `unknown command ${quoted(x.pos.join(" "))}`);
+    help(x);
+    return 1;
+  }
+  /** Runs a command of kubectl (or, as flavor "oc", of oc). */
+  function kubectl(argv, ctx, flavor = "kubectl") {
+    try {
+      const r = start(argv, ctx, flavor);
+      return r && typeof r === "object" ? Object.assign({ out: "" }, r, r.job ? {} : { out: "" }) : { code: r || 0 };
+    } catch (e) {
+      if (!(e instanceof PrintError || e instanceof ApiError || e instanceof Stop)) throw e;
+      if (e.message) ctx.err(e.message + "\n");
+      return { code: (e instanceof Stop && e.code) || 1 };
+    }
+  }
+
+  IG.kubectl = {
+    COMMANDS,
+    TOPS,
+    ALIAS,
+    ABSENT,
+    NEEDS,
+    CHANGED,
+    EVERY,
+    Run,
+    run: kubectl,
+    allow,
+    describeOne,
+    documents,
+    done,
+    formatted,
+    dryOf,
+    duration,
+    find,
+    formatOf,
+    kindOf,
+    labelTest,
+    listed,
+    documentsOf,
+    nick,
+    no,
+    notFound,
+    objects,
+    optionsOf,
+    parse,
+    podsBehind,
+    quoted,
+    scaleOf,
+    tell,
+    theOne,
+    topsOf,
+    usage,
+    watch,
+    written,
+  };
+  IG.commands.kubectl = (argv, ctx) => kubectl(argv, ctx);
   IG.commands.k = IG.commands.kubectl;
-  IG.commands.oc = oc;
-  IG.kubectlTypes = Object.keys(TYPE_OF);
-  IG.kubectlVerbs = [
-    "get",
-    "describe",
-    "logs",
-    "apply",
-    "create",
-    "delete",
-    "edit",
-    "exec",
-    "attach",
-    "cp",
-    "debug",
-    "port-forward",
-    "expose",
-    "scale",
-    "set",
-    "rollout",
-    "run",
-    "patch",
-    "label",
-    "top",
-    "cordon",
-    "uncordon",
-    "drain",
-    "config",
-    "cluster-info",
-    "version",
-    "explain",
-    "api-resources",
-    "wait",
-    "auth",
-  ];
-  IG.ocVerbs = IG.kubectlVerbs.concat([
-    "login",
-    "logout",
-    "whoami",
-    "project",
-    "projects",
-    "new-project",
-    "new-app",
-    "status",
-    "adm",
-    "rsh",
-  ]);
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

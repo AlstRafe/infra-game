@@ -393,7 +393,7 @@
     const text = x.sh.canRead(file) ? x.ctx.vfs.read(file) : oops(`open ${file}: permission denied`, NO_FILE);
     let doc;
     try {
-      doc = IG.yaml.parse(text);
+      [doc = null] = IG.yaml.parseAll(text);
     } catch (e) {
       if (!(e instanceof IG.yaml.YAMLError)) throw e;
       return bad(`${e.message}`);

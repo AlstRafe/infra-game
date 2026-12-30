@@ -229,21 +229,22 @@
     const [, k, v] = /^([^=]*)(?:=(.*))?$/.exec(want);
     return k in (labels || {}) && (v === undefined || String(labels[k]) === v);
   };
-  /** A question that wants y or n: the next line answers it. then(): goes on. */
-  function confirm(x, text, then, question = "Are you sure you want to continue? [y/N] ") {
+  /** A question that wants y or n: the next line answers it. then(): goes on; otherwise(): the answer was no.
+   * @param {() => any} [otherwise] */
+  function confirm(x, text, then, question = "Are you sure you want to continue? [y/N] ", otherwise = () => 0) {
     if (x.f.force) return then();
     const { ctx, sh } = x;
     const yes = (line) => /^\s*y(es)?\s*$/i.test(line);
     if (text) x.say(text + "\n");
     if (ctx.hasStdin || !ctx.io.stdin || !ctx.io.stdin.tty) {
       x.say(question);
-      return yes(ctx.stdin.split("\n")[0]) ? then() : 0;
+      return yes(ctx.stdin.split("\n")[0]) ? then() : otherwise();
     }
     sh.repl = {
       name: "docker",
       prompt: () => question,
       secret: true,
-      line: (raw) => Object.assign({ out: "", code: 0 }, yes(raw) ? collect(x, then) : {}, { done: true }),
+      line: (raw) => Object.assign(collect(x, yes(raw) ? then : otherwise), { done: true }),
     };
     return 0;
   }
@@ -858,7 +859,7 @@
       );
     };
     if (!box.vfs.isDir(cwd))
-      failed({ code: 126, text: `chdir to cwd ("${cwd}") set in config.json failed: no such file or directory` });
+      failed({ code: 127, text: `chdir to cwd ("${cwd}") set in config.json failed: no such file or directory` });
     const no = box.refuses(argv[0], user, cwd, (env.PATH || c.env.PATH) + "");
     if (no) return failed(no);
     x.D.event("container", `exec_start: ${argv.join(" ")}`, c.name, { image: c.imageRef });

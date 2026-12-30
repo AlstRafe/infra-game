@@ -62,15 +62,6 @@
     dd: (a) => a.some((x) => /^if=\/dev\/(zero|u?random)$/.test(x)) && !a.some((x) => x.startsWith("count=")),
     iostat: lone,
     journalctl: has(/^(-\w*f|--follow)$/),
-    kubectl: (a) => {
-      // the verb may follow a namespace: kubectl -n web logs -f
-      const verb = a.find((x, i) => !x.startsWith("-") && !/^(-n|--namespace|--context|--kubeconfig)$/.test(a[i - 1]));
-      return (
-        ["port-forward", "proxy"].includes(verb) ||
-        (verb === "logs" && has(/^(-f|--follow)$/)(a)) ||
-        (verb === "get" && has(/^(-w|--watch)$/)(a))
-      );
-    },
     mpstat: lone,
     nc: has(/^-\w*l/),
     pidstat: lone,
@@ -83,7 +74,6 @@
     watch: () => true,
     yes: () => true,
   };
-  ENDLESS.oc = ENDLESS.kubectl;
   ENDLESS.netcat = ENDLESS.nc;
 
   /* A command in the background (cmd &). `ms` is the time it needs: Infinity for one that never ends by itself;
@@ -195,6 +185,7 @@
     arrays: {},
     funcs: {},
     aliases: Object.assign({}, aliases),
+    completions: new Map(), // of the builtin `complete`
     opts: {},
     posStack: [[]],
     localStack: [],
@@ -352,6 +343,7 @@
       this.readonly = s.readonly;
       this.arrays = s.arrays;
       this.funcs = s.funcs;
+      this.completions = s.completions;
       this.aliases = s.aliases;
       this.opts = s.opts;
       this.posStack = s.posStack;
@@ -1204,14 +1196,13 @@
       }
       if (pkg) {
         const snap = {
-          kubectl: "sudo snap install kubectl",
-          aws: "sudo snap install aws-cli",
-          tree: "sudo snap install tree",
+          kubectl: "sudo snap install kubectl  # version 1.37.4, or\n",
+          tree: "sudo snap install tree  # version 2.1.3+pkg-5852, or\n",
         }[name];
         this.writeTo(
           io,
           2,
-          `Command '${name}' not found, but can be installed with:\n${snap ? snap + "  # version 1.31.0, or\n" : ""}sudo apt install ${pkg}\n`,
+          `Command '${name}' not found, but can be installed with:\n${snap || ""}sudo apt install ${pkg}\n`,
         );
         return 127;
       }
@@ -1559,52 +1550,8 @@
         .pop();
       if (sep !== undefined) prev = prev.slice(sep + 1);
       let cands;
+      let whole = false; // the program itself has said what may come
       const w = this.world;
-      const cl = w.currentCluster();
-      const ctxNs = () => {
-        const i = prev.findIndex((p) => p === "-n" || p === "--namespace");
-        return i >= 0 ? prev[i + 1] : (w.context() || {}).namespace || "default";
-      };
-      const resourceNames = (type, ns) => {
-        if (!cl) return [];
-        const T = {
-          po: "pods",
-          pod: "pods",
-          pods: "pods",
-          deploy: "deployments",
-          deployment: "deployments",
-          deployments: "deployments",
-          svc: "services",
-          service: "services",
-          services: "services",
-          cm: "configmaps",
-          configmap: "configmaps",
-          configmaps: "configmaps",
-          secret: "secrets",
-          secrets: "secrets",
-          ns: "namespaces",
-          namespace: "namespaces",
-          namespaces: "namespaces",
-          no: "nodes",
-          node: "nodes",
-          nodes: "nodes",
-          route: "routes",
-          routes: "routes",
-          ep: "services",
-          endpoints: "services",
-        }[type];
-        if (T === "pods") return cl.pods.filter((p) => p.ns === ns).map((p) => p.name);
-        if (T === "nodes") return cl.nodes.map((n) => n.name);
-        const K = {
-          deployments: "Deployment",
-          services: "Service",
-          configmaps: "ConfigMap",
-          secrets: "Secret",
-          namespaces: "Namespace",
-          routes: "Route",
-        }[T];
-        return K ? cl.list(K, K === "Namespace" ? null : ns).map((o) => o.metadata.name) : [];
-      };
       if (!prev.length) {
         if (cur.includes("/")) cands = this.pathCands(cur, true);
         else
@@ -1616,58 +1563,22 @@
             )
             .filter((c) => !/^(k|\[)$/.test(c) || c === "k");
       } else {
-        const cmd = prev[0];
+        const spec = this.completions.get(prev[0]);
+        const cmd = (spec && { __start_kubectl: "kubectl", __start_oc: "oc" }[spec.F]) || prev[0];
         const pos = prev
           .slice(1)
           .filter(
             (p, i, arr) =>
               !p.startsWith("-") && !["-n", "--namespace", "-o", "-f", "-l", "-c", "-u"].includes(arr[i - 1]),
           );
-        if ((cmd === "kubectl" || cmd === "k" || cmd === "oc") && !cur.startsWith("-")) {
-          const verbs = cmd === "oc" ? IG.ocVerbs : IG.kubectlVerbs;
-          if (prev[prev.length - 1] === "-n" || prev[prev.length - 1] === "--namespace")
-            cands = cl ? cl.list("Namespace").map((n) => n.metadata.name) : [];
-          else if (prev[prev.length - 1] === "-f") cands = null;
-          else if (!pos.length) cands = verbs;
-          else if (pos[0] === "rollout" && pos.length === 1) cands = ["status", "history", "undo", "restart"];
-          else if (pos[0] === "config" && pos.length === 1)
-            cands = ["current-context", "get-contexts", "use-context", "set-context", "view"];
-          else if (pos[0] === "create" && pos.length === 1)
-            cands = ["deployment", "configmap", "secret", "namespace", "service"];
-          else if (pos[0] === "set" && pos.length === 1) cands = ["image", "env"];
-          else if (["logs", "exec"].includes(pos[0]) && pos.length === 1)
-            cands = resourceNames("pods", ctxNs()).concat(resourceNames("deploy", ctxNs()).map((n) => "deploy/" + n));
-          else if (["cordon", "uncordon", "drain"].includes(pos[0])) cands = resourceNames("nodes");
-          else if (
-            ["get", "describe", "delete", "edit", "scale", "label", "patch", "expose", "rollout", "top"].includes(
-              pos[0],
-            )
-          ) {
-            const rest = pos[0] === "rollout" ? pos.slice(2) : pos.slice(1);
-            if (cur.includes("/")) {
-              const [t] = cur.split("/");
-              cands = resourceNames(t, ctxNs()).map((n) => t + "/" + n);
-            } else if (!rest.length)
-              cands =
-                pos[0] === "top"
-                  ? ["nodes", "pods"]
-                  : pos[0] === "scale" || pos[0] === "rollout"
-                    ? ["deployment", "deploy/"]
-                    : [
-                        "pods",
-                        "deployments",
-                        "services",
-                        "endpoints",
-                        "configmaps",
-                        "secrets",
-                        "nodes",
-                        "namespaces",
-                        "events",
-                        "replicasets",
-                        "all",
-                      ].concat(cl && cl.openshift ? ["routes"] : []);
-            else cands = resourceNames(rest[0], ctxNs());
-          } else cands = null;
+        if (spec && !spec.F) {
+          cands = this.wordsOf(spec, cur);
+          if (spec.o && !cands.some((c) => c.startsWith(cur))) cands = null; // -o default: files
+          whole = true;
+        } else if (cmd === "kubectl" || cmd === "k" || cmd === "oc") {
+          const ctx = this.contextOf(cmd, prev.slice(1), { stdin: B.mkIn(""), fd: {} });
+          cands = IG.kubeWords(prev.slice(1), cur, ctx, cmd === "oc" ? "oc" : "kubectl");
+          whole = true;
         } else if (cmd === "docker" || cmd === "docker-compose") {
           const ctx = this.contextOf(cmd, prev.slice(1), { stdin: B.mkIn(""), fd: {} });
           cands = IG.dockerWords((cmd === "docker" ? [] : ["compose"]).concat(prev.slice(1)), cur, ctx);
@@ -1765,7 +1676,8 @@
       }
       // Options (-l, --all…) of any command, from its manual page and the dictionary's examples;
       // the first word after a command with subcommands (ip addr, nmcli con, firewall-cmd --reload…)
-      const cmd0 = prev.length ? prev[0] : "";
+      const cmd0 = prev.length && !whole ? prev[0] : "";
+      const value = /^([\w-]+=)(.*)$/s.exec(cur); // dd if=/dev/…, --from-file=…
       if (cmd0 && cur.startsWith("-")) {
         const more = this.optionCands(cmd0, prev);
         if (more.length) cands = (cands || []).concat(more);
@@ -1775,7 +1687,9 @@
       } else if (cmd0 === "sudo" && prev.length === 1) {
         cands = Object.keys(C).filter((c) => this.host.hasCommand(c) && !c.includes("_"));
       }
-      if (cands === null || (cands && cands.length === 0 && prev.length)) cands = this.pathCands(cur);
+      if (value && (cands === null || !cands.some((c) => c.startsWith(cur))))
+        cands = this.pathCands(value[2]).map((c) => value[1] + c);
+      else if (cands === null || (!whole && cands.length === 0 && prev.length)) cands = this.pathCands(cur);
       let opts = [...new Set(cands)].filter((c) => c.startsWith(cur)).sort();
       if (!opts.length && cur.startsWith("$"))
         opts = Object.keys(this.vars)
@@ -1800,6 +1714,28 @@
               : o,
         ),
       };
+    }
+    /** The words that `complete` and `compgen` mean by -W, -c, -b, -a, -d, -f, -u, -g, -v … */
+    wordsOf(o, start) {
+      const has = (ch, action) => o[ch] || o.A === action;
+      const { host } = this;
+      return [].concat(
+        o.W ? o.W.split(/\s+/).filter(Boolean) : [],
+        has("b", "builtin") || o.c ? Object.keys(BUILTINS) : [],
+        has("c", "command") ? Object.keys(C).filter((c) => host.hasCommand(c) && !c.includes("_")) : [],
+        has("a", "alias") ? Object.keys(this.aliases) : [],
+        o.A === "function" ? Object.keys(this.funcs) : [],
+        has("f", "file") ? this.pathCands(start).map((c) => c.replace(/\/$/, "")) : [],
+        has("d", "directory")
+          ? this.pathCands(start)
+              .filter((c) => c.endsWith("/"))
+              .map((c) => c.slice(0, -1))
+          : [],
+        has("u", "user") ? Object.keys(host.users) : [],
+        has("g", "group") ? Object.keys(host.groups) : [],
+        has("v", "variable") ? Object.keys(this.vars) : [],
+        has("s", "service") ? Object.keys(host.services) : [],
+      );
     }
     // "-a, --all" / "--sort=WORD" / "-n NUM" in a manual page → -a --all --sort=; plus the options its examples use
     optionCands(cmd, prev) {
@@ -2043,6 +1979,40 @@
     return last ? last.result : 0;
   }
 
+  /** The words of `complete` and `compgen`: {opts: {o: [], F: "…"}, names}, or {bad} with the option that is unknown. */
+  function completionWords(a) {
+    const opts = {};
+    const wrong = (bad, short) => ({ opts, names: [], bad, short });
+    const right = (names) => ({ opts, names, bad: "", short: false });
+    for (let i = 0; i < a.length; i++) {
+      const s = a[i];
+      if (s === "--") return right(a.slice(i + 1));
+      if (s[0] !== "-" || s === "-") return right(a.slice(i));
+      for (let j = 1; j < s.length; j++) {
+        const ch = s[j];
+        if (/[abcdefgjksuvprDEI]/.test(ch)) opts[ch] = true;
+        else if (/[oAGWFCXPS]/.test(ch)) {
+          const value = s.slice(j + 1) || a[++i];
+          if (value === undefined) return wrong(ch, true);
+          if (ch === "o") (opts.o = opts.o || []).push(value);
+          else opts[ch] = value;
+          break;
+        } else return wrong(ch, false);
+      }
+    }
+    return right([]);
+  }
+  const ACTIONS =
+    "[-abcdefgjksuv] [-o option] [-A action] [-G globpat] [-W wordlist] [-F function] [-C command] [-X filterpat] [-P prefix] [-S suffix]";
+  const badCompletion = (sh, io, name, { bad, short }) =>
+    er(
+      sh,
+      io,
+      `bash: ${name}: -${bad}: ${short ? "option requires an argument" : "invalid option"}\n${name}: usage: ${name} ${
+        name === "complete" ? ACTIONS.replace(" ", " [-pr] [-DEI] ") + " [name ...]" : ACTIONS + " [word]"
+      }`,
+      2,
+    );
   const BUILTINS = {
     "cd"(a, io, sh) {
       a = a.filter((x) => x !== "-P" && x !== "-L" && x !== "--");
@@ -2565,6 +2535,40 @@
     },
     "hash"() {
       return 0;
+    },
+    "complete"(a, io, sh) {
+      const specs = sh.completions;
+      const read = completionWords(a);
+      if (read.bad) return badCompletion(sh, io, "complete", read);
+      const { opts, names } = read;
+      const lost = (n) => er(sh, io, `bash: complete: ${n}: no completion specification`);
+      if (opts.r) {
+        if (!names.length) specs.clear();
+        return names.reduce((code, n) => (specs.delete(n) ? code : lost(n)), 0);
+      }
+      if (opts.p || !a.length) {
+        const text = (n) => {
+          const o = specs.get(n);
+          const flags = Object.keys(o).filter((k) => o[k] === true);
+          const words = "AGWFCXPS".split("").filter((k) => typeof o[k] === "string");
+          const word = (k) => ` -${k} ${/[^\w./-]/.test(o[k]) ? `'${o[k]}'` : o[k]}`;
+          return `complete${(o.o || []).map((v) => " -o " + v).join("")}${flags.map((k) => " -" + k).join("")}${words.map(word).join("")} ${n}\n`;
+        };
+        return (names.length ? names : [...specs.keys()]).reduce(
+          (code, n) => (specs.has(n) ? ok(sh, io, text(n)) || code : lost(n)),
+          0,
+        );
+      }
+      for (const n of names) specs.set(n, opts);
+      return 0;
+    },
+    "compgen"(a, io, sh) {
+      const read = completionWords(a);
+      if (read.bad) return badCompletion(sh, io, "compgen", read);
+      const { opts, names } = read;
+      const start = names[0] || "";
+      const found = sh.wordsOf(opts, start).filter((c) => c.startsWith(start));
+      return found.length ? ok(sh, io, found.map((c) => (opts.P || "") + c + (opts.S || "") + "\n").join("")) : 1;
     },
     "shopt"(a, io, sh) {
       if (!a.length)

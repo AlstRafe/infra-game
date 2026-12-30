@@ -31,7 +31,7 @@ $ oc new-app nginx --name=web; sleep 5; oc get pods
      'oc expose service/web'
     Run 'oc status' to view your app.
 NAME                   READY   STATUS             RESTARTS     AGE
-web-b5bdznhlrg-qz957   0/1     CrashLoopBackOff   1 (1s ago)   5s
+web-w9tmph49hm-qqjm7   0/1     CrashLoopBackOff   1 (2s ago)   5s
 $ oc logs deploy/web | tail -3
 /docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
 2026/04/01 09:00:00 [warn] 1#1: the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:2
@@ -49,8 +49,8 @@ $ oc new-app nginxinc/nginx-unprivileged --name=site; sleep 6; oc get pods
      'oc expose service/site'
     Run 'oc status' to view your app.
 NAME                    READY   STATUS             RESTARTS     AGE
-site-rbgff4z7dl-z54jm   1/1     Running            0            6s
-web-b5bdznhlrg-qz957    0/1     CrashLoopBackOff   1 (7s ago)   11s
+site-8t4k9x8k89-27vfx   1/1     Running            0            6s
+web-w9tmph49hm-qqjm7    0/1     CrashLoopBackOff   1 (8s ago)   11s
 $ oc rsh deploy/site
 [$]
 $ id
@@ -64,20 +64,19 @@ command terminated with exit code 1
 [operator@bastion:~$]
 $ oc expose service/site; oc get route
 route.route.openshift.io/site exposed
-NAME   HOST/PORT                      PATH   SERVICES   PORT    TERMINATION   WILDCARD
-site   site-demo.apps.ocp.lab.local          site       <all>                 None
+NAME   HOST/PORT                      PATH   SERVICES   PORT       TERMINATION   WILDCARD
+site   site-demo.apps.ocp.lab.local          site       8080-tcp                 None
 $ curl -s http://site-demo.apps.ocp.lab.local | grep title
 <title>Welcome to nginx!</title>
 $ oc debug deploy/web -- id
-Starting pod/web-debug-7jmt5, command was: /docker-entrypoint.sh nginx -g daemon off;
-Pod IP: 10.244.2.26
+Starting pod/web-debug-78mps ...
 uid=1018180000(1018180000) gid=0(root) groups=0(root),1018180000
 
 Removing debug pod ...
 $ oc debug node/worker-0.ocp.lab.local
 Error from server (Forbidden): nodes "worker-0.ocp.lab.local" is forbidden: User "developer" cannot get resource "nodes" in API group "" at the cluster scope
 $ oc get events | head -4
-LAST SEEN   TYPE      REASON              OBJECT                      MESSAGE
-12s         Normal    Scheduled           pod/web-b5bdznhlrg-qz957    Successfully assigned demo/web-b5bdznhlrg-qz957 to worker-2.ocp.lab.local
-12s         Normal    ScalingReplicaSet   deployment/web              Scaled up replica set web-b5bdznhlrg to 1
-10s         Normal    Pulled              pod/web-b5bdznhlrg-qz957    Container image "nginx" already present on machine
+LAST SEEN   TYPE      REASON              OBJECT                       MESSAGE
+8s          Normal    Scheduled           pod/site-8t4k9x8k89-27vfx    Successfully assigned demo/site-8t4k9x8k89-27vfx to worker-1.ocp.lab.local
+7s          Normal    Pulling             pod/site-8t4k9x8k89-27vfx    Pulling image "nginxinc/nginx-unprivileged"
+8s          Normal    Pulled              pod/site-8t4k9x8k89-27vfx    Successfully pulled image "nginxinc/nginx-unprivileged" in 602ms (602ms including waiting). Image size: 71466484 bytes.

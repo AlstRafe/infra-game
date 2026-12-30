@@ -418,6 +418,7 @@
   <!-- The terminal (js/sim, js/cmd: over half of the game's code) is not needed for the first screen: app.js
        loads these after it, in this order, and a mission, drill or the reference waits for them. -->
   <template id="later">
+    <script src="./js/core/yaml.js" defer></script>
     <script src="./js/sim/images.js" defer></script>
     <script src="./js/sim/linux.js" defer></script>
     <script src="./js/sim/inside.js" defer></script>
@@ -433,6 +434,14 @@
     <script src="./js/sim/node.js" defer></script>
     <script src="./js/sim/world.js" defer></script>
     <script src="./js/sim/pods.js" defer></script>
+    <script src="./js/sim/kubetypes.js" defer></script>
+    <script src="./js/sim/kuberoles.js" defer></script>
+    <script src="./js/sim/kinds.js" defer></script>
+    <script src="./js/sim/policy.js" defer></script>
+    <script src="./js/sim/openshift.js" defer></script>
+    <script src="./js/sim/workloads.js" defer></script>
+    <script src="./js/sim/kubelive.js" defer></script>
+    <script src="./js/sim/kubenet.js" defer></script>
     <script src="./js/sim/k8s.js" defer></script>
     <script src="./js/sim/registry.js" defer></script>
     <script src="./js/sim/docker.js" defer></script>
@@ -461,12 +470,23 @@
     <script src="./js/cmd/go.js" defer></script>
     <script src="./js/cmd/docker.js" defer></script>
     <script src="./js/cmd/compose.js" defer></script>
-    <script src="./js/cmd/podcmd.js" defer></script>
     <script src="./js/cmd/redis.js" defer></script>
     <script src="./js/cmd/extras.js" defer></script>
     <script src="./js/cmd/manpages.js" defer></script>
+    <script src="./js/cmd/kubeflags.js" defer></script>
+    <script src="./js/cmd/kubeprint.js" defer></script>
+    <script src="./js/cmd/kubedescribe.js" defer></script>
+    <script src="./js/cmd/kubemake.js" defer></script>
     <script src="./js/cmd/kubectl.js" defer></script>
+    <script src="./js/cmd/kubechange.js" defer></script>
+    <script src="./js/cmd/podcmd.js" defer></script>
+    <script src="./js/cmd/kubedocs.js" defer></script>
+    <script src="./js/cmd/oc.js" defer></script>
+    <script src="./js/cmd/kubewords.js" defer></script>
+    <script src="./js/cmd/crictl.js" defer></script>
+    <script src="./js/cmd/dns.js" defer></script>
     <script src="./js/cmd/helm.js" defer></script>
+    <script src="./js/cmd/kustomize.js" defer></script>
     <script src="./js/cmd/terraform.js" defer></script>
     <script src="./js/cmd/ansible.js" defer></script>
     <script src="./js/cmd/promtool.js" defer></script>

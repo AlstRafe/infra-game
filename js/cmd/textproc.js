@@ -2622,134 +2622,192 @@
   };
 
   /* ================================================================ diff / cmp */
-  function lcs(a, b) {
+  /** The steps from one list of lines to another: [{t: "=" | "-" | "+", a, b}], as few changes as possible. */
+  function lcs(x, y) {
+    let head = 0;
+    while (head < x.length && head < y.length && x[head] === y[head]) head++;
+    let tail = 0;
+    while (tail < Math.min(x.length, y.length) - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
+    const same = (i, j) => ({ t: "=", a: i, b: j });
+    /** @type {any[]} */
+    const ops = Array.from({ length: head }, (_, i) => same(i, i));
+    const a = x.slice(head, x.length - tail);
+    const b = y.slice(head, y.length - tail);
     const n = a.length,
       m = b.length;
     const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
     for (let i = n - 1; i >= 0; i--)
       for (let j = m - 1; j >= 0; j--)
         dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    const ops = [];
     let i = 0,
       j = 0;
     while (i < n || j < m) {
-      if (i < n && j < m && a[i] === b[j]) {
-        ops.push({ t: "=", a: i, b: j });
-        i++;
-        j++;
-      } else if (j < m && (i >= n || dp[i][j + 1] > dp[i + 1][j])) {
-        ops.push({ t: "+", b: j });
-        j++;
-      } else {
-        ops.push({ t: "-", a: i });
-        i++;
-      }
+      if (i < n && j < m && a[i] === b[j]) ops.push(same(head + i++, head + j++));
+      else if (j < m && (i >= n || dp[i][j + 1] > dp[i + 1][j])) ops.push({ t: "+", b: head + j++ });
+      else ops.push({ t: "-", a: head + i++ });
     }
+    for (let k = tail; k; k--) ops.push(same(x.length - k, y.length - k));
     return ops;
   }
-  C.diff = (argv, ctx) => {
-    const { f, pos } = opts(argv, "U", ["unified"]);
-    const o = out();
-    if (pos.length !== 2) {
-      o.e(`diff: missing operand after '${pos[0] || "diff"}'\ndiff: Try 'diff --help' for more information.`, 2);
-      return o.r();
-    }
-    const fs = ctx.vfs;
-    const r = inputs(
-      ctx,
-      pos.map((p) =>
-        fs.isDir(ctx.resolve(p)) && !fs.isDir(ctx.resolve(pos[0] === p ? pos[1] : pos[0]))
-          ? p.replace(/\/$/, "") + "/" + VFS.base(ctx.resolve(pos[0] === p ? pos[1] : pos[0]))
-          : p,
-      ),
-      "diff",
-    );
-    if (r.errs.length) {
-      r.errs.forEach((e) => o.e(e, 2));
-      return o.r();
-    }
-    const [A, Bt] = r.texts.map((t) => t.text);
+  const stamp = (at) => new Date(at).toISOString().replace("T", " ").replace("Z", "000000 +0000");
+  /** What diff writes about two files, each {name, text, at (when it was changed)}: "" when they are the same. */
+  function diffText(f, left, right) {
+    if (left.text === right.text) return "";
     const norm = (s) => {
       let x = s;
       if (f.w || f["ignore-all-space"]) x = x.replace(/\s+/g, "");
-      else if (f.b) x = x.replace(/\s+/g, " ").trim();
-      if (f.i) x = x.toLowerCase();
+      else if (f.b || f["ignore-space-change"]) x = x.replace(/\s+/g, " ").replace(/ $/, "");
+      if (f.i || f["ignore-case"]) x = x.toLowerCase();
       return x;
     };
-    const a = lines(A),
-      b = lines(Bt);
-    const ops = lcs(a.map(norm), b.map(norm));
-    if (!ops.some((x) => x.t !== "=")) return o.r();
-    o.code = 1;
-    if (f.q || f.brief) {
-      o.o(`Files ${pos[0]} and ${pos[1]} differ\n`);
-      return o.r();
-    }
-    const ctxN = f.u || f.U || f.unified ? Number(f.U || f.unified || 3) || 3 : null;
-    if (ctxN !== null) {
-      const t = (n) => new Date(n.mtime).toISOString().replace("T", " ").replace("Z", "000000 +0000");
-      const na = fs.node(ctx.resolve(pos[0])),
-        nb = fs.node(ctx.resolve(pos[1]));
-      o.o(`--- ${pos[0]}\t${na ? t(na) : ""}\n+++ ${pos[1]}\t${nb ? t(nb) : ""}\n`);
+    const [a, b] = [left, right].map((s) => lines(s.text));
+    // the last line of a file may lack its end
+    const open = [left, right].map((s) => s.text !== "" && !s.text.endsWith("\n"));
+    const isOpen = (side, i) => open[side] && i === (side ? b : a).length - 1;
+    const ops = lcs(
+      a.map((l, i) => norm(l) + (isOpen(0, i) ? "\0" : "")),
+      b.map((l, i) => norm(l) + (isOpen(1, i) ? "\0" : "")),
+    );
+    if (!ops.some((x) => x.t !== "=")) return "";
+    if (f.q || f.brief) return `Files ${left.name} and ${right.name} differ\n`;
+    const line = (side, i) => `${(side ? b : a)[i]}\n${isOpen(side, i) ? "\\ No newline at end of file\n" : ""}`;
+    let out = "";
+    if (f.u || f.U || f.unified) {
+      const around = Number(f.U ?? (f.unified === true ? 3 : (f.unified ?? 3)));
+      out += `--- ${left.name}\t${stamp(left.at)}\n+++ ${right.name}\t${stamp(right.at)}\n`;
       const changes = ops.map((x, k) => (x.t !== "=" ? k : -1)).filter((k) => k >= 0);
       let k = 0;
       while (k < changes.length) {
-        const start = Math.max(0, changes[k] - ctxN);
-        let end = Math.min(ops.length - 1, changes[k] + ctxN);
-        while (k + 1 < changes.length && changes[k + 1] - ctxN <= end + 1) {
+        const start = Math.max(0, changes[k] - around);
+        let end = Math.min(ops.length - 1, changes[k] + around);
+        while (k + 1 < changes.length && changes[k + 1] - around <= end + 1) {
           k++;
-          end = Math.min(ops.length - 1, changes[k] + ctxN);
+          end = Math.min(ops.length - 1, changes[k] + around);
         }
         const hunk = ops.slice(start, end + 1);
-        const aStart = (hunk.find((x) => x.a !== undefined) || { a: 0 }).a,
-          bStart = (hunk.find((x) => x.b !== undefined) || { b: 0 }).b;
-        const aLen = hunk.filter((x) => x.t !== "+").length,
-          bLen = hunk.filter((x) => x.t !== "-").length;
-        o.o(
-          `@@ -${aLen ? aStart + 1 : aStart},${aLen} +${bLen ? bStart + 1 : bStart},${bLen} @@\n`
-            .replace(/,1 /g, " ")
-            .replace(/,1 @@/, " @@"),
-        );
-        for (const x of hunk)
-          o.o(x.t === "=" ? " " + a[x.a] + "\n" : x.t === "-" ? "-" + a[x.a] + "\n" : "+" + b[x.b] + "\n");
+        /** Where a side of the hunk begins and how many lines it has: "7,3". */
+        const part = (side, key) => {
+          const own = hunk.filter((x) => x[key] !== undefined);
+          const before = ops.slice(0, start).filter((x) => x[key] !== undefined).length;
+          return own.length === 1 ? `${before + 1}` : `${own.length ? before + 1 : before},${own.length}`;
+        };
+        out += `@@ -${part(0, "a")} +${part(1, "b")} @@\n`;
+        for (const x of hunk) out += x.t === "+" ? `+${line(1, x.b)}` : `${x.t === "=" ? " " : "-"}${line(0, x.a)}`;
         k++;
       }
-      return o.r();
+      return out;
     }
-    // normal format
-    let k = 0;
-    while (k < ops.length) {
+    for (let k = 0, atA = 0, atB = 0; k < ops.length;) {
       if (ops[k].t === "=") {
+        [atA, atB] = [ops[k].a + 1, ops[k].b + 1];
         k++;
         continue;
       }
       const dels = [],
         adds = [];
-      while (k < ops.length && ops[k].t !== "=") {
+      for (; k < ops.length && ops[k].t !== "="; k++)
         if (ops[k].t === "-") dels.push(ops[k].a);
         else adds.push(ops[k].b);
-        k++;
-      }
-      const prevA = (
-        ops
-          .slice(0, k)
-          .reverse()
-          .find((x) => x.a !== undefined && x.t === "=") || { a: -1 }
-      ).a;
-      const prevB = (
-        ops
-          .slice(0, k)
-          .reverse()
-          .find((x) => x.b !== undefined && x.t === "=") || { b: -1 }
-      ).b;
-      const rng = (arr, prev) =>
-        arr.length ? (arr.length > 1 ? `${arr[0] + 1},${arr[arr.length - 1] + 1}` : `${arr[0] + 1}`) : `${prev + 1}`;
-      const cmd = dels.length && adds.length ? "c" : dels.length ? "d" : "a";
-      o.o(`${rng(dels, prevA)}${cmd}${rng(adds, prevB)}\n`);
-      dels.forEach((i) => o.o("< " + a[i] + "\n"));
-      if (dels.length && adds.length) o.o("---\n");
-      adds.forEach((i) => o.o("> " + b[i] + "\n"));
+      const range = (list, at) =>
+        !list.length ? at : list.length > 1 ? `${list[0] + 1},${list[list.length - 1] + 1}` : list[0] + 1;
+      const word = dels.length && adds.length ? "c" : dels.length ? "d" : "a";
+      out += `${range(dels, atA)}${word}${range(adds, atB)}\n`;
+      for (const i of dels) out += `< ${line(0, i)}`;
+      if (dels.length && adds.length) out += "---\n";
+      for (const i of adds) out += `> ${line(1, i)}`;
     }
+    return out;
+  }
+  C.diff = (argv, ctx) => {
+    const { f, pos } = opts(argv, "Ux", ["unified", "exclude"]);
+    const o = out();
+    if (pos.length !== 2) {
+      const why = pos.length > 2 ? `extra operand '${pos[2]}'` : `missing operand after '${pos[0] || "diff"}'`;
+      o.e(`diff: ${why}\ndiff: Try 'diff --help' for more information.`, 2);
+      return o.r();
+    }
+    const fs = ctx.vfs;
+    const isDir = (p) => p !== "-" && fs.isDir(ctx.resolve(p));
+    const into = (dir, name) => `${dir.replace(/\/$/, "")}/${name}`;
+    const absent = { text: "", at: 0 };
+    const read = (names) => {
+      const r = inputs(ctx, names, "diff");
+      if (r.errs.length) {
+        r.errs.forEach((e) => o.e(e, 2));
+        return null;
+      }
+      return r.texts.map((x, i) => {
+        const node = names[i] === "-" ? null : fs.node(ctx.resolve(names[i]));
+        return { name: names[i], text: x.text, at: node ? node.mtime : ctx.world.now() };
+      });
+    };
+    const differs = () => (o.code = Math.max(o.code, 1));
+    const twins = (a, b) => (f.s || f["report-identical-files"]) && o.o(`Files ${a} and ${b} are identical\n`);
+    const [one, two] = pos;
+    if (!isDir(one) || !isDir(two)) {
+      const lost = [one, two].filter((p) => p !== "-" && !fs.exists(ctx.resolve(p)));
+      const pair = read(
+        lost.length && !(f.N || f["new-file"])
+          ? lost
+          : [
+              isDir(one) ? into(one, VFS.base(ctx.resolve(two))) : one,
+              isDir(two) ? into(two, VFS.base(ctx.resolve(one))) : two,
+            ],
+      );
+      if (!pair) return o.r();
+      const text = diffText(f, pair[0], pair[1]);
+      if (text) differs();
+      else twins(one, two);
+      o.o(text);
+      return o.r();
+    }
+    // two folders: name by name
+    const deep = f.r || f.recursive;
+    const fresh = f.N || f["new-file"];
+    const typed = argv
+      .filter((a, i) => (a[0] === "-" && a !== "-") || /^-[Ux]$/.test(argv[i - 1] || ""))
+      .map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a}'`))
+      .join(" ");
+    const unwanted = f.x || f.exclude ? IG.bash.globRe(String(f.x || f.exclude)) : null;
+    const walk = (a, b) => {
+      const lists = [a, b].map((d) => (isDir(d) ? fs.children(ctx.resolve(d)).map((c) => c.name || c) : []));
+      for (const n of [...new Set(lists.flat())].sort()) {
+        if (unwanted && unwanted.test(n)) continue;
+        const [pa, pb] = [into(a, n), into(b, n)];
+        const [inA, inB] = lists.map((l) => l.includes(n));
+        const [dirA, dirB] = [inA && isDir(pa), inB && isDir(pb)];
+        if (!inA || !inB) {
+          if (!fresh || ((dirA || dirB) && !deep)) {
+            o.o(`Only in ${inA ? a : b}: ${n}\n`);
+            differs();
+            continue;
+          }
+        } else if (dirA !== dirB) {
+          const word = (is) => (is ? "a directory" : "a regular file");
+          o.o(`File ${pa} is ${word(dirA)} while file ${pb} is ${word(dirB)}\n`);
+          differs();
+          continue;
+        }
+        if (dirA || dirB) {
+          if (deep) walk(pa, pb);
+          else o.o(`Common subdirectories: ${pa} and ${pb}\n`);
+          continue;
+        }
+        const pair = read([pa, pb].filter((_, i) => [inA, inB][i]));
+        if (!pair) continue;
+        const text = diffText(
+          f,
+          inA ? pair[0] : Object.assign({ name: pa }, absent),
+          inB ? pair[pair.length - 1] : Object.assign({ name: pb }, absent),
+        );
+        if (!text) twins(pa, pb);
+        else {
+          o.o(`${f.q || f.brief ? "" : `diff${typed ? ` ${typed}` : ""} ${pa} ${pb}\n`}${text}`);
+          differs();
+        }
+      }
+    };
+    walk(one.replace(/(.)\/+$/, "$1"), two.replace(/(.)\/+$/, "$1"));
     return o.r();
   };
   C.cmp = (argv, ctx) => {

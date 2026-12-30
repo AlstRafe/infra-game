@@ -170,7 +170,8 @@ $ docker st<Tab>
 docker st
   start  stats  stop
 $ kubectl get po<Tab>
-kubectl get pods
+kubectl get pod
+  poddisruptionbudgets.policy  pods  podtemplates
 $ cat /etc/host<Tab>
 cat /etc/host
   hostname  hosts
