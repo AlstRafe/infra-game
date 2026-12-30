@@ -1804,7 +1804,7 @@
                   .map(
                     (line) =>
                       `<li class="note-line"><span class="note-kind note-${line.kind}">${esc(C.KIND_NAMES[line.kind][lang])}</span>` +
-                      `<p>${esc(line.texts[lang] || line.texts.ja)}</p>` +
+                      `<p>${inlineCode(line.texts[lang] || line.texts.ja, true)}</p>` +
                       (line.pr.length
                         ? `<span class="note-prs">${line.pr.map((n) => `<a href="${REPOSITORY}/pull/${n}">#${n}</a>`).join("")}</span>`
                         : "") +

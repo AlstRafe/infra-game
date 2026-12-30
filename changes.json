@@ -3,6 +3,15 @@
     {
       "day": "2026-12-31",
       "kind": "better",
+      "pr": [56],
+      "ja": "リリースノートの中のコマンドを等幅の字で出し、押すとコマンド辞典の説明が開くようにしました。",
+      "ko": "릴리스 노트에 나오는 명령어를 고정폭 글꼴로 표시하고, 누르면 명령어 사전의 설명이 열리게 했습니다.",
+      "en-GB": "Commands in the release notes are set in a fixed-width font, and clicking one opens its entry in the command reference.",
+      "zh-TW": "版本資訊中的指令改以等寬字型顯示，點一下就會開啟指令辭典的說明。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "better",
       "pr": [55],
       "ja": "`kubectl` と `oc` を、本物のクラスタ（Kubernetes v1.37）で記録した約 1,900 個の答えと見比べて書き直しました。`describe`、`rollout`、`drain`、`auth can-i`、Job や StatefulSet の動き方、間違えたときの文まで本物どおりです。`kubectl explain` と `--help` も読めます。",
       "ko": "`kubectl`과 `oc`를 실제 클러스터(Kubernetes v1.37)에서 기록한 약 1,900개의 응답과 비교하며 다시 만들었습니다. `describe`, `rollout`, `drain`, `auth can-i`, Job과 StatefulSet의 동작, 잘못 입력했을 때의 문구까지 실제와 같습니다. `kubectl explain`과 `--help`도 읽을 수 있습니다.",
@@ -33,7 +42,7 @@
       "pr": [55],
       "ja": "コマンド辞典に、`kubectl`、`oc`、`crictl` などの 31 コマンドと、RBAC、CronJob、自動スケール、PVC、Ingress などの 6 つの手順を足しました。ターミナルでは、`kubectl` と `oc` のオプション・種類・名前の候補が、本物と同じように Tab で出ます。",
       "ko": "명령어 사전에 `kubectl`, `oc`, `crictl` 등 31개 명령과 RBAC, CronJob, 자동 스케일, PVC, Ingress 등 6가지 순서를 더했습니다. 터미널에서는 `kubectl`과 `oc`의 옵션, 종류, 이름 후보가 실제처럼 Tab으로 나옵니다.",
-      "en-GB": "The command dictionary has 31 more commands (`kubectl`, `oc`, `crictl` and others) and 6 more recipes, among them RBAC, CronJob, autoscaling, PVC and Ingress. In the terminal, Tab offers the options, kinds and names of `kubectl` and `oc` as the real shell does.",
+      "en-GB": "The command reference has 31 more commands (`kubectl`, `oc`, `crictl` and others) and 6 more recipes, among them RBAC, CronJob, autoscaling, PVC and Ingress. In the terminal, Tab offers the options, kinds and names of `kubectl` and `oc` as the real shell does.",
       "zh-TW": "指令辭典新增了 `kubectl`、`oc`、`crictl` 等 31 個指令，以及 RBAC、CronJob、自動擴展、PVC、Ingress 等 6 個步驟。在終端機按 Tab 時，`kubectl` 與 `oc` 的選項、種類、名稱候選，會如同實際的 shell 一樣出現。"
     },
     {
@@ -87,7 +96,7 @@
       "pr": [53],
       "ja": "`apt install`、`dnf install`、`apk add` で入るパッケージを 150 個ほど増やし、コマンド辞典にも `pip`、`npm`、`go`、`adduser` など 30 項目を足しました。存在しないオプションを付けると、本物と同じ文で間違いを知らせます。",
       "ko": "`apt install`, `dnf install`, `apk add`로 설치할 수 있는 패키지를 150개쯤 늘리고, 명령어 사전에도 `pip`, `npm`, `go`, `adduser` 등 30개 항목을 더했습니다. 없는 옵션을 붙이면 실제와 같은 문구로 잘못을 알려 줍니다.",
-      "en-GB": "About 150 more packages can be installed with `apt install`, `dnf install` and `apk add`, and the command dictionary has 30 more entries, among them `pip`, `npm`, `go` and `adduser`. An option that does not exist is refused in the words of the real command.",
+      "en-GB": "About 150 more packages can be installed with `apt install`, `dnf install` and `apk add`, and the command reference has 30 more entries, among them `pip`, `npm`, `go` and `adduser`. An option that does not exist is refused in the words of the real command.",
       "zh-TW": "`apt install`、`dnf install`、`apk add` 能安裝的套件增加了約 150 個，指令辭典也新增了 `pip`、`npm`、`go`、`adduser` 等 30 個項目。加上不存在的選項時，會以與實際相同的訊息指出錯誤。"
     },
     {
