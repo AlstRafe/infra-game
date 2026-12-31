@@ -13,11 +13,11 @@ IG.i18n.desk({
   "#incFirst": "<button type=\"button\" class=\"run-first\" data-first=\"ls\" title=\"按下後從這個指令開始\"><code>ls</code></button>",
   "#homeLog": "<div><dt>修好的<wbr>故障</dt><dd>0 / 36</dd></div><div><dt>目前等級</dt><dd>見習操作員<small>0 / 300 XP</small></dd></div>",
   "#incHelp": "每個<wbr>目標有&nbsp;3&nbsp;段<wbr>提示，<wbr>最後<wbr>也能<wbr>看解答。",
-  ".queue-lead": "瀏覽器裡的<wbr>伺服器出了<wbr>故障，<wbr>用和真實環境<wbr>相同的<wbr>指令<wbr>修好它。<wbr>打什麼<wbr>都不會弄壞東西。",
+  ".queue-lead": "畫面裡的<wbr>伺服器出了<wbr>故障，<wbr>用和真實環境<wbr>相同的<wbr>指令<wbr>修好它。<wbr>打什麼<wbr>都不會弄壞東西。",
   "#viewShift .lead": "在選定的<wbr>時間內，<wbr>故障會<wbr>一件<wbr>一件響起。<wbr>修好<wbr>一件，<wbr>下一件<wbr>馬上<wbr>就來。<wbr>結束後會<wbr>顯示<wbr>修好<wbr>幾件，<wbr>以及<wbr>平均花了<wbr>幾分鐘。",
   "#viewLearn .lead": "任務所需的<wbr>知識，<wbr>從入門到<wbr>專家<wbr>分成&nbsp;5&nbsp;個<wbr>階段。<wbr>每一題<wbr>都附有官方文件<wbr>出處。",
   "#viewRef .lead": "「這個<wbr>指令是<wbr>什麼？」<wbr>和「想<wbr>做○○時要<wbr>打什麼？」<wbr>都在這裡。<wbr>使用<wbr>範例、<wbr>相關<wbr>指令、<wbr>做法、<wbr>練習題、<wbr>官方文件<wbr>一次<wbr>就能查到。",
   "#viewChanges .lead": "依新到舊列出 CoreLab&nbsp;的<wbr>更動。<wbr>編號是 GitHub&nbsp;上的<wbr>變更（拉取請求）。",
   "#viewSurvey .lead": "前&nbsp;12&nbsp;題是<wbr>現場<wbr>常見情境的<wbr>判斷，<wbr>後&nbsp;3&nbsp;題是<wbr>工作<wbr>方式。<wbr>不會的<wbr>題目可以跳過。",
-  "#viewMake .lead": "在自由<wbr>實驗室的<wbr>環境<wbr>放入檔案<wbr>或壞掉的<wbr>設定，<wbr>訂好目標，<wbr>就成為<wbr>自己的<wbr>任務。<wbr>做好的<wbr>任務會存在<wbr>這個<wbr>瀏覽器，<wbr>也能用分享<wbr>連結給別人。",
+  "#viewMake .lead": "在自由<wbr>實驗室的<wbr>環境<wbr>放入檔案<wbr>或壞掉的<wbr>設定，<wbr>訂好目標，<wbr>就成為<wbr>自己的<wbr>任務。<wbr>做好的<wbr>任務會存在<wbr>這台<wbr>裝置，<wbr>也能用分享<wbr>連結給別人。",
 });

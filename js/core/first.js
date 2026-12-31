@@ -6,6 +6,8 @@
  * - <html data-known>: this browser holds progress, so the desk in index.html is not this visitor's: it keeps its place,
  *   and its words wait for js/ui/home.js.
  * - <html class="in-list">: CoreLab is one of the sites of a list (served under /infra/), so there is a way back to it.
+ * - <html class="in-app">: inside the PC app, whose window has a bar with the way back and the sites on every page
+ *   (home-page homepage/shell/bar.js, window.hangar), so CoreLab leaves its own out.
  * - <html class="accounts">: that list has accounts (/account; the copy on GitHub Pages has none), and class="signed-in":
  *   this browser is signed in to one, so its progress is the same on the other devices without a sync code. */
 (function () {
@@ -24,6 +26,11 @@
   }
   if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname)) {
     root.classList.add("in-list");
+    try {
+      if (window.parent !== window && "hangar" in window.parent) root.classList.add("in-app");
+    } catch (e) {
+      /* a frame of another site */
+    }
     if (!/\.github\.io$/.test(location.hostname)) root.classList.add("accounts");
     try {
       if (localStorage.getItem("account")) root.classList.add("signed-in"); // the list's common/account.js keeps it
