@@ -13,11 +13,11 @@ IG.i18n.desk({
   "#incFirst": "<button type=\"button\" class=\"run-first\" data-first=\"ls\" title=\"Starts with this command\"><code>ls</code></button>",
   "#homeLog": "<div><dt>Incidents fixed</dt><dd>0 / 36</dd></div><div><dt>Rank</dt><dd>Trainee Operator<small>0 / 300 XP</small></dd></div>",
   "#incHelp": "Three steps of hints per objective, and the answer after that.",
-  ".queue-lead": "Servers inside your browser have broken. Fix them with the same commands you would use for real. Nothing you type can do harm.",
+  ".queue-lead": "Servers on your screen have broken. Fix them with the same commands you would use for real. Nothing you type can do harm.",
   "#viewShift .lead": "Incidents ring one at a time for as long as you choose. Fix one and the next comes straight in. At the end you see how many you fixed and your average time to fix.",
   "#viewLearn .lead": "The knowledge the missions need, in five levels from introduction to expert. Every question cites the official documentation.",
   "#viewRef .lead": "“What does this command do?” and “What do I type to …?” are both answered here, with examples, related commands, recipes, practice questions and the official documentation all in one place.",
   "#viewChanges .lead": "What changed in CoreLab, newest first. The numbers are the changes (pull requests) on GitHub.",
   "#viewSurvey .lead": "The first 12 questions are judgement calls that come up on the job; the last three are about how you work. Skip any you don't know.",
-  "#viewMake .lead": "Plant files or broken settings in the free lab, set objectives, and it becomes your own mission. Missions are saved in this browser and can be handed to others with a share link.",
+  "#viewMake .lead": "Plant files or broken settings in the free lab, set objectives, and it becomes your own mission. Missions are saved on this device and can be handed to others with a share link.",
 });
