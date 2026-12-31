@@ -94,7 +94,7 @@
         "Fetched 9,302 kB in 2s (5,124 kB/s)\nReading package lists... Done\n",
     );
   }
-  function install(ctx, asked, yes) {
+  function* install(ctx, asked, yes) {
     const h = ctx.inside;
     const { url, suite, version, libc } = distribution(h);
     const names = asked.map((n) => n.replace(/[=/].*$/, ""));
@@ -129,14 +129,7 @@
       `0 upgraded, ${all.length} newly installed, 0 to remove and 0 not upgraded.\n` +
       `Need to get ${amount(total(all))} of archives.\n` +
       `After this operation, ${amount(total(all) * 3.1)} of additional disk space will be used.\n`;
-    if (more.length && !yes && !/^y/i.test(ctx.stdin.trim()))
-      return say(
-        `${plan}Do you want to continue? [Y/n] Abort.\n`,
-        ctx.hasStdin
-          ? ""
-          : IG.t("ℹ 確認プロンプトに応答できないため中断しました。apt install -y で自動承認できます。") + "\n",
-        1,
-      );
+    if (!(yield* IG.aptGoesOn(ctx, plan, yes || !more.length))) return 1;
     for (const n of more) h.pkgs.add(n);
     for (const n of fresh) {
       h.pkgs.add(own(n));
@@ -151,8 +144,7 @@
     h.vfs.write(book, "", { mkdirs: true, size: ((before && before.size) || 0) + total(all) * 3100 });
     const each = (line) => all.map((n, i) => line(n, version(n), i) + "\n").join("");
     return say(
-      plan +
-        each((n, v, i) => `Get:${i + 1} ${url} ${suite} amd64 ${n} amd64 ${v} [${size(n)} kB]`) +
+      each((n, v, i) => `Get:${i + 1} ${url} ${suite} amd64 ${n} amd64 ${v} [${size(n)} kB]`) +
         `Fetched ${amount(total(all))} in 1s (${thousands(total(all) * 1.4)} kB/s)\n` +
         each(
           (n, v) =>
@@ -164,10 +156,10 @@
     );
   }
   /** What apt-get does in a container where it differs from a host, else null. */
-  IG.aptInside = (ctx, verb, names, yes) => {
+  IG.aptInside = function* (ctx, verb, names, yes) {
     if (ctx.user !== "root") return null;
     if (verb === "update") return update(ctx.inside);
-    if (verb === "install" && names.length) return install(ctx, names, yes);
+    if (verb === "install" && names.length) return yield* install(ctx, names, yes);
     if (/upgrade$/.test(verb))
       return say(
         `${HEAD}Calculating upgrade... Done\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n`,

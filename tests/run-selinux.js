@@ -176,7 +176,7 @@ const CASES = [
       "sudo semanage fcontext -a -t httpd_sys_content_t '/srv/shop(/.*)?'",
       "sudo restorecon -Rv /srv/shop",
     ],
-    /Relabeled \/srv\/shop\/i.html from system_u:object_r:default_t:s0 to system_u:object_r:httpd_sys_content_t:s0/,
+    /Relabeled \/srv\/shop\/i.html from system_u:object_r:var_t:s0 to system_u:object_r:httpd_sys_content_t:s0/,
   ],
   [
     "fcontext twice",
@@ -208,7 +208,7 @@ const CASES = [
       "sudo semanage fcontext -d '/srv/x'",
       "matchpathcon /srv/x",
     ],
-    "/srv/x\tsystem_u:object_r:default_t:s0",
+    "/srv/x\tsystem_u:object_r:var_t:s0",
   ],
   ["matchpathcon", ["matchpathcon /var/www/html/a"], "/var/www/html/a\tsystem_u:object_r:httpd_sys_content_t:s0"],
   [

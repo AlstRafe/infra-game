@@ -378,3 +378,93 @@ deleted: sha256:3d6bc0f6b24d4af2fced5afc513b0a2e94955dc1039d890a32930ad47a662e01
 Total reclaimed space: 7.8MB
 $ docker images
 REPOSITORY   TAG       IMAGE ID   CREATED   SIZE
+
+## packages inside a container
+$ docker run -it --rm ubuntu:24.04 bash
+Unable to find image 'ubuntu:24.04' locally
+24.04: Pulling from library/ubuntu
+a98fc489e801: Pull complete
+Digest: sha256:29eda01ea666bc42000d7705dc0ecfad34329d6eb7f01cb66118a22e952df3e5
+Status: Downloaded newer image for ubuntu:24.04
+[root@b016a4a4d8dc:/#]
+$ apt update | tail -1
+Reading package lists... Done
+$ apt install curl
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following additional packages will be installed:
+  libbrotli1 libcurl4 libldap-2.5-0 libnghttp2-14 libpsl5 librtmp1 libssh2-1
+The following NEW packages will be installed:
+  curl libbrotli1 libcurl4 libldap-2.5-0 libnghttp2-14 libpsl5 librtmp1 libssh2-1
+0 upgraded, 8 newly installed, 0 to remove and 0 not upgraded.
+Need to get 3,761 kB of archives.
+After this operation, 11.7 MB of additional disk space will be used.
+[Do you want to continue? [Y/n] ]
+$ n
+Abort.
+[root@b016a4a4d8dc:/#]
+$ which curl; echo "code $?"
+code 1
+$ apt install curl
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following additional packages will be installed:
+  libbrotli1 libcurl4 libldap-2.5-0 libnghttp2-14 libpsl5 librtmp1 libssh2-1
+The following NEW packages will be installed:
+  curl libbrotli1 libcurl4 libldap-2.5-0 libnghttp2-14 libpsl5 librtmp1 libssh2-1
+0 upgraded, 8 newly installed, 0 to remove and 0 not upgraded.
+Need to get 3,761 kB of archives.
+After this operation, 11.7 MB of additional disk space will be used.
+[Do you want to continue? [Y/n] ]
+$ y
+Get:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libbrotli1 amd64 1.0-1ubuntu1 [286 kB]
+Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libcurl4 amd64 1.0-1ubuntu1 [443 kB]
+Get:3 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libldap-2.5-0 amd64 1.0-1ubuntu1 [761 kB]
+Get:4 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libnghttp2-14 amd64 1.0-1ubuntu1 [704 kB]
+Get:5 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libpsl5 amd64 1.0-1ubuntu1 [617 kB]
+Get:6 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 librtmp1 amd64 1.0-1ubuntu1 [367 kB]
+Get:7 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libssh2-1 amd64 1.0-1ubuntu1 [129 kB]
+Get:8 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 curl amd64 1.0-1ubuntu1 [454 kB]
+Fetched 3,761 kB in 1s (5,265 kB/s)
+Selecting previously unselected package libbrotli1.
+Preparing to unpack .../libbrotli1_1.0-1ubuntu1_amd64.deb ...
+Unpacking libbrotli1 (1.0-1ubuntu1) ...
+Selecting previously unselected package libcurl4.
+Preparing to unpack .../libcurl4_1.0-1ubuntu1_amd64.deb ...
+Unpacking libcurl4 (1.0-1ubuntu1) ...
+Selecting previously unselected package libldap-2.5-0.
+Preparing to unpack .../libldap-2.5-0_1.0-1ubuntu1_amd64.deb ...
+Unpacking libldap-2.5-0 (1.0-1ubuntu1) ...
+Selecting previously unselected package libnghttp2-14.
+Preparing to unpack .../libnghttp2-14_1.0-1ubuntu1_amd64.deb ...
+Unpacking libnghttp2-14 (1.0-1ubuntu1) ...
+Selecting previously unselected package libpsl5.
+Preparing to unpack .../libpsl5_1.0-1ubuntu1_amd64.deb ...
+Unpacking libpsl5 (1.0-1ubuntu1) ...
+Selecting previously unselected package librtmp1.
+Preparing to unpack .../librtmp1_1.0-1ubuntu1_amd64.deb ...
+Unpacking librtmp1 (1.0-1ubuntu1) ...
+Selecting previously unselected package libssh2-1.
+Preparing to unpack .../libssh2-1_1.0-1ubuntu1_amd64.deb ...
+Unpacking libssh2-1 (1.0-1ubuntu1) ...
+Selecting previously unselected package curl.
+Preparing to unpack .../curl_1.0-1ubuntu1_amd64.deb ...
+Unpacking curl (1.0-1ubuntu1) ...
+Setting up libbrotli1 (1.0-1ubuntu1) ...
+Setting up libcurl4 (1.0-1ubuntu1) ...
+Setting up libldap-2.5-0 (1.0-1ubuntu1) ...
+Setting up libnghttp2-14 (1.0-1ubuntu1) ...
+Setting up libpsl5 (1.0-1ubuntu1) ...
+Setting up librtmp1 (1.0-1ubuntu1) ...
+Setting up libssh2-1 (1.0-1ubuntu1) ...
+Setting up curl (1.0-1ubuntu1) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.3) ...
+debconf: delaying package configuration, since apt-utils is not installed
+[root@b016a4a4d8dc:/#]
+$ which curl
+/usr/bin/curl
+$ exit
+exit
+[operator@bastion:~$]

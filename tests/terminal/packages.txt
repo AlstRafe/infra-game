@@ -1,0 +1,279 @@
+# apt and dnf ask before they change something, on servers and inside containers
+
+## apt
+$ ssh srv1
+Warning: Permanently added 'srv1' (ED25519) to the list of known hosts.
+Welcome to Ubuntu 22.04.4 LTS (GNU/Linux 5.15.0-1066-aws x86_64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+Last login: Mon Mar 30 09:00:00 2026 from 10.0.1.20
+[ubuntu@srv1:~$]
+$ sudo apt install tree
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following NEW packages will be installed:
+  tree
+0 upgraded, 1 newly installed, 0 to remove and 14 not upgraded.
+Need to get 1.0 MB of archives.
+After this operation, 1.2 MB of additional disk space will be used.
+Get:1 http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 tree amd64 2.1.1-2ubuntu3 [973 kB]
+Fetched 1.0 MB in 1s (2,418 kB/s)
+Selecting previously unselected package tree.
+Preparing to unpack .../tree_2.1.1-2ubuntu3_amd64.deb ...
+Unpacking tree (2.1.1-2ubuntu3) ...
+Setting up tree (2.1.1-2ubuntu3) ...
+Processing triggers for man-db (2.10.2-1) ...
+$ n
+Command 'n' not found, did you mean:
+  command 'ln' from deb coreutils
+  command 'nl' from deb coreutils
+  command 'nc' from deb netcat-openbsd
+Try: sudo apt install <deb name>
+$ which tree; echo "code $?"
+/usr/bin/tree
+code 0
+$ sudo apt install tree ncdu
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following NEW packages will be installed:
+  ncdu
+0 upgraded, 1 newly installed, 0 to remove and 14 not upgraded.
+Need to get 0.8 MB of archives.
+After this operation, 1.2 MB of additional disk space will be used.
+Get:1 http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 ncdu amd64 1.15.1-1 [845 kB]
+Fetched 0.8 MB in 1s (2,418 kB/s)
+Selecting previously unselected package ncdu.
+Preparing to unpack .../ncdu_1.15.1-1_amd64.deb ...
+Unpacking ncdu (1.15.1-1) ...
+Setting up ncdu (1.15.1-1) ...
+Processing triggers for man-db (2.10.2-1) ...
+$
+$ which tree ncdu
+/usr/bin/tree
+/usr/bin/ncdu
+$ sudo apt remove tree
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following packages will be REMOVED:
+  tree
+0 upgraded, 0 newly installed, 1 to remove and 14 not upgraded.
+After this operation, 773 kB disk space will be freed.
+[Do you want to continue? [Y/n] ]
+$ q
+Abort.
+[ubuntu@srv1:~$]
+$ y
+y: command not found
+$ which tree; echo "code $?"
+/usr/bin/tree
+code 0
+$ sudo apt remove ncdu
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following packages will be REMOVED:
+  ncdu
+0 upgraded, 0 newly installed, 1 to remove and 14 not upgraded.
+After this operation, 345 kB disk space will be freed.
+[Do you want to continue? [Y/n] ]
+$ ^D
+Abort.
+[ubuntu@srv1:~$]
+$ which ncdu
+/usr/bin/ncdu
+$ sudo apt remove ncdu
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following packages will be REMOVED:
+  ncdu
+0 upgraded, 0 newly installed, 1 to remove and 14 not upgraded.
+After this operation, 345 kB disk space will be freed.
+[Do you want to continue? [Y/n] ]
+$ ^C
+[ubuntu@srv1:~$]
+$ which ncdu
+/usr/bin/ncdu
+$ echo y | sudo apt remove ncdu | tail -2
+After this operation, 345 kB disk space will be freed.
+Do you want to continue? [Y/n] Removing ncdu (1.15.1-1) ...
+$ which ncdu; echo "code $?"
+code 1
+$ sudo apt install cowsay
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following NEW packages will be installed:
+  cowsay
+0 upgraded, 1 newly installed, 0 to remove and 14 not upgraded.
+Need to get 0.1 MB of archives.
+After this operation, 1.2 MB of additional disk space will be used.
+Get:1 http://ap-northeast-1.ec2.archive.ubuntu.com/ubuntu jammy-updates/main amd64 cowsay amd64 3.03+dfsg2-8 [115 kB]
+Fetched 0.1 MB in 1s (2,418 kB/s)
+Selecting previously unselected package cowsay.
+Preparing to unpack .../cowsay_3.03+dfsg2-8_amd64.deb ...
+Unpacking cowsay (3.03+dfsg2-8) ...
+Setting up cowsay (3.03+dfsg2-8) ...
+Processing triggers for man-db (2.10.2-1) ...
+$ no
+Command 'no' not found, did you mean:
+  command 'nl' from deb coreutils
+  command 'nc' from deb netcat-openbsd
+Try: sudo apt install <deb name>
+$ sudo apt-get install tree
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+tree is already the newest version (2.1.1-2ubuntu3).
+0 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.
+$ Yes
+Command 'Yes' not found, did you mean:
+  command 'yes' from deb coreutils
+Try: sudo apt install <deb name>
+$ sudo apt purge tree
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+The following packages will be REMOVED:
+  tree*
+0 upgraded, 0 newly installed, 1 to remove and 14 not upgraded.
+After this operation, 773 kB disk space will be freed.
+[Do you want to continue? [Y/n] ]
+$ y
+Removing tree (2.1.1-2ubuntu3) ...
+Purging configuration files for tree (2.1.1-2ubuntu3) ...
+[ubuntu@srv1:~$]
+$ sudo apt-get -y install tree | tail -1
+Processing triggers for man-db (2.10.2-1) ...
+$ sudo apt autoremove
+Reading package lists... Done
+Building dependency tree... Done
+Reading state information... Done
+0 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.
+
+## dnf
+$ ssh rhel1
+Warning: Permanently added 'rhel1' (ED25519) to the list of known hosts.
+Register this system with Red Hat Insights: insights-client --register
+Create an account or view all your systems at https://red.ht/insights-dashboard
+Last login: Mon Mar 30 09:00:00 2026 from 10.0.1.20
+[[ec2-user@rhel1 ~]$]
+$ sudo dnf install tree
+Last metadata expiration check: 0:12:44 ago on Wed 01 Apr 2026 09:00:00 AM UTC.
+Dependencies resolved.
+================================================================================
+ Package          Architecture   Version              Repository                Size
+================================================================================
+Installing:
+ tree             x86_64         2.1.1-1.el9          rhel-9-for-x86_64-appstream-rpms  412 k
+
+Transaction Summary
+================================================================================
+Install  1 Package
+
+Total download size: 1.2 M
+Installed size: 3.4 M
+[Is this ok [y/N]: ]
+$ n
+Operation aborted.
+[[ec2-user@rhel1 ~]$]
+$ which tree; echo "code $?"
+code 1
+$ sudo dnf install tree
+Last metadata expiration check: 0:12:44 ago on Wed 01 Apr 2026 09:00:00 AM UTC.
+Dependencies resolved.
+================================================================================
+ Package          Architecture   Version              Repository                Size
+================================================================================
+Installing:
+ tree             x86_64         2.1.1-1.el9          rhel-9-for-x86_64-appstream-rpms  412 k
+
+Transaction Summary
+================================================================================
+Install  1 Package
+
+Total download size: 1.2 M
+Installed size: 3.4 M
+[Is this ok [y/N]: ]
+$
+Operation aborted.
+[[ec2-user@rhel1 ~]$]
+$ sudo dnf install tree
+Last metadata expiration check: 0:12:44 ago on Wed 01 Apr 2026 09:00:00 AM UTC.
+Dependencies resolved.
+================================================================================
+ Package          Architecture   Version              Repository                Size
+================================================================================
+Installing:
+ tree             x86_64         2.1.1-1.el9          rhel-9-for-x86_64-appstream-rpms  412 k
+
+Transaction Summary
+================================================================================
+Install  1 Package
+
+Total download size: 1.2 M
+Installed size: 3.4 M
+[Is this ok [y/N]: ]
+$ maybe
+$ y
+Downloading Packages:
+Running transaction check
+Transaction check succeeded.
+Running transaction test
+Transaction test succeeded.
+Running transaction
+  Installing       : tree  1/1
+
+Installed:
+  tree
+
+Complete!
+[[ec2-user@rhel1 ~]$]
+$ which tree
+/usr/bin/tree
+$ sudo dnf remove tree
+Dependencies resolved.
+================================================================================
+ Package          Architecture   Version              Repository                Size
+================================================================================
+Removing:
+ tree             x86_64         2.1.1-1.el9          @rhel-9-for-x86_64-appstream-rpms   773 k
+
+Transaction Summary
+================================================================================
+Remove  1 Package
+
+Freed space: 773 k
+[Is this ok [y/N]: ]
+$ ^D
+Operation aborted.
+[[ec2-user@rhel1 ~]$]
+$ sudo dnf remove tree
+Dependencies resolved.
+================================================================================
+ Package          Architecture   Version              Repository                Size
+================================================================================
+Removing:
+ tree             x86_64         2.1.1-1.el9          @rhel-9-for-x86_64-appstream-rpms   773 k
+
+Transaction Summary
+================================================================================
+Remove  1 Package
+
+Freed space: 773 k
+[Is this ok [y/N]: ]
+$ ^C
+[[ec2-user@rhel1 ~]$]
+$ which tree
+/usr/bin/tree
+$ echo y | sudo dnf remove tree | tail -3
+  tree-2.1.1-1.el9.x86_64
+
+Complete!
+$ sudo dnf install -y tree | tail -1
+Complete!

@@ -82,7 +82,8 @@
   const FIRST = new Set(["timeout"]); // what follows the first word belongs to another command
   const LONG = {}; // name → [[long option, takes a value]], made when it is needed
 
-  /* getopt_long(3), for programs that are written here. short: "hs:", a : after the letters that take a value; long: a
+  /* getopt_long(3), for programs that are written here. short: "hs:L::", a : after the letters that take a value; two
+   * where it may be left out and stands right behind the letter; long: a
    * name for one of the letters ({ shell: "s" }), or an option of its own ({ stdin: "" }, with a value ":", with one that may
    * be left out "?"). posix: what follows the first word belongs to that word. Returns {f, pos, said (every option as it
    * was given: [[key, value] …])}, or {bad} with what the program says after its name. */
@@ -91,6 +92,8 @@
     const f = {};
     const pos = [];
     const said = [];
+    /** How the letter at a place of `short` takes a value: "" not at all, ":" always, "?" it may */
+    const value1 = (at) => (short[at + 1] !== ":" ? "" : short[at + 2] === ":" ? "?" : ":");
     for (let i = 0; i < argv.length; i++) {
       const a = String(argv[i]);
       if (a === "--") {
@@ -106,8 +109,9 @@
           return { bad: `option '${a}' is ambiguous; possibilities: ${hits.map((n) => `'--${n}'`).join(" ")}` };
         const [name] = hits;
         const key = /^\w/.test(long[name]) ? long[name] : name;
-        const takes = key === name ? long[name] === ":" : short[short.indexOf(key) + 1] === ":";
-        if (!takes && value !== undefined && long[name] !== "?")
+        const kind = key === name ? long[name] : value1(short.indexOf(key));
+        const takes = kind === ":";
+        if (!takes && value !== undefined && kind !== "?")
           return { bad: `option '--${name}' doesn't allow an argument` };
         if (takes && value === undefined && i + 1 >= argv.length)
           return { bad: `option '--${name}' requires an argument` };
@@ -117,10 +121,15 @@
         for (let j = 1; j < a.length; j++) {
           const at = a[j] === ":" ? -1 : short.indexOf(a[j]);
           if (at < 0) return { bad: `invalid option -- '${a[j]}'` };
-          if (short[at + 1] !== ":") {
+          if (!value1(at)) {
             f[a[j]] = f[a[j]] ? f[a[j]] + 1 : 1; // how often: sudo -ll
             said.push([a[j], true]);
             continue;
+          }
+          if (value1(at) === "?") {
+            f[a[j]] = a.slice(j + 1) || true;
+            said.push([a[j], f[a[j]]]);
+            break;
           }
           if (j + 1 === a.length && i + 1 >= argv.length) return { bad: `option requires an argument -- '${a[j]}'` };
           f[a[j]] = a.slice(j + 1) || String(argv[++i]);

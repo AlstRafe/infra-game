@@ -264,7 +264,7 @@ a
 a
 q.tar.xz: XZ compressed data, checksum CRC64
 q.tar.gz: gzip compressed data, from Unix, original size modulo 2^32 414
-t.tar: POSIX tar archive (GNU)
+t.tar:    POSIX tar archive (GNU)
 $ tar cf a a; echo "code $?"; tar cf z.tar z.tar a; echo "code $?"
 tar: a: file is the archive; not dumped
 code 0

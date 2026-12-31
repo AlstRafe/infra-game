@@ -9,9 +9,9 @@
   const C = IG.commands;
 
   const nl = (t) => (t && !t.endsWith("\n") ? t + "\n" : t || "");
-  // Normalize any command result to {stdout, stderr, code, ...extras}
+  /** What a command has returned as {stdout, stderr, code, ...extras}: a text, an exit code alone, nothing. */
   function norm(r) {
-    if (r === undefined || r === null) return { stdout: "", stderr: "", code: 0 };
+    if (r === undefined || r === null || typeof r === "number") return { stdout: "", stderr: "", code: r || 0 };
     if (typeof r === "string") return { stdout: nl(r), stderr: "", code: 0 };
     if ("stdout" in r || "stderr" in r) return Object.assign({ stdout: "", stderr: "", code: 0 }, r);
     const text = nl(r.out || "");
@@ -57,8 +57,11 @@
     `kubectl k oc docker docker-compose aws harbor bash sh helm kustomize terraform ansible ansible-playbook
     ansible-inventory ansible-doc promtool psql sudo sudoedit visudo su runuser passwd chpasswd chage gpasswd newgrp sg
     chsh chfn adduser useradd usermod userdel groupadd groupmod groupdel find xargs tar gzip gunzip bzip2 bunzip2 xz unxz
-    zstd unzstd zcat bzcat xzcat zstdcat zip unzip`.split(/\s+/),
+    zstd unzstd zcat bzcat xzcat zstdcat zip unzip fdisk sfdisk parted partprobe partx mkswap swaplabel wipefs dmsetup
+    mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mkfs.xfs e2fsck fsck.ext2 fsck.ext3 fsck.ext4 resize2fs tune2fs dumpe2fs e2label
+    xfs_growfs xfs_info xfs_admin xfs_repair blockdev`.split(/\s+/),
   );
+  const ownHelp = (name) => OWN_HELP.has(name) || /^(pv|vg|lv)[a-z]+$/.test(name); // all of LVM
   /* Commands that go on until somebody stops them. In the foreground the terminal shows what they print and comes
    * back; in the background they stay, and `timeout` ends them. */
   const LATE = Symbol("late"); // no answer to a question, and its time is over
@@ -330,6 +333,7 @@
     if (/^(kubectl|k|oc)$/.test(name)) return /(^| )(-f|--filename)[ =]?-( |$)/.test(argv.join(" "));
     if (name === "docker") return argv.includes("--password-stdin");
     if (name === "crontab") return argv.join() === "-";
+    if (name === "dd") return IG.ddReads(argv);
     if (name === "chpasswd" && argv.some((a) => /^-/.test(a) && !/^(-[emcs].*|--(enc|md5|cry|sha).*)$/.test(a)))
       return false;
     if (!Object.hasOwn(READERS, name)) return false;
@@ -1159,6 +1163,8 @@
     sinkWrite(sink, text) {
       if (!text) return;
       if (!sink || sink.term || sink.say) {
+        if (this.tty.broken && text[0] === "\n") text = text.slice(1); // the screen is on a new line already
+        this.tty.broken = false;
         this.say(text, sink && (sink.term || sink.say) === "err" ? "err" : "out");
         return;
       }
@@ -1171,6 +1177,13 @@
       if (sink.buf) {
         sink.buf.text += text;
         if (sink.buf.text.length > 2e6) throw new B.Flow("abort", 0, 1);
+        return;
+      }
+      if (sink.dev) {
+        const n = IG.util.byteLength(text);
+        const no = IG.device.write(sink.host, sink.dev, n, sink.at);
+        sink.at += n;
+        if (no) sink.why = no;
         return;
       }
       if (sink.file) {
@@ -1216,6 +1229,7 @@
       const attrs = (fs.lnode(real) || {}).attrs || "";
       if (/i/.test(attrs) || (/a/.test(attrs) && !append)) return why("Operation not permitted"); // chattr +i / +a
       if (!this.canWrite(real)) return why(this.refusal(real));
+      if ((fs.node(real) || {}).dev) return { dev: real, host: fs === this.host.vfs ? this.host : null, at: 0 };
       if (!fs.exists(real) || !append)
         fs.write(real, "", fs.exists(real) ? {} : { owner: this.user, group: this.group, mode: 0o666 & ~this.mask() });
       return { file: real, fs };
@@ -1444,8 +1458,9 @@
     }
     /* A question of a program, and what is typed then: null when the input has ended (Ctrl+D), undefined where nobody
      * sits at a terminal ($( ), cron), false after `within` ms without an answer. `to`: where the question stands.
-     * tty: for sudo and ssh, which ask the terminal whatever their input is. */
-    *ask(io, text, { hidden = false, to = 1, tty = false, name = "", within = Infinity } = {}) {
+     * tty: for sudo and ssh, which ask the terminal whatever their input is. again: for programs that go on after
+     * Ctrl+C and Ctrl+D (fdisk, parted); both are null then, and tty.stopped says which it was. */
+    *ask(io, text, { hidden = false, to = 1, tty = false, name = "", within = Infinity, again = false } = {}) {
       const { stdin } = io;
       if (!tty && !(stdin && stdin.tty)) {
         this.writeTo(io, to, text);
@@ -1455,6 +1470,8 @@
       const at = sink.term ? text.lastIndexOf("\n") + 1 : text.length;
       this.sinkWrite(sink, text.slice(0, at));
       let typed;
+      Object.assign(this.tty, { stopped: false, broken: false });
+      this.judge([], 0, false);
       const own = this.time() + within;
       for (;;) {
         try {
@@ -1467,12 +1484,19 @@
           }
           this.pass(1);
         } catch (e) {
-          if (!(e instanceof B.Flow) || !e.typed || this.traps.INT !== "") throw e; // trap '' INT: Ctrl+C does nothing
+          if (!(e instanceof B.Flow) || !e.typed) throw e;
+          if (again) {
+            typed = null;
+            this.tty.stopped = true;
+            break;
+          }
+          if (this.traps.INT !== "") throw e; // trap '' INT: Ctrl+C does nothing
         }
       }
       if (typed === undefined) this.sinkWrite(sink, text.slice(at));
       this.interp.steps = 0;
       this.tty.heard++;
+      if (again && typed === null) this.tty.broken = true;
       return typed;
     }
     /** Says how to end what is typed now. */
@@ -1785,9 +1809,31 @@
       return B.through(this.invoking(argv, io));
     }
     /** Runs a command. The next one waits until what it has opened (psql, the shell of sudo -i or ssh) has ended. */
+    /** What came on stderr is an error only when the command fails: `passwd` and `dd` report their success there.
+     * The terminal shows errors in red. */
+    judge(chunks, from, failed) {
+      const said = this.chunks === chunks ? chunks.slice(from) : this.chunks; // a question has begun a new list
+      for (const c of said) if (c.stream === "err" && c.failed === undefined) c.failed = failed;
+    }
     *invoking(argv, io) {
+      const { chunks } = this;
+      const { length } = chunks;
+      const code = yield* this.carryOut(argv, io);
+      this.judge(chunks, length, code !== 0);
+      return code;
+    }
+    *carryOut(argv, io) {
       const depth = this.stack.length;
-      const code = yield* this.starting(argv, io);
+      let code = yield* this.starting(argv, io);
+      const sink = io && io.fd && io.fd[1];
+      if (sink && sink.why) {
+        // the device that the output goes to has not taken it
+        const { hint, why } = sink.why;
+        const who = `${BUILTINS[argv[0]] ? "bash: " : ""}${argv[0]}`;
+        this.writeTo(io, 2, hint ? `${hint}\n` : `${who}: write error: ${why}\n`);
+        sink.why = null;
+        code = 1;
+      }
       if (!this.repl && this.stack.length <= depth) return code;
       const end = yield { shell: this, depth };
       if (end !== undefined) return end;
@@ -1864,7 +1910,7 @@
             return null;
           }
           const typed = yield* self.ask(io, text, { name, ...o });
-          ended = typed === null;
+          ended = typed === null && !o.again;
           return typed;
         },
         /** const written = yield* ctx.edit({ path }) */
@@ -1886,7 +1932,7 @@
       }
       const ctx = this.contextOf(name, args, io, path, typed);
       let r;
-      if (args.includes("--help") && !OWN_HELP.has(name) && IG.manpages) {
+      if (args.includes("--help") && !ownHelp(name) && IG.manpages) {
         const help = IG.manpages.help(name);
         this.writeTo(
           io,
@@ -1899,7 +1945,7 @@
         );
         return 0;
       }
-      const version = args.includes("--version") && !OWN_HELP.has(name) && versionOf(name);
+      const version = args.includes("--version") && !ownHelp(name) && versionOf(name);
       if (version) {
         this.writeTo(io, name === "ssh" ? 2 : 1, version + "\n");
         return 0;
@@ -2239,7 +2285,7 @@
           return a !== "";
         case "-b":
         case "-c":
-          return !!n && !!n.dev && op === "-c";
+          return !!n && !!n.dev && !!n.block === (op === "-b");
         case "-p":
         case "-S":
           return false;

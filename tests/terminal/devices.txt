@@ -1,0 +1,681 @@
+# Disks as files: dd, blockdev, file, cp and echo on /dev: as on Ubuntu 22.04
+@ ubuntu 20 10 1
+
+## dd on disks
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M
+dd: error writing '/dev/nvme3n1': No space left on device
+1025+0 records in
+1024+0 records out
+1073741824 bytes (1.1 GB, 1.0 GiB) copied, 1.01316 s, 1.1 GB/s
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M count=10
+10+0 records in
+10+0 records out
+10485760 bytes (10 MB, 10 MiB) copied, 0.0102001 s, 1.0 GB/s
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M count=10 status=none
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M seek=1023 count=2
+dd: error writing '/dev/nvme3n1': No space left on device
+2+0 records in
+1+0 records out
+1048576 bytes (1.0 MB, 1.0 MiB) copied, 0.00143147 s, 733 MB/s
+$ dd if=/dev/nvme3n1 of=/dev/null bs=1M
+1024+0 records in
+1024+0 records out
+1073741824 bytes (1.1 GB, 1.0 GiB) copied, 0.935773 s, 1.1 GB/s
+$ dd if=/dev/nvme3n1 of=/dev/null bs=1M count=100 iflag=direct
+100+0 records in
+100+0 records out
+104857600 bytes (105 MB, 100 MiB) copied, 0.0917095 s, 1.1 GB/s
+$ dd if=/dev/nvme3n1 bs=512 count=1 skip=2097152 | wc -c
+0+0 records in
+0+0 records out
+0 bytes copied, 0.000304238 s, 0.0 kB/s
+0
+$ dd if=/dev/nvme3n1 bs=512 count=1 skip=2097153 | wc -c
+dd: /dev/nvme3n1: cannot skip: Invalid argument
+0+0 records in
+0+0 records out
+0 bytes copied, 0.0004126 s, 0.0 kB/s
+0
+$ dd if=/dev/zero of=/dev/nvme3n1 seek=2097152 count=1
+dd: writing to '/dev/nvme3n1': No space left on device
+1+0 records in
+0+0 records out
+0 bytes copied, 0.000339064 s, 0.0 kB/s
+$ dd if=/dev/zero of=/dev/nvme3n1 seek=2097153 count=1
+dd: /dev/nvme3n1: cannot seek: Invalid argument
+0+0 records in
+0+0 records out
+0 bytes copied, 0.000388058 s, 0.0 kB/s
+$ mkfs.ext4 -q -L one /dev/nvme3n1
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=1
+1+0 records in
+1+0 records out
+512 bytes copied, 0.000355451 s, 1.4 MB/s
+$ blkid /dev/nvme3n1
+/dev/nvme3n1: LABEL="one" UUID="62564723-b803-430f-affe-d1a8a85e14d6" BLOCK_SIZE="4096" TYPE="ext4"
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1K count=2
+2+0 records in
+2+0 records out
+2048 bytes (2.0 kB, 2.0 KiB) copied, 0.000493749 s, 4.1 MB/s
+$ blkid /dev/nvme3n1
+$ mount /dev/nvme3n1 /mnt
+mount: /mnt: wrong fs type, bad option, bad superblock on /dev/nvme3n1, missing codepage or helper program, or other error.
+$ mkfs.xfs -f -q /dev/nvme2n1
+$ dd if=/dev/zero of=/dev/nvme2n1 bs=512 count=1
+1+0 records in
+1+0 records out
+512 bytes copied, 0.000538334 s, 951 kB/s
+$ blkid /dev/nvme2n1
+$ mount /dev/nvme2n1 /mnt
+mount: /mnt: wrong fs type, bad option, bad superblock on /dev/nvme2n1, missing codepage or helper program, or other error.
+$ xfs_repair -n /dev/nvme2n1 | head -5
+Phase 1 - find and verify superblock...
+bad primary superblock - bad magic number !!!
+
+attempting to find secondary superblock...
+.........................................................Sorry, could not find valid secondary superblock
+Exiting now.
+$ mkswap /dev/nvme3n1
+Setting up swapspace version 1, size = 1024 MiB (1073737728 bytes)
+no label, UUID=0013d530-ece0-4c14-aa8d-645a473241cf
+$ swapon /dev/nvme3n1
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=4k count=1
+dd: error writing '/dev/nvme3n1': Text file busy
+1+0 records in
+0+0 records out
+0 bytes copied, 0.000213373 s, 0.0 kB/s
+$ swapon --show
+NAME         TYPE      SIZE USED PRIO
+/dev/nvme3n1 partition   1G   0B   -2
+$ swapoff /dev/nvme3n1
+$ swapon /dev/nvme3n1
+$ pvcreate /dev/nvme3n1
+  Can't open /dev/nvme3n1 exclusively.  Mounted filesystem?
+  Can't open /dev/nvme3n1 exclusively.  Mounted filesystem?
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=1
+dd: error writing '/dev/nvme3n1': Text file busy
+1+0 records in
+0+0 records out
+0 bytes copied, 0.000369186 s, 0.0 kB/s
+$ pvs
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=2
+dd: error writing '/dev/nvme3n1': Text file busy
+1+0 records in
+0+0 records out
+0 bytes copied, 0.000578347 s, 0.0 kB/s
+$ pvs
+$ cat /dev/zero > /dev/nvme3n1
+cat: write error: Text file busy
+$ cp /etc/hostname /dev/nvme3n1
+cp: error writing '/dev/nvme3n1': Text file busy
+$ head -c 20 /dev/nvme3n1
+^@^@^@^@^@^@^@^@^@^@^@^@^@^@^@^@^@^@^@^@
+$ ls -l /dev/nvme3n1
+brw-rw---- 1 root disk 259, 6 Mar 20 06:00 /dev/nvme3n1
+$ head -c 3 /dev/nvme2n1 | wc -c
+3
+$ dd if=/dev/nosuch of=/dev/nvme3n1
+dd: failed to open '/dev/nosuch': No such file or directory
+$ dd if=/dev/zero of=/dev/nosuch count=1
+1+0 records in
+1+0 records out
+512 bytes copied, 0.00039858 s, 1.3 MB/s
+$ ls -l /dev/nosuch
+-rw-r--r-- 1 root root 512 Apr  1 09:00 /dev/nosuch
+$ rm /dev/nosuch
+
+## dd and partitions
+$ echo ',,' | sfdisk -q /dev/nvme3n1
+$ lsblk /dev/nvme3n1
+NAME        MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+nvme3n1     259:6    0    1G  0 disk
+└─nvme3n1p1 259:7    0 1023M  0 part
+$ blkid /dev/nvme3n1 /dev/nvme3n1p1
+/dev/nvme3n1: PTUUID="f96ba9da" PTTYPE="dos"
+/dev/nvme3n1p1: PARTUUID="f96ba9da-01"
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=1
+1+0 records in
+1+0 records out
+512 bytes copied, 0.000370959 s, 1.4 MB/s
+$ lsblk /dev/nvme3n1
+NAME    MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS
+nvme3n1 259:6    0   1G  0 disk
+$ blkid /dev/nvme3n1
+$ echo ',,' | sfdisk -q /dev/nvme3n1
+$ mkfs.ext4 -q /dev/nvme3n1p1
+$ mount /dev/nvme3n1p1 /mnt
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=1
+1+0 records in
+1+0 records out
+512 bytes copied, 0.000272751 s, 1.9 MB/s
+$ lsblk /dev/nvme3n1
+NAME        MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+nvme3n1     259:6    0    1G  0 disk
+└─nvme3n1p1 259:8    0 1023M  0 part /mnt
+$ fdisk -l /dev/nvme3n1
+Disk /dev/nvme3n1: 1 GiB, 1073741824 bytes, 2097152 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+$ umount /mnt
+$ lsblk /dev/nvme3n1
+NAME        MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+nvme3n1     259:6    0    1G  0 disk
+└─nvme3n1p1 259:8    0 1023M  0 part
+$ partprobe /dev/nvme3n1
+$ lsblk /dev/nvme3n1
+NAME    MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS
+nvme3n1 259:6    0   1G  0 disk
+$ parted -s /dev/nvme3n1 mklabel gpt mkpart a 1MiB 500MiB mkpart b 500MiB 100%
+$ mkfs.ext4 -q -L one /dev/nvme3n1p1
+/dev/nvme3n1p1 contains a ext4 file system
+	last mounted on Wed Apr  1 09:00:00 2026
+[Proceed anyway? (y,N) ]
+$ dd if=/dev/nvme3n1p1 of=/dev/nvme3n1p2 bs=1M
+[root@web1:/#]
+$ blkid /dev/nvme3n1p1 /dev/nvme3n1p2
+/dev/nvme3n1p1: UUID="48860807-1ee5-4762-a9cb-3f4087851f28" BLOCK_SIZE="4096" TYPE="ext4" PARTLABEL="a" PARTUUID="0f05c6bd-f3ec-40de-a4a4-ac3e3ee76885"
+/dev/nvme3n1p2: PARTLABEL="b" PARTUUID="34ab2231-0d02-4edc-acd8-68c8f9b27f94"
+$ mount /dev/nvme3n1p2 /mnt
+mount: /mnt: wrong fs type, bad option, bad superblock on /dev/nvme3n1p2, missing codepage or helper program, or other error.
+$ df -h /mnt
+Filesystem  Size  Used Avail Use% Mounted on
+/dev/root    50G   13G   38G  25% /
+$ umount /mnt
+umount: /mnt: not mounted.
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=1
+1+0 records in
+1+0 records out
+512 bytes copied, 0.000542149 s, 944 kB/s
+$ lsblk /dev/nvme3n1
+NAME    MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS
+nvme3n1 259:6    0   1G  0 disk
+$ blkid /dev/nvme3n1
+$ fdisk -l /dev/nvme3n1
+Disk /dev/nvme3n1: 1 GiB, 1073741824 bytes, 2097152 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+$ parted -s /dev/nvme3n1 print
+Error: /dev/nvme3n1: unrecognised disk label
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme3n1: 1074MB
+Sector size (logical/physical): 512B/512B
+Partition Table: unknown
+Disk Flags:
+$ parted -s /dev/nvme3n1 mklabel gpt mkpart a 1MiB 500MiB mkpart b 500MiB 100%
+$ blkid /dev/nvme3n1p1 /dev/nvme3n1p2
+/dev/nvme3n1p1: UUID="48860807-1ee5-4762-a9cb-3f4087851f28" BLOCK_SIZE="4096" TYPE="ext4" PARTLABEL="a" PARTUUID="a7b7a70a-a21e-4344-a711-92361a68dc35"
+/dev/nvme3n1p2: PARTLABEL="b" PARTUUID="961330c4-4d22-49d5-a474-8886e8e12369"
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M count=1
+1+0 records in
+1+0 records out
+1048576 bytes (1.0 MB, 1.0 MiB) copied, 0.00143147 s, 733 MB/s
+$ lsblk /dev/nvme3n1
+NAME    MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS
+nvme3n1 259:6    0   1G  0 disk
+$ blkid /dev/nvme3n1
+$ fdisk -l /dev/nvme3n1
+Disk /dev/nvme3n1: 1 GiB, 1073741824 bytes, 2097152 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+$ parted -s /dev/nvme3n1 print
+Error: /dev/nvme3n1: unrecognised disk label
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme3n1: 1074MB
+Sector size (logical/physical): 512B/512B
+Partition Table: unknown
+Disk Flags:
+$ parted -s /dev/nvme3n1 mklabel gpt mkpart a 1MiB 500MiB mkpart b 500MiB 100%
+$ blkid /dev/nvme3n1p1 /dev/nvme3n1p2
+/dev/nvme3n1p1: UUID="48860807-1ee5-4762-a9cb-3f4087851f28" BLOCK_SIZE="4096" TYPE="ext4" PARTLABEL="a" PARTUUID="8d40ed27-5640-41a1-aeed-1fca5f83f219"
+/dev/nvme3n1p2: PARTLABEL="b" PARTUUID="19b392e2-79eb-43ff-acc7-f6af50139214"
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M count=2
+2+0 records in
+2+0 records out
+2097152 bytes (2.1 MB, 2.0 MiB) copied, 0.0020908 s, 1.0 GB/s
+$ parted -s /dev/nvme3n1 mklabel gpt mkpart a 1MiB 500MiB mkpart b 500MiB 100%
+$ blkid /dev/nvme3n1p1 /dev/nvme3n1p2
+/dev/nvme3n1p1: PARTLABEL="a" PARTUUID="eeeac822-8a10-483b-a0c8-ac752b46d453"
+/dev/nvme3n1p2: PARTLABEL="b" PARTUUID="ea92e005-9c6b-455d-ae7c-a4e85942ecbc"
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=512 count=33 seek=2097119
+33+0 records in
+33+0 records out
+16896 bytes (17 kB, 16 KiB) copied, 0.00052128 s, 32 MB/s
+$ fdisk -l /dev/nvme3n1
+Disk /dev/nvme3n1: 1 GiB, 1073741824 bytes, 2097152 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 21CBCFB2-F021-42BA-A2EC-98BED4101A76
+
+Device           Start     End Sectors Size Type
+/dev/nvme3n1p1    2048 1023999 1021952 499M Linux filesystem
+/dev/nvme3n1p2 1024000 2095103 1071104 523M Linux filesystem
+$ sfdisk -l /dev/nvme3n1
+Disk /dev/nvme3n1: 1 GiB, 1073741824 bytes, 2097152 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 21CBCFB2-F021-42BA-A2EC-98BED4101A76
+
+Device           Start     End Sectors Size Type
+/dev/nvme3n1p1    2048 1023999 1021952 499M Linux filesystem
+/dev/nvme3n1p2 1024000 2095103 1071104 523M Linux filesystem
+$ parted -s /dev/nvme3n1 print
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme3n1: 1074MB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start   End     Size   File system  Name  Flags
+ 1      1049kB  524MB   523MB               a
+ 2      524MB   1073MB  548MB               b
+
+## operands
+$ cd /root
+[root@web1:~#]
+$ dd foo
+dd: unrecognized operand ‘foo’
+Try 'dd --help' for more information.
+$ dd foo=1
+dd: unrecognized operand ‘foo=1’
+Try 'dd --help' for more information.
+$ dd bs=0
+dd: invalid number: ‘0’
+$ dd bs=abc
+dd: invalid number: ‘abc’
+$ dd bs=1x
+dd: invalid number: ‘1x’
+$ dd bs=2x512 count=1 if=/dev/zero of=/dev/null
+1+0 records in
+1+0 records out
+1024 bytes (1.0 kB, 1.0 KiB) copied, 0.000371442 s, 2.8 MB/s
+$ dd bs=1KB count=1 if=/dev/zero of=/dev/null
+1+0 records in
+1+0 records out
+1000 bytes (1.0 kB) copied, 0.000273213 s, 3.7 MB/s
+$ dd bs=1kB count=2 if=/dev/zero of=/dev/null
+2+0 records in
+2+0 records out
+2000 bytes (2.0 kB, 2.0 KiB) copied, 0.000543474 s, 3.7 MB/s
+$ dd bs=1KiB count=1 if=/dev/zero of=/dev/null
+1+0 records in
+1+0 records out
+1024 bytes (1.0 kB, 1.0 KiB) copied, 0.000470233 s, 2.2 MB/s
+$ dd bs=1w count=1 if=/dev/zero of=/dev/null
+1+0 records in
+1+0 records out
+2 bytes copied, 0.000263632 s, 7.6 kB/s
+$ dd if=/nosuch
+dd: failed to open '/nosuch': No such file or directory
+$ dd if=/root
+dd: error reading '/root': Is a directory
+0+0 records in
+0+0 records out
+0 bytes copied, 0.000506584 s, 0.0 kB/s
+$ dd of=/nosuch/x count=0 if=/dev/zero
+dd: failed to open '/nosuch/x': No such file or directory
+$ dd conv=foo
+dd: invalid conversion: ‘foo’
+Try 'dd --help' for more information.
+$ dd status=foo
+dd: invalid status level: ‘foo’
+Try 'dd --help' for more information.
+$ dd iflag=foo
+dd: invalid input flag: ‘foo’
+Try 'dd --help' for more information.
+$ dd oflag=foo
+dd: invalid output flag: ‘foo’
+Try 'dd --help' for more information.
+$ dd if=/dev/zero of=f bs=1K count=3 seek=2
+3+0 records in
+3+0 records out
+3072 bytes (3.1 kB, 3.0 KiB) copied, 0.000583655 s, 5.3 MB/s
+$ ls -l f
+-rw-r--r-- 1 root root 5120 Apr  1 09:00 f
+$ dd if=/dev/zero of=f bs=1 count=1 conv=notrunc
+1+0 records in
+1+0 records out
+1 byte copied, 0.000553124 s, 1.8 kB/s
+$ ls -l f
+-rw-r--r-- 1 root root 5120 Apr  1 09:00 f
+$ dd if=/dev/zero of=f bs=1 count=1
+1+0 records in
+1+0 records out
+1 byte copied, 0.000339065 s, 2.9 kB/s
+$ ls -l f
+-rw-r--r-- 1 root root 1 Apr  1 09:00 f
+$ dd if=/dev/zero of=f bs=1M count=2 oflag=append conv=notrunc
+2+0 records in
+2+0 records out
+2097152 bytes (2.1 MB, 2.0 MiB) copied, 0.00231625 s, 905 MB/s
+$ ls -l f
+-rw-r--r-- 1 root root 2097153 Apr  1 09:00 f
+$ dd if=/dev/zero of=f bs=1M count=3 conv=excl
+dd: failed to open 'f': File exists
+$ dd if=/dev/zero of=g bs=1M count=3 conv=nocreat
+dd: failed to open 'g': No such file or directory
+$ dd if=/dev/zero of=g bs=1M count=3 conv=fsync
+3+0 records in
+3+0 records out
+3145728 bytes (3.1 MB, 3.0 MiB) copied, 0.00333522 s, 943 MB/s
+$ dd if=g of=h bs=1M skip=1
+2+0 records in
+2+0 records out
+2097152 bytes (2.1 MB, 2.0 MiB) copied, 0.00212426 s, 987 MB/s
+$ ls -l g h
+-rw-r--r-- 1 root root 3145728 Apr  1 09:00 g
+-rw-r--r-- 1 root root 2097152 Apr  1 09:00 h
+$ dd if=g of=h bs=1M skip=9
+dd: g: cannot skip to specified offset
+0+0 records in
+0+0 records out
+0 bytes copied, 0.00054538 s, 0.0 kB/s
+$ dd if=g of=/dev/null bs=1000
+3145+1 records in
+3145+1 records out
+3145728 bytes (3.1 MB, 3.0 MiB) copied, 0.00312814 s, 1.0 GB/s
+$ echo hello | dd conv=ucase
+HELLO
+0+1 records in
+0+1 records out
+6 bytes copied, 0.000427951 s, 14 kB/s
+$ echo HELLO | dd conv=lcase status=noxfer
+hello
+0+1 records in
+0+1 records out
+$ echo hello | dd bs=2 count=1
+he1+0 records in
+1+0 records out
+2 bytes copied, 0.000266339 s, 7.5 kB/s
+$ echo hello | dd bs=2 conv=swab
+ehll
+o3+0 records in
+3+0 records out
+6 bytes copied, 0.000420839 s, 14 kB/s
+$ echo hello | dd bs=2 skip=1
+llo
+2+0 records in
+2+0 records out
+4 bytes copied, 0.000241971 s, 17 kB/s
+$ echo hello | dd bs=4 conv=sync | od -c
+1+1 records in
+2+0 records out
+8 bytes copied, 0.000580271 s, 14 kB/s
+0000000   h   e   l   l   o  \n  \0  \0
+0000010
+$ echo hello | dd ibs=3 obs=2
+hello
+2+0 records in
+3+0 records out
+6 bytes copied, 0.00025821 s, 23 kB/s
+$ dd if=/dev/zero of=f bs=1M count=3 status=progress
+3+0 records in
+3+0 records out
+3145728 bytes (3.1 MB, 3.0 MiB) copied, 0.0031355 s, 1.0 GB/s
+$ dd conv=ucase,lcase
+dd: cannot combine lcase and ucase
+$ dd bs=1M count=1 iflag=fullblock if=/dev/zero of=/dev/null
+1+0 records in
+1+0 records out
+1048576 bytes (1.0 MB, 1.0 MiB) copied, 0.00146978 s, 713 MB/s
+$ dd count=0 if=/dev/zero of=/dev/null
+0+0 records in
+0+0 records out
+0 bytes copied, 0.00030946 s, 0.0 kB/s
+$ dd if=/dev/zero of=/dev/null bs=100 count=1
+1+0 records in
+1+0 records out
+100 bytes copied, 0.000372283 s, 269 kB/s
+$ dd if=/dev/zero of=/dev/null bs=1010 count=1
+1+0 records in
+1+0 records out
+1010 bytes (1.0 kB) copied, 0.000379536 s, 2.7 MB/s
+$ dd if=/dev/zero of=/dev/null bs=1 count=1
+1+0 records in
+1+0 records out
+1 byte copied, 0.000252887 s, 4.0 kB/s
+$ dd if=/dev/zero of=/dev/full bs=1M count=1
+dd: error writing '/dev/full': No space left on device
+1+0 records in
+0+0 records out
+0 bytes copied, 0.000557726 s, 0.0 kB/s
+$ dd if=/dev/zero of=/dev/null count=1K
+1024+0 records in
+1024+0 records out
+524288 bytes (524 kB, 512 KiB) copied, 0.00105182 s, 498 MB/s
+$ dd if=/dev/zero of=/dev/null count=1024B
+dd: invalid number: ‘1024B’
+$ dd --version | head -1
+dd (GNU coreutils) 8.32
+$ dd --help
+Usage: dd if=FILE of=FILE [bs=BYTES] [count=N]
+Convert and copy a file.
+
+Examples:
+  dd if=/dev/zero of=test.img bs=1M count=100
+      100MB のファイル
+  sudo dd if=/dev/sdb of=sdb.img bs=4M status=progress
+      ディスクをイメージ化
+
+ℹ ブロック単位でコピーする。イメージ作成や大きなテストファイル作成に。デバイス名を間違えると致命的。
+  公式ドキュメント: https://manpages.debian.org/dd.1
+
+## blockdev and file
+$ blockdev
+blockdev: not enough arguments
+Try 'blockdev --help' for more information.
+$ blockdev --foo
+blockdev: no device specified
+Try 'blockdev --help' for more information.
+$ blockdev --getsize64
+blockdev: no device specified
+Try 'blockdev --help' for more information.
+$ blockdev --getsize64 /dev/nvme3n1
+1073741824
+$ blockdev --getsz /dev/nvme3n1 /dev/nvme2n1
+2097152
+20971520
+$ blockdev --getsize /dev/nvme3n1
+2097152
+$ blockdev --getss --getpbsz --getbsz --getra --getro /dev/nvme3n1
+512
+512
+4096
+256
+0
+$ blockdev -v --getss --getsz /dev/nvme3n1
+get logical block (sector) size: 512
+2097152
+$ blockdev --getiomin --getioopt --getalignoff --getmaxsect --getfra --getdiscardzeroes /dev/nvme3n1
+512
+0
+0
+2560
+256
+0
+$ blockdev --setra 1024 /dev/nvme3n1
+$ blockdev --getra /dev/nvme3n1
+1024
+$ blockdev --setro /dev/nvme3n1
+$ blockdev --getro /dev/nvme3n1
+1
+$ lsblk /dev/nvme3n1
+NAME    MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS
+nvme3n1 259:6    0   1G  1 disk
+$ mkfs.ext4 -q /dev/nvme3n1
+/dev/nvme3n1: Operation not permitted while setting up superblock
+$ dd if=/dev/zero of=/dev/nvme3n1 bs=1M count=1
+dd: error writing '/dev/nvme3n1': Operation not permitted
+1+0 records in
+0+0 records out
+0 bytes copied, 0.000370476 s, 0.0 kB/s
+$ pvcreate /dev/nvme3n1
+  Error writing device /dev/nvme3n1 at 4096 length 4096.
+  bcache_invalidate: block (0, 0) still dirty
+  Failed to wipe new metadata area on /dev/nvme3n1 at 4096 len 4096
+  Failed to add metadata area for new physical volume /dev/nvme3n1
+  Failed to setup physical volume "/dev/nvme3n1".
+$ echo ',,' | sfdisk /dev/nvme3n1
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme3n1: 1 GiB, 1073741824 bytes, 2097152 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+
+>>> Created a new DOS disklabel with disk identifier 0xf96ba9da.
+/dev/nvme3n1p1: Created a new partition 1 of type 'Linux' and of size 1023 MiB.
+/dev/nvme3n1p2: Done.
+
+New situation:
+Disklabel type: dos
+Disk identifier: 0xf96ba9da
+
+Device         Boot Start     End Sectors  Size Id Type
+/dev/nvme3n1p1       2048 2097151 2095104 1023M 83 Linux
+$ parted -s /dev/nvme3n1 mklabel gpt
+Error: Operation not permitted during write on /dev/nvme3n1
+$ blockdev --setrw /dev/nvme3n1
+$ blockdev --getro /dev/nvme3n1
+0
+$ blockdev --report
+RO    RA   SSZ   BSZ        StartSec            Size   Device
+rw   256   512  4096               0        26424115   /dev/loop0
+rw   256   512  4096               0        58405683   /dev/loop1
+rw   256   512  4096               0     53687091200   /dev/nvme0n1
+rw   256   512  4096               0     53579717018   /dev/nvme0n1p1
+rw   256   512  4096               0         4194304   /dev/nvme0n1p14
+rw   256   512  4096               0       111149056   /dev/nvme0n1p15
+rw   256   512  4096               0     21474836480   /dev/nvme1n1
+rw   256   512  4096               0     10737418240   /dev/nvme2n1
+rw  1024   512  4096               0      1073741824   /dev/nvme3n1
+$ blockdev --report /dev/nvme3n1 /dev/nvme2n1
+RO    RA   SSZ   BSZ        StartSec            Size   Device
+rw  1024   512  4096               0      1073741824   /dev/nvme3n1
+rw   256   512  4096               0     10737418240   /dev/nvme2n1
+$ blockdev --rereadpt /dev/nvme3n1
+$ blockdev --flushbufs /dev/nvme3n1
+$ blockdev --setbsz 1024 /dev/nvme3n1
+$ blockdev --setbsz 1000 /dev/nvme3n1
+blockdev: ioctl error on BLKBSZSET: Invalid argument
+$ blockdev --getsize64 /dev/nosuch
+blockdev: cannot open /dev/nosuch: No such file or directory
+$ blockdev --getsize64 /etc/passwd
+blockdev: ioctl error on BLKGETSIZE64: Inappropriate ioctl for device
+$ blockdev --getro /etc/passwd
+blockdev: ioctl error on BLKROGET: Inappropriate ioctl for device
+$ blockdev --setra x /dev/nvme3n1
+blockdev: failed to parse command argument: 'x'
+$ blockdev --rereadpt /dev/vda
+blockdev: cannot open /dev/vda: No such file or directory
+$ blockdev -V
+blockdev from util-linux 2.37.2
+$ blockdev --help
+
+Usage:
+ blockdev [-v|-q] commands devices
+ blockdev --report [devices]
+ blockdev -h|-V
+
+Call block device ioctls from the command line.
+
+Options:
+ -q             quiet mode
+ -v             verbose mode
+     --report   print report for specified (or all) devices
+
+ -h, --help     display this help
+ -V, --version  display version
+
+Available commands:
+ --getsz                   get size in 512-byte sectors
+ --setro                   set read-only
+ --setrw                   set read-write
+ --getro                   get read-only
+ --getdiscardzeroes        get discard zeroes support status
+ --getss                   get logical block (sector) size
+ --getpbsz                 get physical block (sector) size
+ --getiomin                get minimum I/O size
+ --getioopt                get optimal I/O size
+ --getalignoff             get alignment offset in bytes
+ --getmaxsect              get max sectors per request
+ --getbsz                  get blocksize
+ --setbsz <bytes>          set blocksize on file descriptor opening the block device
+ --getsize                 get 32-bit sector count (deprecated, use --getsz)
+ --getsize64               get size in bytes
+ --setra <sectors>         set readahead
+ --getra                   get readahead
+ --setfra <sectors>        set filesystem readahead
+ --getfra                  get filesystem readahead
+ --flushbufs               flush buffers
+ --rereadpt                reread partition table
+
+For more details see blockdev(8).
+$ file /dev/nvme3n1 /dev/null /dev/tty
+/dev/nvme3n1: block special (259/6)
+/dev/null:    character special (1/3)
+/dev/tty:     character special (5/0)
+$ file -s /dev/nvme3n1 /dev/null
+/dev/nvme3n1: data
+/dev/null:    empty
+$ mkfs.ext4 -q -L one /dev/nvme3n1
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: Linux rev 1.0 ext4 filesystem data, UUID=48860807-1ee5-4762-a9cb-3f4087851f28, volume name "one" (extents) (64bit) (large files) (huge files)
+$ mkfs.ext2 -q -F /dev/nvme3n1
+/dev/nvme3n1 contains a ext4 file system labelled 'one'
+	created on Wed Apr  1 09:00:00 2026
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: Linux rev 1.0 ext2 filesystem data, UUID=39bb84af-97e1-4e74-a1b3-6bde5e65a373 (large files)
+$ mkfs.ext3 -q -F /dev/nvme3n1
+/dev/nvme3n1 contains a ext2 file system
+	created on Wed Apr  1 09:00:00 2026
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: Linux rev 1.0 ext3 filesystem data, UUID=0e19a4cd-5a3a-419f-a900-badad89855e2 (large files)
+$ mkfs.xfs -q -f -L two /dev/nvme3n1
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: SGI XFS filesystem data (blksz 4096, inosz 512, v2 dirs)
+$ mkswap -f /dev/nvme3n1
+Setting up swapspace version 1, size = 1024 MiB (1073737728 bytes)
+no label, UUID=880e1481-28d6-487a-a172-87ad921adc5f
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: Linux swap file, 4k page size, little endian, version 1, size 262143 pages, 0 bad pages, no label, UUID=880e1481-28d6-487a-a172-87ad921adc5f
+$ mkswap -f -L sw /dev/nvme3n1
+Setting up swapspace version 1, size = 1024 MiB (1073737728 bytes)
+LABEL=sw, UUID=18d711b1-d14e-4f9a-a305-f30c181bea45
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: Linux swap file, 4k page size, little endian, version 1, size 262143 pages, 0 bad pages, LABEL=sw, UUID=18d711b1-d14e-4f9a-a305-f30c181bea45
+$ pvcreate -y /dev/nvme3n1
+  Wiping swap signature on /dev/nvme3n1.
+  Physical volume "/dev/nvme3n1" successfully created.
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: LVM2 PV (Linux Logical Volume Manager), UUID: yNajkO-5k56-0gLS-t38k-pl2p-fu0P-0McO29, size: 1073741824
+$ pvremove /dev/nvme3n1
+  Labels on physical volume "/dev/nvme3n1" successfully wiped.
+$ echo ',,' | sfdisk -q /dev/nvme3n1
+$ file -s /dev/nvme3n1 /dev/nvme3n1p1
+/dev/nvme3n1:   DOS/MBR boot sector; partition 1 : ID=0x83, start-CHS (0x1,0,1), end-CHS (0x3ff,63,32), startsector 2048, 2095104 sectors, extended partition table (last)
+/dev/nvme3n1p1: data
+$ parted -s /dev/nvme3n1 mklabel gpt mkpart a 1MiB 500MiB
+$ file -s /dev/nvme3n1
+/dev/nvme3n1: DOS/MBR boot sector; partition 1 : ID=0xee, start-CHS (0x0,0,2), end-CHS (0x3ff,255,63), startsector 1, 2097151 sectors, extended partition table (last)
+$ file -sb /dev/nvme3n1p1
+data
+$ file -b /dev/nvme3n1p1
+block special (259/8)
+$ file -i /dev/nvme3n1p1
+/dev/nvme3n1p1: inode/blockdevice; charset=binary
+$ file --mime-type /dev/nvme3n1p1 /etc/passwd
+/dev/nvme3n1p1: inode/blockdevice
+/etc/passwd:    text/plain

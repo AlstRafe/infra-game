@@ -490,15 +490,11 @@ const T = [
     /^\/dev\/nvme1n1\s+20G\s+24K\s+19G\s+1% \/data$/,
   ],
   ["blkid uuid", ["ssh srv1", "sudo mkfs.ext4 /dev/nvme1n1 > /dev/null", "sudo blkid | grep -c nvme1n1"], "1"],
-  [
-    "mkfs.xfs needs xfsprogs on ubuntu",
-    ["ssh srv1", "mkfs.xfs /dev/nvme1n1"],
-    { err: /sudo apt install xfsprogs/, code: 127 },
-  ],
+  ["a program of a package that is not there", ["ssh srv1", "nmap rhel1"], { err: /sudo apt install nmap/, code: 127 }],
   [
     "sudo with a program that is not there",
-    ["ssh srv1", "sudo mkfs.xfs /dev/nvme1n1"],
-    { err: /^sudo: mkfs.xfs: command not found/, code: 1 },
+    ["ssh srv1", "sudo nmap rhel1"],
+    { err: /^sudo: nmap: command not found/, code: 1 },
   ],
   [
     "fstab mount -a",
@@ -536,7 +532,11 @@ const T = [
     ],
     { out: "0" },
   ],
-  ["mkfs root disk refused", ["ssh srv1", "sudo mkfs.ext4 /dev/nvme0n1p1"], { err: /禁止/ }],
+  [
+    "mkfs root disk refused",
+    ["ssh srv1", "sudo mkfs.ext4 /dev/nvme0n1p1"],
+    { err: /\/dev\/nvme0n1p1 is mounted; will not make a filesystem here!/, code: 1 },
+  ],
   // ---------------- services & processes (more)
   [
     "reboot: disabled service stays down",
@@ -746,7 +746,27 @@ const T = [
     ],
     /^\/dev\/nvme1n1p1\s+2048\s+10487807\s+10485760\s+5G Linux filesystem$/,
   ],
-  ["fdisk interactive hint", ["ssh srv1", "sudo fdisk /dev/nvme1n1"], { err: /parted -s/, code: 1 }],
+  [
+    "fdisk step by step",
+    ["ssh srv1", "sudo fdisk /dev/nvme1n1", "g", "n", "", "", "+2G", "p"],
+    /^\/dev\/nvme1n1p1\s+2048\s+4196351\s+4194304\s+2G Linux filesystem$/m,
+  ],
+  [
+    "fdisk q leaves the disk as it was",
+    ["ssh srv1", "sudo fdisk /dev/nvme1n1", "n", "", "", "", "", "q", "lsblk /dev/nvme1n1 | wc -l"],
+    "2",
+  ],
+  [
+    "parted asks before it destroys a label",
+    [
+      "ssh srv1",
+      "sudo parted -s /dev/nvme1n1 mklabel gpt mkpart a 1MiB 1GiB",
+      "sudo parted /dev/nvme1n1 mklabel gpt",
+      "no",
+      "lsblk /dev/nvme1n1 | tail -1",
+    ],
+    /^└─nvme1n1p1\s+259:\d+\s+0\s+1023M/,
+  ],
   [
     "growpart",
     ["ssh srv1", "sudo parted -s /dev/nvme1n1 mklabel gpt mkpart p 1MiB 5GiB", "sudo growpart /dev/nvme1n1 1"],
@@ -760,7 +780,7 @@ const T = [
   [
     "vgcreate + lvcreate + lvs",
     ["ssh srv1", "sudo vgcreate vg0 /dev/nvme1n1 > /dev/null", "sudo lvcreate -L 5G -n data vg0", "sudo lvs | tail -1"],
-    /^\s+data\s+vg0\s+-wi-a-----\s+5\.00g$/,
+    /^\s+data\s+vg0\s+-wi-a-----\s+5\.00g\s*$/,
   ],
   [
     "vgs free space",
@@ -794,7 +814,7 @@ const T = [
       "sudo mount /dev/vg0/data /data",
       "df -h /data | tail -1",
     ],
-    /^\/dev\/mapper\/vg0-data\s+4\.9G\s+24K\s+4\.7G\s+1% \/data$/,
+    /^\/dev\/mapper\/vg0-data\s+4\.9G\s+24K\s+4\.6G\s+1% \/data$/,
   ],
   [
     "lvextend without -r keeps fs size",
@@ -860,9 +880,12 @@ const T = [
       "sudo vgcreate vg0 /dev/nvme1n1 > /dev/null",
       "sudo lvcreate -L 5G -n data vg0 > /dev/null",
       "sudo mkfs.ext4 -q /dev/vg0/data",
-      "sudo lvreduce -L 2G /dev/vg0/data",
+      "echo n | sudo lvreduce -L 2G /dev/vg0/data",
     ],
-    { out: /THIS MAY DESTROY YOUR DATA/, code: 5 },
+    {
+      err: /THIS MAY DESTROY YOUR DATA \(filesystem etc\.\)\nDo you really want to reduce vg0\/data\? \[y\/n\]: .*Logical volume vg0\/data NOT reduced\./s,
+      code: 5,
+    },
   ],
   [
     "xfs cannot shrink",
@@ -910,9 +933,12 @@ const T = [
       "ssh srv1",
       "sudo vgcreate vg0 /dev/nvme1n1 > /dev/null",
       "sudo lvcreate -L 1G -n d vg0 > /dev/null",
-      "sudo lvremove /dev/vg0/d",
+      "echo n | sudo lvremove /dev/vg0/d",
     ],
-    { err: /"d" not removed/, code: 5 },
+    {
+      err: /Do you really want to remove (and DISCARD )?active logical volume vg0\/d\? \[y\/n\]: .*Logical volume vg0\/d not removed\./s,
+      code: 5,
+    },
   ],
   [
     "lvremove -y",
@@ -922,7 +948,7 @@ const T = [
       "sudo lvcreate -L 1G -n d vg0 > /dev/null",
       "sudo lvremove -y vg0/d",
     ],
-    '  Logical volume "d" successfully removed.',
+    '  Logical volume "d" successfully removed',
   ],
   [
     "pvcreate partitioned disk",
@@ -931,16 +957,33 @@ const T = [
   ],
   [
     "pvcreate over fs asks",
-    ["ssh srv1", "sudo mkfs.ext4 -q /dev/nvme1n1", "sudo pvcreate /dev/nvme1n1"],
-    { out: /ext4 signature detected on \/dev\/nvme1n1 at offset 1080/, code: 5 },
+    ["ssh srv1", "sudo mkfs.ext4 -q /dev/nvme1n1", "echo n | sudo pvcreate /dev/nvme1n1"],
+    {
+      err: /ext4 signature detected on \/dev\/nvme1n1 at offset 1080\. Wipe it\? \[y\/n\]: .*Aborted wiping of ext4/s,
+      code: 5,
+    },
   ],
   [
     "mkfs over fs asks",
-    ["ssh srv1", "sudo mkfs.ext4 -q /dev/nvme1n1", "sudo mkfs.ext4 /dev/nvme1n1"],
-    { out: /contains a ext4 file system[\s\S]*Proceed anyway\? \(y,N\)/, code: 1 },
+    [
+      "ssh srv1",
+      "sudo mkfs.ext4 -q -L old /dev/nvme1n1",
+      "sudo mkfs.ext4 /dev/nvme1n1",
+      "n",
+      "lsblk -no LABEL /dev/nvme1n1",
+    ],
+    "old",
   ],
-  ["mkfs -F forces", ["ssh srv1", "sudo mkfs.ext4 -q /dev/nvme1n1", "sudo mkfs.ext4 -F -q /dev/nvme1n1; echo $?"], "0"],
-  ["root LV protected", ["ssh rhel1", "sudo lvremove -y /dev/rhel/root"], { err: /禁止/, code: 5 }],
+  [
+    "mkfs -F forces",
+    ["ssh srv1", "sudo mkfs.ext4 -q /dev/nvme1n1", "sudo mkfs.ext4 -F -q /dev/nvme1n1; echo $?"],
+    /^\/dev\/nvme1n1 contains a ext4 file system\n\tcreated on .*\n0$/,
+  ],
+  [
+    "root LV protected",
+    ["ssh rhel1", "sudo lvremove -y /dev/rhel/root"],
+    { err: /Logical volume rhel\/root contains a filesystem in use\./, code: 5 },
+  ],
   [
     "rhel lsblk lvm root",
     ["ssh rhel1", "lsblk"],

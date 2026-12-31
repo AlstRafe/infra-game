@@ -2579,6 +2579,7 @@
           const from = sh.time();
           const code = yield* this.exec(node.node, io);
           sh.writeTo(io, 2, sh.timing(sh.time() - from, node.posix));
+          sh.judge([], 0, false);
           return code;
         }
         case "func":
@@ -2981,7 +2982,8 @@
           const fs = sh.vfs();
           if (!fs.exists(p)) return { error: `bash: ${target}: No such file or directory\n` };
           if (!sh.canRead(p)) return { error: `bash: ${target}: Permission denied\n` };
-          read(n, Object.assign(mkIn(fs.isDir(p) ? "" : fs.read(p) || IG.util.device(p)), { file: p }));
+          const data = () => fs.read(p) || IG.device.read(fs === sh.host.vfs ? sh.host : null, p);
+          read(n, Object.assign(mkIn(fs.isDir(p) ? "" : data()), { file: p }));
           if (fs.isDir(p)) return { error: `bash: ${target}: Is a directory\n` };
           continue;
         }
@@ -3021,7 +3023,10 @@
           this.traces = false;
         }
       }
+      const { chunks } = sh;
+      const { length } = chunks;
       sh.writeTo(io, 2, (shown[0] || "").repeat(sh.traced || 1) + shown.slice(1) + text + "\n");
+      sh.judge(chunks, length, false);
     }
     /* The command as it reads with the text of an alias in place of its name, or null when that is no alias. What
      * stood around the name (x=1, > file) goes with it. */

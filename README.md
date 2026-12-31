@@ -126,7 +126,9 @@ js/cmd/passwd.js shadow.js sudo.js accounts.js   パスワードを決める・�
 js/cmd/ls.js filecopy.js filetools.js findxargs.js tar.js compress.js   ls、cp・mv・rm など、chmod・stat など、find と xargs、tar、gzip・xz・zip など
 js/cmd/launchers.js     ほかのコマンドを起動するもの（env・timeout・nohup・setsid・flock・watch など）
 js/cmd/dates.js         日付の読み書き（date、strftime、「next monday」などの言い方）とタイムゾーン。サーバーの時計とログは UTC
-js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js curl.js   Linux コマンド群
+js/cmd/coreutils.js textproc.js sysutils.js netutils.js extras.js curl.js   Linux コマンド群
+js/cmd/storage.js partitions.js filesystems.js blockdev.js   ディスク: mount・df・lsblk とディスクの状態、fdisk・parted・sfdisk、mkfs・e2fsck・wipefs など、dd と /dev への読み書き
+js/cmd/lvm.js lvmvolumes.js lvmreports.js lvmhelp.js dmsetup.js   LVM（pv・vg のコマンド / lv のコマンド / pvs・vgs・lvs の表 / 本物の --help の文章と列の一覧）と dmsetup
 js/cmd/dns.js          名前を引くコマンド（dig / nslookup / host。クラスタの中では CoreDNS の答え）
 js/cmd/options.js     存在しないオプションの文面（どのオプションがあるかは本物の coreutils と grep に尋ねた表）
 js/cmd/docker.js compose.js   docker と docker compose（オプションの一覧は --help の文面そのもの）

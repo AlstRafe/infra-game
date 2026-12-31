@@ -4,7 +4,8 @@
  * when they were written; a change shows here as a difference to look at.
  *   # title            the file
  *   @ sandbox          the mission whose servers are used (without it: one Ubuntu server, one RHEL server);
- *                      @ ubuntu and @ rhel: root on a server with the accounts bob and alice (may use sudo)
+ *                      @ ubuntu and @ rhel: root on a server with the accounts bob and alice (may use sudo);
+ *                      @ ubuntu 20 10: with two more disks (GiB), /dev/nvme1n1 and /dev/nvme2n1
  *   ## title           a new session on fresh servers
  *   $ docker ps        typed; lines with > continue it, ^D and ^C are the keys, "docker lo<Tab>" is the Tab key,
  *                      (3 s) lets time pass
@@ -56,7 +57,8 @@ for (const n of ["kube", "oc"]) IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(pa
 /** A terminal on fresh servers: what a line shows, and the prompt after it */
 function terminal(place) {
   IG.clock.offset = 0;
-  if (place === "ubuntu" || place === "rhel") return accounts(place);
+  const server = /^(ubuntu|rhel)((?: \d+)*)$/.exec(place || "");
+  if (server) return accounts(server[1], server[2].split(" ").filter(Boolean).map(Number));
   if (place) {
     const s = new IG.Session(IG.mission(place));
     return { shell: s.shell, type: (line) => s.run(line).res };
@@ -69,9 +71,10 @@ function terminal(place) {
 }
 
 /** A server like the real ones (Ubuntu 22.04, Rocky Linux 9) that the answers about accounts and files came from. */
-function accounts(os) {
+function accounts(os, sizes) {
   const w = new IG.World();
-  const h = w.addHost("web1", { os, user: "bob", ip: "10.0.1.40" });
+  const disks = sizes.map((sizeGiB, i) => ({ name: `nvme${i + 1}n1`, sizeGiB }));
+  const h = w.addHost("web1", { os, user: "bob", ip: "10.0.1.40", disks });
   delete h.users.bob;
   delete h.groups.bob;
   for (const g of Object.values(h.groups)) g.members.delete("bob");
