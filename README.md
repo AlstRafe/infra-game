@@ -80,7 +80,7 @@ AI・機械学習や言語フレームワークなど、このゲームの範囲
 画面上部の「コマンド辞典」、またはどの画面でも <kbd>Ctrl</kbd>+<kbd>K</kbd>（<kbd>/</kbd>・右上の ⌕）で開けます。ミッション中に開いても環境はそのままで、使用例の「入力」でターミナルに入ります。
 
 - **コマンド名でも「やりたいこと」でも**: `ss`、`k get pods`、`ポートを使っているプロセス`、`消したい ファイル`、`CrashLoopBackOff` などで検索。言い換え（消したい→削除、重い→CPU/負荷）や助詞の違いを吸収します
-- **515 コマンド（別名を含めて 558 項目）+ 175 レシピ**: Linux（LPIC/LFCS の範囲とシェル組み込み・制御構文）、Docker、Harbor、kubectl、oc、aws。シミュレータで動かないが実務で必要なもの（helm・trivy・git など）も「実機のみ」として収録
+- **660 項目 + 182 レシピ**: Linux（LPIC/LFCS の範囲とシェル組み込み・制御構文）、Docker、Harbor、kubectl、oc、aws。シミュレータで動かないが実務で必要なもの（helm・trivy・git など）も「実機のみ」として収録
 - **関連をたどれる**: 各コマンドに書式・使用例・主なオプション・関連コマンド・一緒に使われるコマンド・そのコマンドを使うレシピ・学習問題・ミッション・公式ドキュメント
 - **ターミナルからも同じ辞典**: `man <コマンド>` / `<コマンド> --help` / `whatis` が全コマンドに対応し、`apropos <やりたいこと>`（`man -k`）は日本語でも探せます
 - 早見表（ミッション右側）・学習問題の「出てくるコマンド」・クリア画面のコマンド表も辞典につながっています
@@ -92,7 +92,7 @@ AI・機械学習や言語フレームワークなど、このゲームの範囲
 - **Kubernetes の挙動**: スケジューラ（requests・taint・DiskPressure）、イメージ pull（存在しないタグ・401・Harbor ポリシー）、ConfigMap/Secret 参照、RollingUpdate（失敗時に旧 Pod を残す）、Service/Endpoints（selector・targetPort）、readinessProbe
 - **docker / docker compose**: 実際のサブコマンドとオプションの大半（run・exec・cp・commit・build・volume・network・inspect・stats・events、compose の up・logs・exec・run・--build など）。コンテナの中は 1 台の小さなホストで、`docker run -it ubuntu bash` で入って `apt-get install` でき、Python（Flask・FastAPI）・Node.js（Express）・Go のアプリ、nginx・PostgreSQL・Redis が動きます。メモリの上限（137）、読み取り専用、ヘルスチェック、再起動の方針にも対応
 - **harbor**: プロジェクト・自動スキャン・脆弱性一覧・脆弱性ブロック・robot アカウント
-- **aws**: sts・ec2（インスタンス・SG の追加/削除）・s3/s3api（Block Public Access）・eks update-kubeconfig、`--query`（JMESPath サブセット）/`--output text`
+- **aws**: configure（対話式・プロファイル）・sts・ec2（インスタンス・SG・タグ・`--filters`・`wait`）・s3（ls・cp・mv・rm・sync・mb・rb）・s3api（ポリシー・Block Public Access・オブジェクト）・eks、`--query`（JMESPath 全体）/`--output json|text|table|yaml`。表示は本物の CLI の部品と見比べています（`tests/run-aws.js`）
 
 ## 開発者向け
 
@@ -116,7 +116,8 @@ js/sim/               シミュレーションモデル（DOM 非依存）
   k8s.js              Kubernetes / OpenShift クラスタ。1 つのクラスを pods.js（コンテナの中とボリューム）→ policy.js（権限と検査）→ openshift.js → workloads.js（コントローラ）→ kubelive.js（今の状態）→ kubenet.js（通信）→ k8s.js の順に継ぎ足している
   kinds.js            マニフェストの検査と既定値。kubetypes.js（型の表）・kuberoles.js（RBAC の既定のロール）は tools/kube.js が書く
   docker.js dockerfile.js registry.js   Docker エンジン・docker build（BuildKit の手順とキャッシュ）・レジストリ
-  harbor.js aws.js monitor.js selinux.js   ほかのサービスのモデル（harbor と aws は CLI も）
+  harbor.js aws.js monitor.js selinux.js   ほかのサービスのモデル（harbor は CLI も）
+  jmespath.js awsprint.js pyyaml.js   aws の --query と --output（表・テキスト）、PyYAML と同じ書き方の YAML
 js/cmd/bash.js        bash の字句解析・構文木・展開・計算・実行（エラーの文も bash 5.1 のとおり）
 js/cmd/shell.js       シェル本体（コマンド実行・変数・権限・ssh/sudo のスタック・ジョブ・Tab 補完）
 js/cmd/builtins.js printf.js   組み込みコマンド（declare・set・trap・getopts・read・mapfile など）と、awk も使う printf
@@ -126,6 +127,8 @@ js/cmd/dns.js          名前を引くコマンド（dig / nslookup / host。ク
 js/cmd/options.js     存在しないオプションの文面（どのオプションがあるかは本物の coreutils と grep に尋ねた表）
 js/cmd/docker.js compose.js   docker と docker compose（オプションの一覧は --help の文面そのもの）
 js/cmd/python.js node.js go.js pkginside.js   python3・pip・venv、node・npm、go、コンテナの中の apt-get と apk
+js/cmd/aws.js awsops.js awss3.js   aws（オプションと設定ファイルの読み方・エラーの文面 / ec2・eks・sts / s3・s3api）
+js/cmd/dialog.js      質問をして答えを待つコマンドの土台（aws configure など）
 js/cmd/listen.js      待ち受けるもの（python3 -m http.server、nc -l、kubectl port-forward、ssh -L / -R のトンネル）と python3 -m json.tool
 js/core/yaml.js       YAML の読み書き（kubectl が使うライブラリと同じ読み方とエラーの文面）
 js/cmd/kubectl.js     kubectl。作る・変えるは kubechange.js と kubemake.js、表と -o は kubeprint.js、describe は kubedescribe.js、中に入る logs・exec・run・cp・debug は podcmd.js、explain と --help は kubedocs.js（文章は kube.json と oc.json）、オプションの表は kubeflags.js（tools/kube.js が書く）、Tab の候補は kubewords.js
@@ -156,6 +159,7 @@ tests/run-linux.js    Linux シミュレータの回帰テスト（実機の出�
 tests/run-manifests.js 書き間違えたものも含む YAML と Kustomize のフォルダを、本物の kubectl の値・エラーの文と比べる
 tests/run-programs.js tests/programs/ の Python・JavaScript・シェルスクリプトを動かし、本物の Python 3.10・Node.js 22・bash 5.1 の出力と比べる
 tests/run-terminal.js tests/terminal/ の操作（打った行と画面）をもう一度たどり、同じ画面になるか比べる
+tests/run-aws.js      aws の --query と --output を、本物の AWS CLI の部品の答え（tests/aws/。record.py で取り直す）と比べる
 tests/run-learn.js    学習問題・資格カタログの検証（出典・配点・採点・模擬試験・進捗）
 tests/run-ref.js      コマンド辞典の検証（全コマンドの収録・リンク・全使用例の実行・検索品質・man/apropos）
 tests/run-i18n.js     翻訳の検証（訳のない文・{名前} の欠け・各言語で全ミッションが解けるか・portal.json・用語集どおりの訳語・ターミナル出力に日本語が残らないか）

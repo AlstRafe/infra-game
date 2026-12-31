@@ -1,0 +1,302 @@
+# The AWS CLI. Words, tables and errors were compared with the real one (its formatters, its JMESPath, its messages);
+# what a service answers follows its API reference.
+@ sandbox
+
+## Tables, text and YAML of what is there
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,PrivateIpAddress]' --output table
+-------------------------------------------------
+|               DescribeInstances               |
++----------------------+----------+-------------+
+|  i-0123456789abcdef0 |  running |  10.0.1.60  |
++----------------------+----------+-------------+
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].{ID:InstanceId,Name:Tags[?Key==`Name`]|[0].Value}' --output table
+------------------------------------
+|         DescribeInstances        |
++----------------------+-----------+
+|          ID          |   Name    |
++----------------------+-----------+
+|  i-0123456789abcdef0 |  lab-web  |
++----------------------+-----------+
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name]' --output text
+i-0123456789abcdef0	running
+$ aws ec2 describe-instances --query 'Reservations[0].Instances[0].State' --output yaml
+Code: 16
+Name: running
+$ aws ec2 describe-security-groups --output table
+-------------------------------------------------------------------------------------------------------
+|                                       DescribeSecurityGroups                                        |
++-----------------------------------------------------------------------------------------------------+
+||                                          SecurityGroups                                           ||
+|+------------------+--------------------------------------------------------------------------------+|
+||  Description     |  lab-web-sg                                                                    ||
+||  GroupId         |  sg-0a1b2c3d4e5f00001                                                          ||
+||  GroupName       |  lab-web-sg                                                                    ||
+||  OwnerId         |  123456789012                                                                  ||
+||  SecurityGroupArn|  arn:aws:ec2:ap-northeast-1:123456789012:security-group/sg-0a1b2c3d4e5f00001   ||
+||  VpcId           |  vpc-0a1b2c3d4e5f60718                                                         ||
+|+------------------+--------------------------------------------------------------------------------+|
+|||                                          IpPermissions                                          |||
+||+----------------------------------------------------------------+--------------------------------+||
+|||  FromPort                                                      |  80                            |||
+|||  IpProtocol                                                    |  tcp                           |||
+|||  ToPort                                                        |  80                            |||
+||+----------------------------------------------------------------+--------------------------------+||
+||||                                           IpRanges                                            ||||
+|||+----------------------------------------+------------------------------------------------------+|||
+||||  CidrIp                                |  0.0.0.0/0                                           ||||
+|||+----------------------------------------+------------------------------------------------------+|||
+|||                                       IpPermissionsEgress                                       |||
+||+-------------------------------------------------------------------+-----------------------------+||
+|||  IpProtocol                                                       |  -1                         |||
+||+-------------------------------------------------------------------+-----------------------------+||
+||||                                           IpRanges                                            ||||
+|||+----------------------------------------+------------------------------------------------------+|||
+||||  CidrIp                                |  0.0.0.0/0                                           ||||
+|||+----------------------------------------+------------------------------------------------------+|||
+|||                                              Tags                                               |||
+||+-------------------------------------+-----------------------------------------------------------+||
+|||  Key                                |  Name                                                     |||
+|||  Value                              |  lab-web-sg                                               |||
+||+-------------------------------------+-----------------------------------------------------------+||
+$ aws ec2 describe-instances --filters Name=tag:Name,Values='lab-*' Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId'
+[
+    "i-0123456789abcdef0"
+]
+$ aws ec2 describe-instances --filters Name=instance-state-name,Values=stopped
+{
+    "Reservations": []
+}
+$ aws ec2 describe-instances | jq -r '.Reservations[].Instances[].PublicIpAddress'
+203.0.113.60
+
+## What was typed wrong
+$ aws ec2
+
+usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
+To see help text, you can run:
+
+  aws help
+  aws <command> help
+  aws <command> <subcommand> help
+
+aws: error: the following arguments are required: operation
+$ aws ec2 stop-instance --instance-ids i-0123456789abcdef0
+
+usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
+To see help text, you can run:
+
+  aws help
+  aws <command> help
+  aws <command> <subcommand> help
+
+aws: error: argument operation: Invalid choice, valid choices are:
+
+describe-instances                       | describe-security-groups
+authorize-security-group-ingress         | revoke-security-group-ingress
+create-security-group                    | delete-security-group
+start-instances                          | stop-instances
+terminate-instances                      | reboot-instances
+describe-instance-status                 | describe-vpcs
+describe-subnets                         | describe-regions
+describe-availability-zones              | create-tags
+
+
+Invalid choice: 'stop-instance', maybe you meant:
+
+  * stop-instances
+$ aws ec2 stop-instances
+
+usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
+To see help text, you can run:
+
+  aws help
+  aws <command> help
+  aws <command> <subcommand> help
+
+aws: error: the following arguments are required: --instance-ids
+$ aws ec2 describe-instances --output xml
+
+usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
+To see help text, you can run:
+
+  aws help
+  aws <command> help
+  aws <command> <subcommand> help
+
+aws: error: argument --output: Invalid choice, valid choices are:
+
+json                                     | text
+table                                    | yaml
+yaml-stream
+$ aws ec2 describe-instances --query 'Reservations['
+
+Bad value for --query Reservations[: Invalid jmespath expression: Incomplete expression:
+"Reservations["
+              ^
+$ aws ec2 describe-instances --filters running
+
+Error parsing parameter '--filters': Expected: '=', received: 'EOF' for input:
+running
+       ^
+$ aws ec2 describe-instances --filters Name=state,Values=running
+
+An error occurred (InvalidParameterValue) when calling the DescribeInstances operation: The filter 'state' is invalid
+$ aws ec2 describe-instances --filters Name=instance-state-name,Value=running
+
+Parameter validation failed:
+Unknown parameter in Filters[0]: "Value", must be one of: Name, Values
+$ aws ec2 describe-instances --instance-ids i-0abc1234
+
+An error occurred (InvalidInstanceID.NotFound) when calling the DescribeInstances operation: The instance ID 'i-0abc1234' does not exist
+$ aws ec2 describe-instances --region tokyo
+
+Could not connect to the endpoint URL: "https://ec2.tokyo.amazonaws.com/"
+$ aws ec2 describe-instances --region us-east-1 --query 'length(Reservations)'; echo "exit $?"
+0
+exit 0
+$ aws ec2 describe-instances --profile prod; echo "exit $?"
+
+The config profile (prod) could not be found
+exit 255
+$ aws lambda list-functions
+ℹ aws lambda はこのシミュレータでは未対応です（使えるもの: configure / ec2 / eks / s3 / s3api / sts）。
+
+## Machines and their firewall
+$ aws ec2 stop-instances --instance-ids i-0123456789abcdef0 --dry-run
+
+An error occurred (DryRunOperation) when calling the StopInstances operation: Request would have succeeded, but DryRun flag is set.
+$ aws ec2 stop-instances --instance-ids i-0123456789abcdef0 --query 'StoppingInstances[0].CurrentState.Name'
+"stopping"
+$ aws ec2 describe-instance-status --include-all-instances --query 'InstanceStatuses[].InstanceState.Name' --output text
+stopped
+$ aws ec2 start-instances --instance-ids i-0123456789abcdef0 --output text && aws ec2 wait instance-running --instance-ids i-0123456789abcdef0; echo "exit $?"
+STARTINGINSTANCES	i-0123456789abcdef0
+CURRENTSTATE	0	pending
+PREVIOUSSTATE	80	stopped
+exit 0
+$ aws ec2 create-security-group --group-name web --description 'web servers' --query GroupId | tr -d '"' > sg; wc -c < sg
+21
+$ aws ec2 authorize-security-group-ingress --group-id $(cat sg) --protocol tcp --port 443 --cidr 10.0.0.0/8 --query Return
+true
+$ aws ec2 authorize-security-group-ingress --group-id $(cat sg) --protocol tcp --port 443 --cidr 10.0.0.0/8 2>&1 | tail -1
+An error occurred (InvalidPermission.Duplicate) when calling the AuthorizeSecurityGroupIngress operation: the specified rule "peer: 10.0.0.0/8, TCP, from port: 443, to port: 443, ALLOW" already exists
+$ aws ec2 authorize-security-group-ingress --group-id $(cat sg) --protocol tcp --port https --cidr 10.0.0.0/8
+
+port parameter should be of the form <from[-to]> (e.g. 22 or 22-25)
+$ aws ec2 authorize-security-group-ingress --group-id $(cat sg) --protocol tcp --port 22 --cidr 10.0.0.0
+
+An error occurred (InvalidParameterValue) when calling the AuthorizeSecurityGroupIngress operation: CIDR block 10.0.0.0 is malformed
+$ aws ec2 describe-security-groups --group-names web --query 'SecurityGroups[].IpPermissions[].[IpProtocol,FromPort,IpRanges[0].CidrIp]' --output table
+------------------------------
+|   DescribeSecurityGroups   |
++-----+-------+--------------+
+|  tcp|  443  |  10.0.0.0/8  |
++-----+-------+--------------+
+$ aws ec2 delete-security-group --group-id $(cat sg) --query Return
+true
+
+## Files to S3 and back
+$ mkdir -p site/css; echo '<h1>hi</h1>' > site/index.html; echo 'h1 {}' > site/css/a.css
+$ aws s3 mb s3://lab-site-01
+make_bucket: lab-site-01
+$ aws s3 mb s3://Lab_Site
+make_bucket failed: s3://Lab_Site An error occurred (InvalidBucketName) when calling the CreateBucket operation: The specified bucket is not valid.
+$ aws s3 mb s3://test
+make_bucket failed: s3://test An error occurred (BucketAlreadyExists) when calling the CreateBucket operation: The requested bucket name is not available. The bucket namespace is shared by all users of the system. Please select a different name and try again.
+$ aws s3 sync site s3://lab-site-01 --dryrun
+(dryrun) upload: site/css/a.css to s3://lab-site-01/css/a.css
+(dryrun) upload: site/index.html to s3://lab-site-01/index.html
+$ aws s3 sync site s3://lab-site-01
+upload: site/css/a.css to s3://lab-site-01/css/a.css
+upload: site/index.html to s3://lab-site-01/index.html
+$ aws s3 sync site s3://lab-site-01
+$ aws s3 ls s3://lab-site-01
+                           PRE css/
+2026-04-01 09:00:00         12 index.html
+$ aws s3 ls s3://lab-site-01 --recursive --human-readable --summarize
+2026-04-01 09:00:00    6 Bytes css/a.css
+2026-04-01 09:00:00   12 Bytes index.html
+
+Total Objects: 2
+   Total Size: 18 Bytes
+$ aws s3 ls s3://lab-site-01/js/; echo "exit $?"
+exit 1
+$ rm site/css/a.css; aws s3 sync site s3://lab-site-01 --delete
+delete: s3://lab-site-01/css/a.css
+$ aws s3 cp s3://lab-site-01/index.html -
+<h1>hi</h1>
+$ aws s3 cp s3://lab-site-01/index.html /tmp/
+download: s3://lab-site-01/index.html to ../../tmp/index.html
+$ aws s3 cp s3://lab-site-01/nope.html .
+fatal error: An error occurred (404) when calling the HeadObject operation: Key "nope.html" does not exist
+$ aws s3 cp site s3://lab-site-01/
+upload failed: site/ to s3://lab-site-01/ [Errno 21] Is a directory: '/home/operator/site/'
+$ aws s3 cp nope s3://lab-site-01/
+
+The user-provided path nope does not exist.
+$ aws s3 cp site/index.html s3://lab-nowhere/
+upload failed: site/index.html to s3://lab-nowhere/index.html An error occurred (NoSuchBucket) when calling the PutObject operation: The specified bucket does not exist
+$ aws s3 mv s3://lab-site-01/index.html s3://lab-site-01/old/index.html
+move: s3://lab-site-01/index.html to s3://lab-site-01/old/index.html
+$ aws s3 rb s3://lab-site-01
+remove_bucket failed: s3://lab-site-01 An error occurred (BucketNotEmpty) when calling the DeleteBucket operation: The bucket you tried to delete is not empty
+$ aws s3 rb s3://lab-site-01 --force
+delete: s3://lab-site-01/old/index.html
+remove_bucket: lab-site-01
+
+## A public bucket
+$ aws s3 mb s3://lab-public
+make_bucket: lab-public
+$ echo '{"Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::lab-public/*"}]}' > policy.json
+$ aws s3api put-bucket-policy --bucket lab-public --policy file://policy.json
+
+An error occurred (AccessDenied) when calling the PutBucketPolicy operation: User: arn:aws:iam::123456789012:user/operator is not authorized to perform: s3:PutBucketPolicy on resource: "arn:aws:s3:::lab-public" because public policies are prevented by the BlockPublicPolicy setting in S3 Block Public Access.
+$ aws s3api put-public-access-block --bucket lab-public --public-access-block-configuration BlockPublicAcls=true,BlockPublicPolicy=false
+$ aws s3api put-bucket-policy --bucket lab-public --policy file://policy.json
+$ aws s3api get-bucket-policy-status --bucket lab-public --query PolicyStatus.IsPublic
+true
+$ aws s3api get-bucket-policy --bucket lab-public --query Policy --output text | jq -c '.Statement[0].Action'
+"s3:GetObject"
+$ aws s3api put-bucket-policy --bucket lab-public --policy file://nope.json
+
+Error parsing parameter '--policy': Unable to load paramfile file://nope.json: [Errno 2] No such file or directory: 'nope.json'
+$ aws s3api create-bucket --bucket lab-other
+
+An error occurred (IllegalLocationConstraintException) when calling the CreateBucket operation: The unspecified location constraint is incompatible for the region specific endpoint this request was sent to.
+
+## Who am I, and where: aws configure
+$ aws configure list
+      Name                    Value             Type    Location
+      ----                    -----             ----    --------
+   profile                <not set>             None    None
+access_key     ****************MPLE shared-credentials-file
+secret_key     ****************EKEY shared-credentials-file
+    region           ap-northeast-1      config-file    ~/.aws/config
+$ aws configure
+[AWS Access Key ID [****************MPLE]: ]
+$
+[AWS Secret Access Key [****************EKEY]: ]
+$
+[Default region name [ap-northeast-1]: ]
+$ us-west-2
+[Default output format [json]: ]
+$ text
+[operator@bastion:~$]
+$ cat ~/.aws/config
+[default]
+region = us-west-2
+output = text
+$ aws sts get-caller-identity
+123456789012	arn:aws:iam::123456789012:user/operator	AIDA63CF49B66F27482BB
+$ aws configure set region eu-west-1 --profile dev; aws configure get region --profile dev
+eu-west-1
+$ aws configure list-profiles
+default
+dev
+$ aws sts get-caller-identity --profile dev; echo "exit $?"
+
+Unable to locate credentials. You can configure credentials by running "aws configure".
+exit 253
+$ AWS_ACCESS_KEY_ID=AKIAWRONG AWS_SECRET_ACCESS_KEY=x aws sts get-caller-identity
+
+An error occurred (InvalidClientTokenId) when calling the GetCallerIdentity operation: The security token included in the request is invalid.
