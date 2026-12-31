@@ -4,6 +4,7 @@
   "use strict";
   const U = IG.util;
   const VFS = IG.VFS;
+  const KERNEL = /^\/(proc|sys)\//; // the files here come from the kernel: nobody can make new ones
 
   /* ------------------------------------------------------------ service catalog */
   const SVC = {
@@ -278,6 +279,14 @@
     "tzdata",
     "hostname",
     "xz-utils",
+    "adduser",
+    "mawk",
+    "bzip2",
+    "kmod",
+    "ncurses-bin",
+    "sensible-utils",
+    "man-db",
+    "info",
     "cloud-init",
     "git",
   ];
@@ -343,10 +352,16 @@
     "policycoreutils-python-utils",
     "audit",
     "setroubleshoot-server",
+    "bzip2",
+    "kmod",
+    "ncurses",
+    "man-db",
+    "info",
+    "xz",
   ];
   const PKG = {
     "coreutils":
-      "ls cp mv rm mkdir rmdir touch cat tac head tail wc sort uniq cut paste tr rev nl fold seq yes tee basename dirname realpath readlink stat chmod chown chgrp ln du df date sleep env printenv echo printf whoami id groups uname nproc mktemp truncate dd md5sum sha1sum sha256sum sha384sum sha512sum cksum base64 comm join split shuf expr test [ true false users who timeout nice nohup pwd install sync od fmt chcon numfmt factor unexpand tty logname hostid link unlink mkfifo shred stty chroot",
+      "ls cp mv rm mkdir rmdir touch cat tac head tail wc sort uniq cut paste tr rev nl fold seq yes tee basename dirname realpath readlink stat chmod chown chgrp ln du df date sleep env printenv echo printf whoami id groups uname nproc mktemp truncate dd md5sum sha1sum sha256sum sha384sum sha512sum cksum base64 comm join split shuf expr test [ true false users who timeout nice nohup pwd install sync od fmt chcon numfmt factor unexpand tty logname hostid link unlink mkfifo shred stty chroot dir vdir stdbuf arch expand",
     "bash": "bash sh",
     "grep": "grep egrep fgrep",
     "sed": "sed",
@@ -357,12 +372,12 @@
     "ncal": "cal ncal",
     "uuid-runtime": "uuidgen",
     "tar": "tar",
-    "gzip": "gzip gunzip zcat",
+    "gzip": "gzip gunzip zcat zgrep zless zmore",
     "procps": "ps top free kill pgrep pkill uptime vmstat watch sysctl w pidof pmap",
     "procps-ng": "ps top free kill pgrep pkill uptime vmstat watch sysctl w pidof pmap",
     "psmisc": "killall pstree fuser",
     "util-linux":
-      "cal uuidgen lsblk mount umount findmnt fdisk blkid dmesg su more column logger swapon swapoff mkswap wipefs partx fsck mkfs lscpu hwclock last lastb whereis ionice taskset chrt nsenter unshare wall mesg script hexdump",
+      "cal uuidgen lsblk mount umount findmnt fdisk blkid dmesg su more column logger swapon swapoff mkswap wipefs partx fsck mkfs lscpu hwclock last lastb whereis ionice taskset chrt nsenter unshare wall mesg script hexdump fallocate renice runuser nologin setsid flock write",
     "iproute2": "ip ss",
     "iproute": "ip ss",
     "iputils-ping": "ping",
@@ -379,22 +394,30 @@
     "nmap-ncat": "nc ncat",
     "telnet": "telnet",
     "systemd":
-      "systemctl journalctl hostnamectl timedatectl localectl loginctl systemd-analyze systemd-run systemd-tmpfiles systemd-cgls",
+      "systemctl journalctl hostnamectl timedatectl localectl loginctl systemd-analyze systemd-run systemd-tmpfiles systemd-cgls udevadm reboot shutdown poweroff halt",
     "lsb-release": "lsb_release",
-    "libc-bin": "getent ldd iconv locale",
-    "glibc-common": "getent ldd iconv locale",
+    "libc-bin": "getent ldd iconv locale getconf",
+    "glibc-common": "getent ldd iconv locale getconf",
     "cron": "crontab",
     "cronie": "crontab",
     "sudo": "sudo sudoedit visudo",
-    "passwd": "passwd useradd usermod userdel groupadd groupdel chpasswd chage chsh chfn",
+    "passwd": "passwd useradd usermod userdel groupadd groupmod groupdel chpasswd chage chsh chfn gpasswd",
     "adduser": "adduser addgroup deluser delgroup",
-    "shadow-utils": "useradd usermod userdel groupadd groupdel chpasswd chage",
-    "login": "login",
+    "shadow-utils": "useradd usermod userdel groupadd groupmod groupdel chpasswd chage gpasswd lastlog newgrp sg",
+    "login": "login lastlog newgrp sg",
     "less": "less",
-    "vim": "vi vim view",
+    "vim": "vi vim view vimdiff",
     "vim-minimal": "vi",
     "nano": "nano",
     "file": "file",
+    "mawk": "mawk",
+    "bzip2": "bzip2 bunzip2 bzcat",
+    "kmod": "lsmod modprobe",
+    "ncurses-bin": "clear reset tput",
+    "ncurses": "clear reset tput",
+    "sensible-utils": "select-editor",
+    "man-db": "man whatis apropos",
+    "info": "info",
     "lsof": "lsof",
     "ufw": "ufw",
     "iptables": "iptables",
@@ -410,7 +433,7 @@
     "tcpdump": "tcpdump",
     "lvm2":
       "pvs vgs lvs pvdisplay vgdisplay lvdisplay pvcreate pvremove vgcreate vgextend vgreduce vgremove lvcreate lvextend lvreduce lvresize lvremove lvrename",
-    "e2fsprogs": "mkfs.ext4 mkfs.ext3 mkfs.ext2 mke2fs e2fsck fsck.ext4 resize2fs e2label",
+    "e2fsprogs": "mkfs.ext4 mkfs.ext3 mkfs.ext2 mke2fs e2fsck fsck.ext4 resize2fs e2label chattr lsattr",
     "xfsprogs": "mkfs.xfs xfs_info xfs_growfs xfs_repair fsck.xfs",
     "parted": "parted partprobe",
     "cloud-guest-utils": "growpart",
@@ -453,7 +476,8 @@
     "cpio": "cpio",
     "python3": "python3",
     "hostname": "hostname",
-    "xz-utils": "xz unxz",
+    "xz-utils": "xz unxz xzcat",
+    "xz": "xz unxz xzcat",
     "git": "git",
     "net-tools": "netstat ifconfig route arp",
     "traceroute": "traceroute",
@@ -675,9 +699,9 @@
   CMD_PKGS.fastapi = ["fastapi-cli"]; // only from pip
   /* Many packages have another name on the other system. */
   const ONLY = {
-    rhel: "initscripts-service glibc-common procps-ng iproute iputils bind-utils openssh-clients nmap-ncat cronie shadow-utils vim-minimal vim-common iptables-nft cloud-utils-growpart mtr util-linux-user NetworkManager httpd libselinux-utils audit setroubleshoot-server mlocate cri-o",
+    rhel: "initscripts-service ncurses xz glibc-common procps-ng iproute iputils bind-utils openssh-clients nmap-ncat cronie shadow-utils vim-minimal vim-common iptables-nft cloud-utils-growpart mtr util-linux-user NetworkManager httpd libselinux-utils audit setroubleshoot-server mlocate cri-o",
     ubuntu:
-      "init-system-helpers libc-bin procps iproute2 iputils-ping iputils-tracepath iputils-arping bind9-dnsutils openssh-client netcat-openbsd cron login ufw apt dpkg cloud-guest-utils perl-base xxd bsdextrautils mtr-tiny network-manager netplan.io systemd-networkd locales xz-utils build-essential apache2 redis-server postgresql-client mysql-client plocate ncal uuid-runtime auditd selinux-utils",
+      "init-system-helpers adduser mawk ncurses-bin sensible-utils xz-utils libc-bin procps iproute2 iputils-ping iputils-tracepath iputils-arping bind9-dnsutils openssh-client netcat-openbsd cron login ufw apt dpkg cloud-guest-utils perl-base xxd bsdextrautils mtr-tiny network-manager netplan.io systemd-networkd locales xz-utils build-essential apache2 redis-server postgresql-client mysql-client plocate ncal uuid-runtime auditd selinux-utils",
   };
   const only = (os, other) =>
     new Set(ONLY[os].split(" ").concat(Object.keys(VERSIONS[os]).filter((n) => !(n in VERSIONS[other]))));
@@ -694,7 +718,7 @@
       (p) => !elsewhere[os === "rhel" ? "rhel" : "ubuntu"].has(p) && commandsIn(p, os).includes(c),
     );
   const SBIN =
-    /^(useradd|usermod|userdel|groupadd|groupdel|adduser|addgroup|deluser|delgroup|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|service|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert)$/;
+    /^(useradd|usermod|userdel|groupadd|groupmod|groupdel|adduser|addgroup|deluser|delgroup|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|service|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert|lsmod|modprobe|reboot|shutdown|poweroff|halt|runuser)$/;
   const binPath = (c) => (SBIN.test(c) ? "/usr/sbin/" : "/usr/bin/") + c;
   const PKG_VER = {
     "nginx": "1.24.0-2ubuntu7.1",
@@ -763,11 +787,11 @@
   };
 
   /* ------------------------------------------------------------ host */
-  let pidSeed = 900;
   class Host {
     constructor(name, spec = {}, world = null) {
       this.world = world;
       this.name = name;
+      this.pidSeed = 640 + (U.hash(name) % 300); // process numbers of the services, the same in every world
       this.os = spec.os || "ubuntu";
       this.osPretty =
         spec.osPretty ||
@@ -816,7 +840,7 @@
         "net.ipv4.tcp_syncookies": "1",
       };
       this.extraProcs = (spec.procs || []).map((p) =>
-        Object.assign({ pid: ++pidSeed + 3000, user: "root", cpu: 0.1, mem: 0.2, stat: "S" }, p),
+        Object.assign({ pid: ++this.pidSeed + 3000, user: "root", cpu: 0.1, mem: 0.2, stat: "S" }, p),
       );
       this.pids = {};
       this.listen = spec.listen || [];
@@ -841,7 +865,7 @@
       if (this.services.kubelet) this.pkgs.add("cri-tools"); // comes with kubeadm
       for (const s of Object.keys(this.services)) {
         this.enabled[s] = true;
-        this.pids[s] = ++pidSeed;
+        this.pids[s] = ++this.pidSeed;
       }
       this.vfs = new VFS({
         ownerFor: (p) => this.ownerFor(p),
@@ -875,10 +899,34 @@
     primaryGroup(u) {
       const x = this.users[u];
       if (!x) return u;
-      return this.groupName(x.gid) || u;
+      return this.groupName(x.gid) || String(x.gid);
     }
     groupName(gid) {
       return Object.keys(this.groups).find((g) => this.groups[g].gid === gid);
+    }
+    /** Whose number it is, or the number: what ls shows. */
+    userName(uid) {
+      return Object.keys(this.users).find((u) => this.users[u].uid === uid) || String(uid);
+    }
+    /* Files belong to numbers. One whose account has gone, or has another number now, shows its number; one with the number
+     * of a new account shows that name. */
+    renumber() {
+      const list = (all, id) => new Map(Object.entries(all).map(([n, x]) => [n, x[id]]));
+      const now = { owner: list(this.users, "uid"), group: list(this.groups, "gid") };
+      const old = this.numbers;
+      this.numbers = now;
+      if (!old) return;
+      const swap = (kind) => {
+        const [was, is] = [old[kind], now[kind]];
+        const name = (id) => [...is].find(([, x]) => x === id)?.[0] ?? String(id);
+        const names = new Map();
+        for (const [n, id] of is) if (was.get(n) !== id) names.set(String(id), name(id));
+        for (const [n, id] of was) if (is.get(n) !== id) names.set(n, name(id));
+        if (names.size)
+          for (const [, node] of this.vfs.nodes) if (names.has(node[kind])) node[kind] = names.get(node[kind]);
+      };
+      swap("owner");
+      swap("group");
     }
 
     /* ---------------- accounts */
@@ -919,7 +967,12 @@
               ["daemon", 2],
               ["sys", 3],
               ["adm", 4],
+              ["tty", 5],
+              ["disk", 6],
               ["wheel", 10],
+              ["mail", 12],
+              ["users", 100],
+              ["systemd-journal", 190],
               ["nobody", 65534],
               ["sshd", 74],
               ["apache", 48],
@@ -965,7 +1018,6 @@
                 .concat(this.os === "ubuntu" ? ["cdrom", "dip", "plugdev", "lxd"] : [])
                 .concat(spec.userGroups || []),
         uid: this.user === "root" ? 0 : 1000,
-        password: "$6$training$",
       });
       if (this.groups.syslog) {
         this.groups.syslog.members.add("syslog");
@@ -1002,11 +1054,11 @@
         home: o.home || "/home/" + name,
         shell: o.shell || (this.os === "rhel" ? "/bin/bash" : "/bin/bash"),
         gecos: o.gecos || "",
-        password: o.password || "!",
+        password: o.password ?? (this.os === "rhel" ? "!!" : "!"),
         locked: false,
       };
       for (const g of o.groups || []) if (this.groups[g]) this.groups[g].members.add(name);
-      if (this.vfs && o.createHome !== false) this.makeHome(name);
+      if (this.vfs && o.createHome !== false) this.makeHome(name, { keys: !(/** @type {any} */ (this).inside) });
       return this.users[name];
     }
     /** The account that a service runs as, the way its package makes it (postgres, redis). */
@@ -1025,27 +1077,40 @@
       this.syncAccounts();
       if (home !== "/nonexistent") this.vfs.mkdirp(home, { owner: name, group: name, mode: 0o755 });
     }
-    /** The home folder with the files of /etc/skel; empty: without them (Alpine has none). */
-    makeHome(name, empty) {
+    /** The home folder with the files of `skel`; empty: without them (Alpine has none); keys: SSH lets the owner in. */
+    makeHome(name, { empty = false, skel: from = "/etc/skel", keys = false } = {}) {
       const u = this.users[name];
       if (!u || this.vfs.exists(u.home)) return;
       const g = this.primaryGroup(name);
       this.vfs.mkdirp(u.home, { owner: name, group: g, mode: this.os === "rhel" ? 0o700 : 0o750 });
       if (empty) return;
       const w = (f, c, mode) => this.vfs.write(u.home + "/" + f, c, { owner: name, group: g, mode: mode || 0o644 });
-      w(".bashrc", BASHRC);
-      w(
-        ".profile",
-        '# ~/.profile: executed by the command interpreter for login shells.\nif [ -n "$BASH_VERSION" ]; then\n    if [ -f "$HOME/.bashrc" ]; then\n        . "$HOME/.bashrc"\n    fi\nfi\nif [ -d "$HOME/bin" ] ; then\n    PATH="$HOME/bin:$PATH"\nfi\n',
-      );
-      w(".bash_logout", "# ~/.bash_logout: executed by bash(1) when login shell exits.\n");
-      if (/** @type {any} */ (this).inside) return;
+      if (this.vfs.isDir(from))
+        for (const path of this.vfs.walk(from)) {
+          const n = this.vfs.lnode(path);
+          const to = u.home + path.slice(this.vfs.real(from).length);
+          if (n.type === "d") this.vfs.mkdirp(to, { owner: name, group: g, mode: n.mode });
+          else if (n.type === "l") this.vfs.symlink(n.target, to, { owner: name, group: g });
+          else this.vfs.write(to, n.content, { owner: name, group: g, mode: n.mode });
+        }
+      else for (const [f, text] of Object.entries(skel(this.os))) w(f, text);
+      if (!keys) return;
       this.vfs.mkdirp(u.home + "/.ssh", { owner: name, group: g, mode: 0o700 });
       w(
         ".ssh/authorized_keys",
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + U.hex(name + this.name, 40) + " " + name + "@corelab-bastion\n",
         0o600,
       );
+    }
+    /** The file for a user's mail, which useradd makes on Red Hat. */
+    makeSpool(name) {
+      const { vfs } = this;
+      if (vfs.isDir("/var/spool/mail"))
+        vfs.write(`/var/spool/mail/${name}`, "", {
+          owner: this.userName(this.users[name].uid),
+          group: "mail",
+          mode: 0o660,
+        });
     }
     inGroup(user, group) {
       const u = this.users[user];
@@ -1056,11 +1121,9 @@
     groupsOf(user) {
       const u = this.users[user];
       if (!u) return [];
-      return Object.keys(this.groups).filter((g) => this.groups[g].gid === u.gid || this.groups[g].members.has(user));
-    }
-    isSudoer(user) {
-      return (
-        user === "root" || this.inGroup(user, "sudo") || this.inGroup(user, "wheel") || this.inGroup(user, "admin")
+      const known = (this.order.groups || []).filter((g) => this.groups[g]); // as in /etc/group
+      return [...new Set([...known, ...Object.keys(this.groups)])].filter(
+        (g) => this.groups[g].gid === u.gid || this.groups[g].members.has(user),
       );
     }
     /** An account's dates as /etc/shadow keeps them, in days since 1970 (chage, passwd -S). */
@@ -1105,11 +1168,16 @@
           .join("\n") + "\n",
         { mode: 0o640, group: this.os === "rhel" ? "root" : "shadow" },
       );
+      this.renumber();
       const gs = order("groups", this.groups, (g) => g.gid);
       v.write("/etc/group", gs.map(([n, g]) => `${n}:x:${g.gid}:${[...g.members].join(",")}`).join("\n") + "\n", {
         mode: 0o644,
       });
-      v.write("/etc/gshadow", gs.map(([n, g]) => `${n}:*::${[...g.members].join(",")}`).join("\n") + "\n", {
+      // the groups of the installation have no password that fits, later ones none yet (gpasswd sets one)
+      const none = (g) => (g.gid >= 1000 && g.gid < 60000 ? "!" : this.os === "rhel" ? "" : "*");
+      const secret = ([n, g]) =>
+        `${n}:${g.password ?? none(g)}:${[...(g.admins || [])].join(",")}:${[...g.members].join(",")}`;
+      v.write("/etc/gshadow", gs.map(secret).join("\n") + "\n", {
         mode: 0o640,
         group: this.os === "rhel" ? "root" : "shadow",
       });
@@ -1138,7 +1206,6 @@
         "/etc/skel",
         "/etc/apt/sources.list.d",
         "/var/www",
-        "/var/mail",
         "/var/log",
         "/var/lib",
         "/var/cache",
@@ -1170,10 +1237,33 @@
         ["/lib", "usr/lib"],
       ])
         if (!v.lexists(l)) v.symlink(t, l);
+      const mail = { group: "mail", mode: this.os === "rhel" ? 0o775 : 0o2775 };
+      if (this.os === "rhel") {
+        v.mkdirp("/var/spool/mail", mail);
+        v.symlink("spool/mail", "/var/mail");
+      } else {
+        v.mkdirp("/var/mail", mail);
+        v.symlink("../mail", "/var/spool/mail");
+      }
       for (const u of Object.keys(this.users))
-        if (u === this.user || (this.users[u].uid >= 1000 && this.users[u].uid < 60000)) this.makeHome(u);
-      v.write("/root/.bashrc", BASHRC.replace(/\\\[\\033\[01;32m\\\]/, ""), { mode: 0o644 });
+        if (u === this.user || (this.users[u].uid >= 1000 && this.users[u].uid < 60000)) {
+          this.makeHome(u, { keys: true });
+          if (this.os === "rhel") this.makeSpool(u);
+        }
+      // the account that the installation made has used sudo already
+      const { home } = this.users[this.user];
+      if (this.os !== "rhel" && v.isDir(home))
+        v.write(`${home}/.sudo_as_admin_successful`, "", { owner: this.user, group: this.primaryGroup(this.user) });
+      for (const [f, text] of Object.entries(skel(this.os))) {
+        v.write(`/etc/skel/${f}`, text, { mode: 0o644, mkdirs: true });
+        v.write(`/root/${f}`, f === ".bashrc" && this.os === "rhel" ? ROOT_RED_HAT : text, { mode: 0o644 });
+      }
       const ubuntu = this.os === "ubuntu";
+      for (const [f, text] of Object.entries(ACCOUNTS[this.os] || {}))
+        v.write(f, text, { mode: !ubuntu && f.endsWith("useradd") ? 0o600 : 0o644, mkdirs: true });
+      const people = Object.keys(this.users).filter((u) => this.users[u].uid >= 1000 && this.users[u].uid < 60000);
+      for (const f of ["/etc/subuid", "/etc/subgid"])
+        v.write(f, people.map((u, i) => `${u}:${100000 + i * 65536}:65536\n`).join(""), { mode: 0o644 });
       const files = {
         "/etc/hostname": this.name + "\n",
         "/etc/hosts": `127.0.0.1 localhost\n127.0.1.1 ${this.name}\n${this.ip} ${this.name}\n\n# The following lines are desirable for IPv6 capable hosts\n::1 ip6-localhost ip6-loopback\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n`,
@@ -1253,13 +1343,10 @@
         `sshd[${(this.pids.ssh || 812) + 1201}]: Accepted publickey for ${this.user} from 10.0.1.20 port 51522 ssh2: ED25519 SHA256:${U.b64(U.hex("fp" + this.name, 32)).slice(0, 43)}`,
         `sshd[${(this.pids.ssh || 812) + 1201}]: pam_unix(sshd:session): session opened for user ${this.user}(uid=1000) by (uid=0)`,
       ]);
-      v.write(
-        ubuntu ? "/etc/sudoers" : "/etc/sudoers",
-        ubuntu
-          ? 'Defaults\tenv_reset\nDefaults\tmail_badpass\nDefaults\tsecure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"\nDefaults\tuse_pty\n\nroot\tALL=(ALL:ALL) ALL\n%admin ALL=(ALL) ALL\n%sudo\tALL=(ALL:ALL) ALL\n\n@includedir /etc/sudoers.d\n'
-          : "Defaults   !visiblepw\nroot\tALL=(ALL) \tALL\n%wheel\tALL=(ALL)\tALL\n#includedir /etc/sudoers.d\n",
-        { mode: 0o440 },
-      );
+      const rules = IG.sudoers.TEXT;
+      v.write("/etc/sudoers", ubuntu ? rules.ubuntu : rules.rhel, { mode: 0o440 });
+      if (ubuntu) v.write("/etc/sudoers.d/README", rules.readme, { mode: 0o440 });
+      else v.chmod("/etc/sudoers.d", 0o750);
       v.write(
         "/etc/sudoers.d/90-cloud-init-users",
         `# Created by cloud-init v. 24.1.3 on ${IG.strftime("%a, %d %b %Y", v.clock())} 00:11:42 +0000\n\n# User rules for ${this.user}\n${this.user} ALL=(ALL) NOPASSWD:ALL\n`,
@@ -1307,8 +1394,8 @@
       return [
         `systemd[1]: Started ${this.os === "ubuntu" ? "ssh.service - OpenBSD Secure Shell server" : "sshd.service - OpenSSH server daemon"}.`,
         "systemd[1]: Started cron.service - Regular background program processing daemon.",
-        `CRON[${pidSeed + 400}]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)`,
-        `systemd-timesyncd[${pidSeed + 7}]: Initial clock synchronization to ${IG.strftime("%a %F %T", this.bornAt - 3600e3)}.004822 UTC.`,
+        `CRON[${this.pidSeed + 400}]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)`,
+        `systemd-timesyncd[${this.pidSeed + 7}]: Initial clock synchronization to ${IG.strftime("%a %F %T", this.bornAt - 3600e3)}.004822 UTC.`,
       ];
     }
     appendLog(path, lines) {
@@ -1457,7 +1544,7 @@
           !p.startsWith("/usr/bin") &&
           !p.startsWith("/usr/sbin")
         )
-          n += this.vfs.fileSize(node);
+          n += node.hole ? 0 : this.vfs.fileSize(node);
       return this.baseUsedGiB * 1024 ** 3 + n;
     }
     diskPct() {
@@ -1500,10 +1587,15 @@
       const n = this.vfs.node(path);
       return this.traversable(user, path) && this.allowed(user, n, "r");
     }
+    /** Why a path cannot be written. */
+    refusal(path) {
+      return /^\/proc\//.test(path) && !this.vfs.exists(path) ? "No such file or directory" : "Permission denied";
+    }
     canWriteFile(user, path) {
       if (!this.traversable(user, path)) return false;
       const n = this.vfs.node(path);
       if (n) return this.allowed(user, n, "w");
+      if (KERNEL.test(this.vfs.real(path) || path)) return false;
       const d = this.vfs.node(VFS.parent(this.vfs.real(path) || path));
       return !!d && this.allowed(user, d, "w") && this.allowed(user, d, "x");
     }
@@ -1563,7 +1655,7 @@
       if (name === "postgresql" && state === "active" && this.pg && IG.pg) IG.pg.load(this, true);
       // the process of a unit of one's own (systemctl start) is its main PID; it goes when the unit stops
       const own = this.extraProcs.find((p) => p.svcCustom === name);
-      if (state === "active") this.pids[name] = own ? own.pid : ++pidSeed + 2000;
+      if (state === "active") this.pids[name] = own ? own.pid : ++this.pidSeed + 2000;
       else this.extraProcs = this.extraProcs.filter((p) => p.svcCustom !== name);
       // when the state last changed (systemctl status "since"); none for the state the host starts in
       if (this.world && !this.world.bootstrap) (this.since = this.since || {})[name] = this.world.now();
@@ -1613,7 +1705,7 @@
         const base = SVC[s] || { proc: exec ? exec[1].trim() : "/usr/bin/" + s };
         const def = base.rhel && this.os === "rhel" ? Object.assign({}, base, base.rhel) : base;
         if (def.oneshot) continue;
-        const pid = this.pids[s] || ++pidSeed;
+        const pid = this.pids[s] || ++this.pidSeed;
         const heavy = /kubelet|dockerd|containerd|crio|postgres|firewalld/.test(def.proc || "");
         add(pid, 1, def.workers ? "root" : def.user || "root", def.proc || def.exec, {
           svc: s,
@@ -1800,24 +1892,200 @@ HISTFILESIZE=2000
 
 # enable color support of ls and also add handy aliases
 alias ls='ls --color=auto'
+alias grep='grep --color=auto'
+alias fgrep='fgrep --color=auto'
+alias egrep='egrep --color=auto'
 
 # some more ls aliases
 alias ll='ls -alF'
 alias la='ls -A'
 alias l='ls -CF'
-alias grep='grep --color=auto'
 alias k='kubectl'
 `;
 
+  const PROFILE = `# ~/.profile: executed by the command interpreter for login shells.
+if [ -n "$BASH_VERSION" ]; then
+    if [ -f "$HOME/.bashrc" ]; then
+        . "$HOME/.bashrc"
+    fi
+fi
+if [ -d "$HOME/bin" ] ; then
+    PATH="$HOME/bin:$PATH"
+fi
+`;
+
+  const RED_HAT = {
+    ".bashrc": `# .bashrc
+
+# Source global definitions
+if [ -f /etc/bashrc ]; then
+    . /etc/bashrc
+fi
+
+# User specific environment
+if ! [[ "$PATH" =~ "$HOME/.local/bin:$HOME/bin:" ]]; then
+    PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+fi
+export PATH
+
+# User specific aliases and functions
+alias k='kubectl'
+`,
+    ".bash_profile": `# .bash_profile
+
+# Get the aliases and functions
+if [ -f ~/.bashrc ]; then
+    . ~/.bashrc
+fi
+
+# User specific environment and startup programs
+`,
+    ".bash_logout": "# ~/.bash_logout\n",
+  };
+  const ROOT_RED_HAT = `# .bashrc
+
+# User specific aliases and functions
+alias rm='rm -i'
+alias cp='cp -i'
+alias mv='mv -i'
+alias k='kubectl'
+
+# Source global definitions
+if [ -f /etc/bashrc ]; then
+    . /etc/bashrc
+fi
+`;
+  const DEBIAN = {
+    ".bashrc": BASHRC,
+    ".profile": PROFILE,
+    ".bash_logout": "# ~/.bash_logout: executed by bash(1) when login shell exits.\n",
+  };
+  /** What useradd takes where nothing is said, and the numbers and days that new accounts get. */
+  const ACCOUNTS = {
+    ubuntu: {
+      "/etc/default/useradd": `# Default values for useradd(8)
+#
+# The SHELL variable specifies the default login shell on your
+# system.
+# Similar to DSHELL in adduser. However, we use "sh" here because
+# useradd is a low level utility and should be as general
+# as possible
+SHELL=/bin/sh
+#
+# The default group for users
+# 100=users on Debian systems
+# Same as USERS_GID in adduser
+# This argument is used when the -n flag is specified.
+# The default behavior (when -n and -g are not specified) is to create a
+# primary user group with the same name as the user being added to the
+# system.
+# GROUP=100
+#
+# The default home directory. Same as DHOME for adduser
+# HOME=/home
+#
+# The number of days after a password expires until the account 
+# is permanently disabled
+# INACTIVE=-1
+#
+# The default expire date
+# EXPIRE=
+#
+# The SKEL variable specifies the directory containing "skeletal" user
+# files; in other words, files such as a sample .profile that will be
+# copied to the new user's home directory when it is created.
+# SKEL=/etc/skel
+#
+# Defines whether the mail spool should be created while
+# creating the account
+# CREATE_MAIL_SPOOL=yes
+
+`,
+      "/etc/login.defs": `# Configuration control definitions for the login package.
+MAIL_DIR                /var/mail
+FAILLOG_ENAB            yes
+LOG_UNKFAIL_ENAB        no
+LOG_OK_LOGINS           no
+SYSLOG_SU_ENAB          yes
+SYSLOG_SG_ENAB          yes
+FTMP_FILE               /var/log/btmp
+SU_NAME                 su
+HUSHLOGIN_FILE          .hushlogin
+ENV_SUPATH              PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV_PATH                PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games
+TTYGROUP                tty
+TTYPERM                 0600
+ERASECHAR               0177
+KILLCHAR                025
+UMASK                   022
+HOME_MODE               0750
+PASS_MAX_DAYS           99999
+PASS_MIN_DAYS           0
+PASS_WARN_AGE           7
+UID_MIN                 1000
+UID_MAX                 60000
+GID_MIN                 1000
+GID_MAX                 60000
+LOGIN_RETRIES           5
+LOGIN_TIMEOUT           60
+CHFN_RESTRICT           rwh
+DEFAULT_HOME            yes
+USERGROUPS_ENAB         yes
+ENCRYPT_METHOD          SHA512
+`,
+    },
+    rhel: {
+      "/etc/default/useradd": `# useradd defaults file
+GROUP=100
+HOME=/home
+INACTIVE=-1
+EXPIRE=
+SHELL=/bin/bash
+SKEL=/etc/skel
+CREATE_MAIL_SPOOL=yes
+
+`,
+      "/etc/login.defs": `# Configuration control definitions for the shadow-utils package.
+MAIL_DIR                /var/spool/mail
+UMASK                   022
+HOME_MODE               0700
+PASS_MAX_DAYS           99999
+PASS_MIN_DAYS           0
+PASS_WARN_AGE           7
+UID_MIN                 1000
+UID_MAX                 60000
+SYS_UID_MIN             201
+SYS_UID_MAX             999
+SUB_UID_MIN             100000
+SUB_UID_MAX             600100000
+SUB_UID_COUNT           65536
+GID_MIN                 1000
+GID_MAX                 60000
+SYS_GID_MIN             201
+SYS_GID_MAX             999
+SUB_GID_MIN             100000
+SUB_GID_MAX             600100000
+SUB_GID_COUNT           65536
+ENCRYPT_METHOD          SHA512
+SHA_CRYPT_MAX_ROUNDS    100000
+USERGROUPS_ENAB         yes
+CREATE_HOME             yes
+HMAC_CRYPTO_ALGO        SHA512
+`,
+    },
+  };
+  /** The files of /etc/skel: a new account begins with them. */
+  const skel = (os) => (os === "rhel" ? RED_HAT : DEBIAN);
+
   IG.linux = {
     Host,
+    START: new Set([...Object.values(RED_HAT), ...Object.values(DEBIAN), ROOT_RED_HAT]), // the start files of a shell as they come
     SVC,
     PKG,
     CMD_PKG,
     BRINGS,
     SERVICE_OF_PKG,
     cidrHas,
-    BASHRC,
     commandsIn,
     packageOf,
     versionOf,

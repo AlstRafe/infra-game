@@ -1,0 +1,912 @@
+# Programs that start others, and processes: as on Ubuntu 22.04
+@ ubuntu
+
+## launchers
+$ f() { echo in f; }; export -f f
+$ env -i env; echo "code $?"
+code 0
+$ env A=1 B=2 sh -c 'echo $A $B'
+1 2
+$ env nosuch; echo "code $?"
+env: ‘nosuch’: No such file or directory
+code 127
+$ env f; echo "code $?"
+env: ‘f’: No such file or directory
+code 127
+$ env -u HOME sh -c 'echo "[$HOME]"'
+[]
+$ env -C /etc pwd; echo "code $?"
+/etc
+code 0
+$ env -C /nosuch pwd; echo "code $?"
+env: cannot change directory to '/nosuch': No such file or directory
+code 125
+$ env -Z; echo "code $?"
+env: invalid option -- 'Z'
+Try 'env --help' for more information.
+code 125
+$ env /etc; echo "code $?"
+env: ‘/etc’: Permission denied
+code 126
+$ env /etc/passwd; echo "code $?"
+env: ‘/etc/passwd’: Permission denied
+code 126
+$ env -0 A=1 | tail -c 5 | od -c | head -2
+0000000  \0   A   =   1  \0
+0000005
+$ env -S 'A=5 sh -c "echo $A"'
+env: only ${VARNAME} expansion is supported, error at: $A"
+$ env - sh -c 'echo $PATH'
+/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+$ nice nosuch; echo "code $?"
+nice: ‘nosuch’: No such file or directory
+code 127
+$ nice; nice -n 5 nice; nice -5 nice; echo "code $?"
+0
+5
+5
+code 0
+$ nice -n x id; echo "code $?"
+nice: invalid adjustment ‘x’
+code 125
+$ nohup nosuch; echo "code $?"
+nohup: ignoring input and appending output to 'nohup.out'
+nohup: failed to run command 'nosuch': No such file or directory
+code 127
+$ cat nohup.out
+$ nohup echo hi; cat nohup.out
+nohup: ignoring input and appending output to 'nohup.out'
+hi
+$ nohup sh -c 'read x; echo "[$x]"' > out.txt; cat out.txt
+nohup: ignoring input and redirecting stderr to stdout
+[]
+$ timeout 5 nosuch; echo "code $?"
+timeout: failed to run command ‘nosuch’: No such file or directory
+code 127
+$ timeout 5 f; echo "code $?"
+timeout: failed to run command ‘f’: No such file or directory
+code 127
+$ timeout 5 bash -c f; echo "code $?"
+in f
+code 0
+$ timeout 1 sleep 5; echo "code $?"
+code 124
+$ timeout --preserve-status 1 sleep 5; echo "code $?"
+code 143
+$ timeout -s KILL 1 sleep 5; echo "code $?"
+Killed
+code 137
+$ timeout -v 1 sleep 5; echo "code $?"
+timeout: sending signal TERM to command ‘sleep’
+code 124
+$ timeout x id; echo "code $?"
+timeout: invalid time interval ‘x’
+Try 'timeout --help' for more information.
+code 125
+$ setsid nosuch; echo "code $?"
+setsid: failed to execute nosuch: No such file or directory
+code 0
+$ setsid echo hi
+hi
+$ setsid -w sh -c 'exit 3'; echo "code $?"
+code 3
+$ setsid; echo "code $?"
+setsid: no command specified
+Try 'setsid --help' for more information.
+code 1
+$ stdbuf -oL echo hi; echo "code $?"
+hi
+code 0
+$ stdbuf echo hi; echo "code $?"
+stdbuf: you must specify a buffering mode option
+Try 'stdbuf --help' for more information.
+code 125
+$ stdbuf -oL nosuch; echo "code $?"
+stdbuf: failed to run command ‘nosuch’: No such file or directory
+code 127
+$ stdbuf -oX echo hi; echo "code $?"
+stdbuf: invalid mode ‘X’
+code 125
+$ ionice nosuch; echo "code $?"
+ionice: failed to execute nosuch: No such file or directory
+code 127
+$ ionice; ionice -c 3 ionice; ionice -c2 -n7 ionice; echo "code $?"
+none: prio 0
+idle
+best-effort: prio 7
+code 0
+$ taskset nosuch; echo "code $?"
+taskset: bad usage
+Try 'taskset --help' for more information.
+code 1
+$ taskset -c 0 nosuch; echo "code $?"
+taskset: failed to execute nosuch: No such file or directory
+code 127
+$ taskset -c 0 echo hi; echo "code $?"
+hi
+code 0
+$ taskset 1 echo hi; echo "code $?"
+hi
+code 0
+$ chrt -r 10 echo hi; echo "code $?"
+hi
+code 0
+$ chrt nosuch; echo "code $?"
+chrt: bad usage
+Try 'chrt --help' for more information.
+code 1
+$ chrt -b 0 echo hi; echo "code $?"
+hi
+code 0
+
+## flock
+$ flock /tmp/a.lock echo hi; echo "code $?"
+hi
+code 0
+$ ls -l /tmp/a.lock
+-rw-r--r-- 1 root root 0 Apr  1 09:00 /tmp/a.lock
+$ flock -n /tmp/a.lock -c 'echo "in $0"; exit 4'; echo "code $?"
+in /bin/bash
+code 4
+$ flock /tmp/a.lock -c 'flock -n /tmp/a.lock echo no; echo "inner $?"'
+inner 1
+$ flock /tmp/a.lock -c 'flock -n -E 9 /tmp/a.lock echo no; echo "inner $?"'
+inner 9
+$ flock /tmp/a.lock -c 'flock -w 1 /tmp/a.lock echo no; echo "inner $?"'
+inner 1
+$ flock /tmp/a.lock -c 'flock -w 1 -v /tmp/a.lock echo no; echo "inner $?"'
+flock: invalid option -- 'v'
+Try 'flock --help' for more information.
+inner 64
+$ flock /tmp/a.lock nosuch; echo "code $?"
+flock: failed to execute nosuch: No such file or directory
+code 69
+$ flock; echo "code $?"
+flock: not enough arguments
+Try 'flock --help' for more information.
+code 64
+$ flock /tmp/a.lock; echo "code $?"
+flock: bad file descriptor: '/tmp/a.lock'
+code 64
+$ flock -n; echo "code $?"
+flock: requires file descriptor, file or directory
+code 64
+$ flock /nosuch/a.lock echo hi; echo "code $?"
+flock: cannot open lock file /nosuch/a.lock: No such file or directory
+code 66
+$ flock /tmp echo hi; echo "code $?"
+hi
+code 0
+$ ( flock -n 9 || { echo busy; exit 1; }; echo mine ) 9>/tmp/b.lock; echo "code $?"
+mine
+code 0
+$ exec 8>/tmp/c.lock; flock -n 8; echo "code $?"; flock -n /tmp/c.lock echo no; echo "code $?"; flock -u 8; flock -n /tmp/c.lock echo yes
+code 0
+code 1
+yes
+$ flock -n 77; echo "code $?"
+flock: 77: Bad file descriptor
+code 65
+$ flock -s /tmp/d.lock -c 'flock -s -n /tmp/d.lock echo both; flock -n /tmp/d.lock echo no; echo "inner $?"'
+both
+inner 1
+$ flock --help; echo "code $?"
+Usage: flock [options] <file>|<directory> <command> [<argument>...]
+Manage locks from shell scripts.
+
+Examples:
+  flock -n /tmp/backup.lock ./backup.sh
+      もう動いていれば、待たずにやめる
+  flock -w 10 /tmp/backup.lock ./backup.sh
+      最長 10 秒だけ待つ
+  ( flock -n 9 || exit 1; ./backup.sh ) 9> /tmp/backup.lock
+      スクリプトの中での書き方
+
+ℹ ファイルを目印にして、同じ処理が同時に 2 つ動かないようにする。cron の処理が重なるのを防ぐ定番。
+  公式ドキュメント: https://manpages.debian.org/flock.1
+code 0
+
+## nice and renice
+$ nice -y; echo "code $?"; nice --help | head -4; nice -n; echo "code $?"
+nice: invalid option -- 'y'
+Try 'nice --help' for more information.
+code 125
+Usage: nice [OPTION] [COMMAND [ARG]...]
+Run a program with modified scheduling priority.
+
+Examples:
+nice: option requires an argument -- 'n'
+Try 'nice --help' for more information.
+code 125
+$ nice -n 5; echo "code $?"; nice -n 50 nice; nice -n -50 nice; nice --adjustment=3 nice; nice --5 nice; nice -+5 nice; nice -n 5 nice -n 5 nice; nice -n 5 -n 7 nice
+nice: a command must be given with an adjustment
+Try 'nice --help' for more information.
+code 125
+19
+-20
+3
+-5
+5
+10
+7
+$ su bob -s /bin/sh -c 'nice -n -5 nice; echo "code $?"; nice -n 3 sh -c "nice; nice -n 4 nice"'
+nice: cannot set niceness: Permission denied
+0
+code 0
+3
+7
+$ sleep 60 & p=$!; renice 5 $p | sed "s/$p/PID/"; ps -o ni,pri,comm -p $p; renice -n 3 -p $p | sed "s/$p/PID/"; renice -n 25 $p | sed "s/$p/PID/"; renice -n -30 $p | sed "s/$p/PID/"
+[1] 4304
+PID (process ID) old priority 0, new priority 5
+ NI PRI COMMAND
+  5  14 sleep
+PID (process ID) old priority 5, new priority 3
+PID (process ID) old priority 3, new priority 19
+PID (process ID) old priority 19, new priority -20
+$ renice; echo "code $?"; renice 5; echo "code $?"; renice x 1; echo "code $?"; renice 5 x; echo "code $?"; renice 5 999999; echo "code $?"; renice 5 -u nosuch; echo "code $?"
+renice: not enough arguments
+Try 'renice --help' for more information.
+code 1
+renice: not enough arguments
+Try 'renice --help' for more information.
+code 1
+renice: invalid priority 'x'
+Try 'renice --help' for more information.
+code 1
+renice: bad process ID value: x
+code 1
+renice: failed to get priority for 999999 (process ID): No such process
+code 1
+renice: unknown user nosuch
+code 1
+$ renice -n 1 -u bob; echo "code $?"; renice -g 5 1; echo "code $?"; renice 4 -g $$ | sed 's/^[0-9]*/N/'
+renice: failed to get priority for 1000 (user ID): No such process
+code 1
+renice: invalid priority '-g'
+Try 'renice --help' for more information.
+code 1
+N (process group ID) old priority 0, new priority 4
+$ su bob -s /bin/sh -c 'renice 5 1; echo "code $?"; sleep 5 & renice 4 $! | sed "s/^[0-9]*/N/"; renice 2 $! 2>&1 | sed "s/[0-9][0-9]*/N/"'
+renice: failed to set priority for 1 (process ID): Operation not permitted
+code 1
+N (process ID) old priority 4, new priority 4
+renice: failed to set priority for N (process ID): Permission denied
+$ nice -n 7 sleep 50 & sleep 0.2; ps -o ni,stat,args -p $!; kill $!
+[2] 4319
+ NI STAT COMMAND
+ 11 SN   sleep 50
+
+## timeout and others
+$ timeout; echo "code $?"; timeout 5; echo "code $?"; timeout -s X 5 id; echo "code $?"; timeout -k x 5 id; echo "code $?"; timeout -y 1 id; echo "code $?"
+Try 'timeout --help' for more information.
+code 125
+Try 'timeout --help' for more information.
+code 125
+timeout: ‘X’: invalid signal
+Try 'timeout --help' for more information.
+code 125
+timeout: invalid time interval ‘x’
+Try 'timeout --help' for more information.
+code 125
+timeout: invalid option -- 'y'
+Try 'timeout --help' for more information.
+code 125
+$ timeout -k 1 1 sh -c 'trap "" TERM; sleep 5; echo end'; echo "code $?"
+Killed
+code 137
+$ timeout -v -k 1 1 sh -c 'trap "" TERM; sleep 5; echo end'; echo "code $?"
+timeout: sending signal TERM to command ‘sh’
+timeout: sending signal KILL to command ‘sh’
+Killed
+code 137
+$ timeout -s INT 1 sleep 5; echo "code $?"; timeout --preserve-status -s HUP 1 sleep 5; echo "code $?"; timeout -s 9 1 sleep 5; echo "code $?"
+code 124
+code 129
+Killed
+code 137
+$ timeout 0 echo zero; timeout 0.2s sleep 1; echo "code $?"; timeout 1m echo hi; timeout 5 sh -c 'exit 7'; echo "code $?"; timeout -1 id; echo "code $?"
+zero
+code 124
+hi
+code 7
+timeout: invalid option -- '1'
+Try 'timeout --help' for more information.
+code 125
+$ timeout 1 cat; echo "code $?"
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ timeout --foreground 1 cat; echo "code $?"
+timeout --foreground 1 cat; echo "code $?"
+$ timeout 5 cd /; echo "code $?"
+timeout 5 cd /; echo "code $?"
+$ stdbuf -o; echo "code $?"; stdbuf -o0; echo "code $?"; stdbuf -oL -e0 -i0 echo ok; stdbuf --output=L echo ok; stdbuf -o 1K echo ok; stdbuf -o 1Z1 echo ok; echo "code $?"
+stdbuf -o; echo "code $?"; stdbuf -o0; echo "code $?"; stdbuf -oL -e0 -i0 echo ok; stdbuf --output=L echo ok; stdbuf -o 1K echo ok; stdbuf -o 1Z1 echo ok; echo "code $?"
+$ setsid -f echo a; sleep 0.2; sh -c 'setsid nosuch; echo "code $?"; setsid sh -c "exit 5"; echo "code $?"'; setsid -c true; echo "code $?"
+setsid -f echo a; sleep 0.2; sh -c 'setsid nosuch; echo "code $?"; setsid sh -c "exit 5"; echo "code $?"'; setsid -c true; echo "code $?"
+$ ionice -c; echo "code $?"; ionice -c x echo hi; echo "code $?"; ionice -c 3 -n 5 echo hi; ionice -n 9 echo hi; echo "code $?"; ionice -c 2; echo "code $?"; ionice -p x; echo "code $?"; ionice -p 999999; echo "code $?"
+ionice -c; echo "code $?"; ionice -c x echo hi; echo "code $?"; ionice -c 3 -n 5 echo hi; ionice -n 9 echo hi; echo "code $?"; ionice -c 2; echo "code $?"; ionice -p x; echo "code $?"; ionice -p 999999; echo "code $?"
+$ sleep 30 & p=$!; ionice -c 3 -p $p; ionice -p $p; ionice -c1 -n3 -p $p; ionice -p $p; ionice -y; echo "code $?"
+sleep 30 & p=$!; ionice -c 3 -p $p; ionice -p $p; ionice -c1 -n3 -p $p; ionice -p $p; ionice -y; echo "code $?"
+$ su bob -s /bin/sh -c 'ionice -c 1 echo hi; echo "code $?"; ionice -c 3 echo hi'
+su bob -s /bin/sh -c 'ionice -c 1 echo hi; echo "code $?"; ionice -c 3 echo hi'
+$ taskset -p 1 $$ | sed 's/pid [0-9]*/pid N/'; taskset -cp 0 $$ | sed 's/pid [0-9]*/pid N/'; taskset -c 0-1 true; echo "code $?"; taskset -c 99 true 2>&1 | sed 's/pid [0-9]*/pid N/'; taskset -c 1-0 true; echo "code $?"; taskset 0 true 2>&1 | sed 's/pid [0-9]*/pid N/'; taskset -y; echo "code $?"
+taskset -p 1 $$ | sed 's/pid [0-9]*/pid N/'; taskset -cp 0 $$ | sed 's/pid [0-9]*/pid N/'; taskset -c 0-1 true; echo "code $?"; taskset -c 99 true 2>&1 | sed 's/pid [0-9]*/pid N/'; taskset -c 1-0 true; echo "code $?"; taskset 0 true 2>&1 | sed 's/pid [0-9]*/pid N/'; taskset -y; echo "code $?"
+$ su bob -s /bin/sh -c 'taskset -cp 0 1; echo "code $?"; chrt -f 10 echo hi; echo "code $?"; chrt -b 0 echo batch; chrt -p 1'
+su bob -s /bin/sh -c 'taskset -cp 0 1; echo "code $?"; chrt -f 10 echo hi; echo "code $?"; chrt -b 0 echo batch; chrt -p 1'
+$ chrt -p 10 $$ ; chrt -p $$ | sed 's/pid [0-9]*/pid N/'; chrt -o -p 0 $$; chrt -p $$ | sed 's/pid [0-9]*/pid N/'; chrt -r x echo; echo "code $?"; chrt -y; echo "code $?"; chrt -p 999999; echo "code $?"; chrt -i 0 sh -c 'chrt -p $$' | sed 's/pid [0-9]*/pid N/'
+chrt -p 10 $$ ; chrt -p $$ | sed 's/pid [0-9]*/pid N/'; chrt -o -p 0 $$; chrt -p $$ | sed 's/pid [0-9]*/pid N/'; chrt -r x echo; echo "code $?"; chrt -y; echo "code $?"; chrt -p 999999; echo "code $?"; chrt -i 0 sh -c 'chrt -p $$' | sed 's/pid [0-9]*/pid N/'
+$ nohup echo a > /tmp/o 2>&1; cat /tmp/o; nohup echo b 2>/dev/null; cat nohup.out; echo c | nohup cat; cat nohup.out; echo d | nohup cat | cat; nohup --help | head -3; nohup -y; echo "code $?"
+nohup echo a > /tmp/o 2>&1; cat /tmp/o; nohup echo b 2>/dev/null; cat nohup.out; echo c | nohup cat; cat nohup.out; echo d | nohup cat | cat; nohup --help | head -3; nohup -y; echo "code $?"
+$ cd /proc; nohup echo e; cat ~/nohup.out; cd; HOME=/nosuch; cd /proc; nohup echo f; echo "code $?"; cd /; HOME=/root
+cd /proc; nohup echo e; cat ~/nohup.out; cd; HOME=/nosuch; cd /proc; nohup echo f; echo "code $?"; cd /; HOME=/root
+$ nohup cat; echo "code $?"
+nohup cat; echo "code $?"
+
+## flock more
+$ flock -c; echo "code $?"; flock /tmp/a -c; echo "code $?"; flock /tmp/a -c echo hi; echo "code $?"; flock -y /tmp/a true; echo "code $?"; flock -E 300 /tmp/a true; echo "code $?"; flock -E x /tmp/a true; echo "code $?"
+flock: invalid option -- 'c'
+Try 'flock --help' for more information.
+code 64
+flock: -c requires exactly one command argument
+code 64
+flock: -c requires exactly one command argument
+code 64
+flock: invalid option -- 'y'
+Try 'flock --help' for more information.
+code 64
+flock: exit code out of range (expected 0 to 255)
+code 64
+flock: invalid exit code: 'x'
+code 64
+$ flock -w x /tmp/a true; echo "code $?"; flock -w -1 /tmp/a true; echo "code $?"; flock -w 0 /tmp/a echo ok; flock -w 1.5 /tmp/a echo ok; flock -on /tmp/a echo ok; flock -oF /tmp/a true; echo "code $?"
+flock: invalid timeout value: 'x'
+code 64
+flock: cannot set up timer: Invalid argument
+code 71
+ok
+ok
+ok
+flock: the --no-fork and --close options are incompatible
+code 64
+$ flock --verbose /tmp/a echo hi | sed 's/0\.0*[0-9]*/T/'; flock /tmp/a -c 'flock --verbose -n /tmp/a true; echo "code $?"; flock --verbose -w 1 /tmp/a true; echo "code $?"'
+hi
+flock: getting lock took T seconds
+flock: executing echo
+flock: failed to get lock
+code 1
+flock: timeout while waiting to get lock
+code 1
+$ flock /tmp/a sleep 2 & sleep 0.3; flock -n /tmp/a echo no; echo "code $?"; flock -w 0.5 /tmp/a echo no; echo "code $?"; flock /tmp/a echo mine; wait
+[1] 4307
+code 1
+code 1
+mine
+[1]+  Done                    flock /tmp/a sleep 2
+$ exec 9>/tmp/a; flock 9; flock 9; echo "code $?"; (flock -n 9; echo "sub $?"); flock -n /tmp/a true; echo "code $?"; exec 9>&-; flock -n /tmp/a true; echo "code $?"
+code 0
+sub 0
+code 1
+code 0
+$ exec 9</tmp/a; flock -s 9; flock -s -n /tmp/a echo shared; flock -n /tmp/a echo no; echo "code $?"; exec 9<&-
+shared
+code 1
+$ exec 9>/tmp/a; flock 9; sleep 1 & exec 9>&-; flock -n /tmp/a echo no; echo "code $?"; wait; flock -n /tmp/a echo yes
+[1] 4311
+code 1
+[1]+  Done                    sleep 1
+yes
+$ exec 9>/tmp/a; flock 9; sleep 1 9>&- & exec 9>&-; flock -n /tmp/a echo yes; wait
+[1] 4313
+yes
+[1]+  Done                    sleep 1 9>&-
+$ printf '#!/bin/bash\nexec 9>/tmp/x.lock\nflock -n 9 || { echo "already running" >&2; exit 1; }\necho work; sleep 1; echo done\n' > j.sh; chmod +x j.sh; ./j.sh & sleep 0.3; ./j.sh; echo "code $?"; wait; ./j.sh
+[1] 4315
+work
+already running
+code 1
+done
+[1]+  Done                    ./j.sh
+work
+done
+$ printf '#!/bin/bash\n[ "$L" != "$0" ] && exec env L="$0" flock -en "$0" "$0" "$@" || :\necho in; sleep 1\n' > k.sh; chmod +x k.sh; ./k.sh & sleep 0.3; ./k.sh; echo "code $?"; wait
+[1] 4318
+in
+code 1
+[1]+  Done                    ./k.sh
+$ su bob -s /bin/sh -c 'flock /root/x true; echo "code $?"; flock /etc/shadow true; echo "code $?"; flock /etc/passwd echo ok'
+flock: cannot open lock file /root/x: Permission denied
+code 66
+flock: cannot open lock file /etc/shadow: Permission denied
+code 66
+ok
+$ mkdir -p /tmp/dd; flock -n /tmp/dd echo dir; flock -u /tmp/a echo un; echo "code $?"; ls -l /tmp/a | cut -c 1-24
+dir
+un
+code 0
+-rw-r--r-- 1 root root 0
+
+## timeout and traps
+$ timeout 1 bash -c 'trap "echo bye; exit 3" TERM; sleep 5; echo after'; echo "code $?"
+Terminated
+bye
+code 124
+$ timeout 1 bash -c 'trap "echo bye" TERM; sleep 5; echo "after $?"'; echo "code $?"
+Terminated
+bye
+after 143
+code 124
+$ timeout --preserve-status 1 bash -c 'trap "echo bye; exit 3" TERM; sleep 5; echo after'; echo "code $?"
+Terminated
+bye
+code 3
+$ timeout 1 bash -c 'trap "echo end" EXIT; sleep 5; echo after'; echo "code $?"
+end
+code 124
+$ timeout -s INT 1 bash -c 'trap "echo int" INT; sleep 5; echo "after $?"'; echo "code $?"
+int
+after 130
+code 124
+$ timeout 1 bash -c 'trap "" TERM; sleep 2; echo "after $?"'; echo "code $?"
+after 0
+code 124
+$ printf 'trap "echo bye" TERM\nsleep 5\necho "after $?"\n' > t.sh; timeout 1 bash t.sh; echo "code $?"
+Terminated
+bye
+after 143
+code 124
+$ printf 'timeout -s KILL 1 sleep 5\necho "code $?"\ntimeout 1 sleep 5\necho "code $?"\n' > u.sh; bash u.sh
+u.sh: line 1:  4315 Killed                  timeout -s KILL 1 sleep 5
+code 137
+code 124
+$ bash -c 'timeout -s KILL 1 sleep 5; echo "code $?"'
+bash: line 1:  4318 Killed                  timeout -s KILL 1 sleep 5
+code 137
+$ timeout 1 sleep 5 | cat; echo "code ${PIPESTATUS[0]}"; timeout -s KILL 1 sleep 5 | cat; echo "code ${PIPESTATUS[0]}"; x=$(timeout 1 sh -c 'echo a; sleep 5'); echo "$x $?"
+code 124
+Killed
+code 137
+a 124
+$ timeout 1 bash -c 'while true; do echo tick; sleep 0.4; done'; echo "code $?"; timeout 1 yes > /dev/null; echo "code $?"; timeout 2 timeout 1 sleep 5; echo "code $?"; timeout 1 timeout 2 sleep 5; echo "code $?"
+tick
+tick
+tick
+code 124
+code 124
+code 124
+code 124
+$ timeout 1 sh -c 'sleep 3; echo x' & wait $!; echo "code $?"; timeout 5 sh -c 'sleep 1 & echo now'; echo "code $?"
+[1] 4331
+[1]+  Exit 124                timeout 1 sh -c 'sleep 3; echo x'
+code 124
+now
+code 0
+$ timeout 1 bash; echo "code $?"
+$ timeout 5 bash -c 'read x; echo "[$x]"' ; echo "code $?"
+[]
+$ (6 s)
+[root@web1:/#]
+$ echo hi | timeout 5 bash -c 'read x; echo "[$x]"' ; echo "code $?"
+[hi]
+code 0
+
+## setsid and others
+$ setsid echo hi; setsid; echo "code $?"; setsid nosuch; echo "code $?"; setsid -w sh -c 'exit 4'; echo "code $?"; setsid --help | head -4; setsid -y; echo "code $?"
+hi
+setsid: no command specified
+Try 'setsid --help' for more information.
+code 1
+setsid: failed to execute nosuch: No such file or directory
+code 0
+code 4
+Usage: setsid [options] <program> [arguments ...]
+Run a program in a new session.
+
+Examples:
+setsid: invalid option -- 'y'
+Try 'setsid --help' for more information.
+code 1
+$ stdbuf; echo "code $?"; stdbuf -oL echo hi; stdbuf echo hi; echo "code $?"; stdbuf -o L nosuch; echo "code $?"; stdbuf -oX echo; echo "code $?"; stdbuf -iL echo; echo "code $?"; stdbuf -o0 sh -c 'exit 3'; echo "code $?"
+stdbuf: missing operand
+Try 'stdbuf --help' for more information.
+code 125
+hi
+stdbuf: you must specify a buffering mode option
+Try 'stdbuf --help' for more information.
+code 125
+stdbuf: failed to run command ‘nosuch’: No such file or directory
+code 127
+stdbuf: invalid mode ‘X’
+code 125
+stdbuf: line buffering stdin is meaningless
+Try 'stdbuf --help' for more information.
+code 125
+code 3
+$ taskset; echo "code $?"
+taskset: bad usage
+Try 'taskset --help' for more information.
+code 1
+$ taskset -c 0 echo hi; taskset -c 0 nosuch; echo "code $?"; taskset 1 echo hi; taskset -c 0 sh -c 'exit 5'; echo "code $?"; taskset -p $$ | sed 's/[0-9]\{3,\}/N/'; taskset -cp $$ | sed 's/[0-9]\{3,\}/N/'; taskset -p 999999; echo "code $?"; taskset -c x echo; echo "code $?"; taskset x echo; echo "code $?"
+hi
+taskset: failed to execute nosuch: No such file or directory
+code 127
+hi
+code 5
+pid N's current affinity mask: 3
+pid N's current affinity list: 0,1
+taskset: failed to set pid 999999's affinity: No such process
+code 1
+taskset: failed to parse CPU list: x
+code 1
+taskset: failed to parse CPU mask: x
+code 1
+$ chrt; echo "code $?"
+chrt: bad usage
+Try 'chrt --help' for more information.
+code 1
+$ chrt -m; chrt -p $$ | sed 's/[0-9]\{3,\}/N/'; chrt -f 10 echo hi; echo "code $?"; chrt -o 0 echo hi; chrt -b 0 nosuch; echo "code $?"; chrt -f 100 echo; echo "code $?"
+SCHED_OTHER min/max priority	: 0/0
+SCHED_FIFO min/max priority	: 1/99
+SCHED_RR min/max priority	: 1/99
+SCHED_BATCH min/max priority	: 0/0
+SCHED_IDLE min/max priority	: 0/0
+SCHED_DEADLINE min/max priority	: 0/0
+pid N's current scheduling policy: SCHED_OTHER
+pid N's current scheduling priority: 0
+hi
+code 0
+hi
+chrt: failed to execute nosuch: No such file or directory
+code 127
+chrt: unsupported priority value for the policy: 100: see --max for valid range
+code 1
+$ ionice; ionice -c 3 echo hi; ionice -c 9 echo; echo "code $?"; ionice -p $$; ionice -c2 -n 0 ionice; ionice -c idle nosuch; echo "code $?"
+none: prio 0
+hi
+ionice: unknown prio class 9
+
+code 0
+none: prio 0
+best-effort: prio 0
+ionice: failed to execute nosuch: No such file or directory
+code 127
+$ nohup; echo "code $?"
+nohup: missing operand
+Try 'nohup --help' for more information.
+code 125
+$ time; time -p true 2>&1 | head -1
+
+real	0m0.006s
+user	0m0.001s
+sys	0m0.001s
+real 0.00
+user 0.01
+sys 0.01
+
+## groupmod
+$ groupadd dev; groupmod; echo "code $?"
+Usage: groupmod [options] GROUP
+
+Options:
+  -g, --gid GID                 change the group ID to GID
+  -h, --help                    display this help message and exit
+  -n, --new-name NEW_GROUP      change the name to NEW_GROUP
+  -o, --non-unique              allow to use a duplicate (non-unique) GID
+  -p, --password PASSWORD       change the password to this (encrypted)
+                                PASSWORD
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+
+code 2
+$ groupmod -g 1500 dev; grep dev: /etc/group; groupmod -n ops dev; grep ops /etc/group; groupmod -g 1000 ops; echo "code $?"; groupmod -o -g 1000 ops; echo "code $?"; groupmod -g x ops; echo "code $?"; groupmod -n bob ops; echo "code $?"; groupmod -n 'a b' ops; echo "code $?"; groupmod -g -1 ops; echo "code $?"
+plugdev:x:46:
+dev:x:1500:
+ops:x:1500:
+groupmod: GID '1000' already exists
+code 4
+code 0
+groupmod: invalid group ID 'x'
+code 3
+groupmod: group 'bob' already exists
+code 9
+groupmod: invalid group name 'a b'
+code 3
+groupmod: invalid group ID '-1'
+code 3
+$ groupmod -y ops; echo "code $?"
+groupmod: invalid option -- 'y'
+Usage: groupmod [options] GROUP
+
+Options:
+  -g, --gid GID                 change the group ID to GID
+  -h, --help                    display this help message and exit
+  -n, --new-name NEW_GROUP      change the name to NEW_GROUP
+  -o, --non-unique              allow to use a duplicate (non-unique) GID
+  -p, --password PASSWORD       change the password to this (encrypted)
+                                PASSWORD
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+
+code 2
+$ groupmod --help; echo "code $?"
+Usage: groupmod [options] GROUP
+
+Options:
+  -g, --gid GID                 change the group ID to GID
+  -h, --help                    display this help message and exit
+  -n, --new-name NEW_GROUP      change the name to NEW_GROUP
+  -o, --non-unique              allow to use a duplicate (non-unique) GID
+  -p, --password PASSWORD       change the password to this (encrypted)
+                                PASSWORD
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+
+code 0
+$ groupmod -n robert bob; id bob; ls -ld /home/bob | cut -c 12-30; groupmod -g 2222 robert; id bob; ls -ld /home/bob | cut -c 12-30; groupmod ops; echo "code $?"
+uid=1000(bob) gid=1000(ops) groups=1000(ops)
+3 bob ops 4096 Apr
+uid=1000(bob) gid=2222(robert) groups=2222(robert)
+3 bob ops 4096 Apr
+code 0
+$ su bob -s /bin/bash -c 'groupmod -n x ops; echo "code $?"'
+groupmod: Permission denied.
+groupmod: cannot lock /etc/group; try again later.
+code 10
+
+## processes
+$ f=pid,ppid,stat,ni,args; echo $$; ps -o $f; ps
+4213
+    PID    PPID STAT  NI COMMAND
+   4213    4212 Ss     0 -bash
+   4301    4213 R+     0 ps -o pid,ppid,stat,ni,args
+    PID TTY          TIME CMD
+   4213 pts/0    00:00:00 bash
+   4302 pts/0    00:00:00 ps
+$ bash -c 'echo $$ $PPID; ps -o pid,ppid,stat,args'
+4303 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4303    4213 R+   ps -o pid,ppid,stat,args
+$ bash -c 'ps -o pid,ppid,stat,args; true'
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4304    4213 S+   bash -c ps -o pid,ppid,stat,args; true
+   4305    4304 R+   ps -o pid,ppid,stat,args
+$ printf '#!/bin/bash\necho "$$ $PPID"\nps -o pid,ppid,stat,args\nls >/dev/null\n' > /home/bob/p.sh; chmod +x /home/bob/p.sh; cd /home/bob; ./p.sh
+4306 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4306    4213 S+   /bin/bash ./p.sh
+   4307    4306 R+   ps -o pid,ppid,stat,args
+[root@web1:/home/bob#]
+$ bash p.sh a b; bash /home/bob/p.sh; /home/bob/p.sh x
+4308 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4308    4213 S+   bash p.sh a b
+   4309    4308 R+   ps -o pid,ppid,stat,args
+4310 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4310    4213 S+   bash /home/bob/p.sh
+   4311    4310 R+   ps -o pid,ppid,stat,args
+4312 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4312    4213 S+   /bin/bash /home/bob/p.sh x
+   4313    4312 R+   ps -o pid,ppid,stat,args
+$ ./p.sh & echo "job $!"; wait
+[1] 4314
+4314 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4314    4213 S    /bin/bash ./p.sh
+   4315    4314 R    ps -o pid,ppid,stat,args
+job 4314
+[1]+  Done                    ./p.sh
+$ timeout 5 ./p.sh
+4317 4316
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4316    4213 S+   timeout 5 ./p.sh
+   4317    4316 S+   /bin/bash ./p.sh
+   4318    4317 R+   ps -o pid,ppid,stat,args
+$ nohup ./p.sh > o 2>&1 & echo "job $!"; wait; cat o
+[1] 4319
+job 4319
+[1]+  Done                    nohup ./p.sh > o 2>&1
+nohup: ignoring input
+4319 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4319    4213 S    /bin/bash ./p.sh
+   4320    4319 R    ps -o pid,ppid,stat,args
+$ (ps -o $f; true); (ps -o $f)
+    PID    PPID STAT  NI COMMAND
+   4213    4212 Ss     0 -bash
+   4321    4213 R+     0 ps -o pid,ppid,stat,ni,args
+    PID    PPID STAT  NI COMMAND
+   4213    4212 Ss     0 -bash
+   4322    4213 R+     0 ps -o pid,ppid,stat,ni,args
+$ ps -o $f | cat; ps -o pid,ppid,args | (cat; true)
+    PID    PPID STAT  NI COMMAND
+   4213    4212 Ss     0 -bash
+   4323    4213 R+     0 ps -o pid,ppid,stat,ni,args
+    PID    PPID COMMAND
+   4213    4212 -bash
+   4324    4213 ps -o pid,ppid,args
+$ sudo ./p.sh
+4326 4325
+    PID    PPID STAT COMMAND
+   4325    4213 S+   sudo ./p.sh
+   4326    4325 S+   /bin/bash ./p.sh
+   4327    4326 R+   ps -o pid,ppid,stat,args
+$ su bob -c ./p.sh; su bob -c 'ps -o pid,ppid,args; true'
+4330 4329
+    PID    PPID STAT COMMAND
+   4329    4328 S+   bash -c ./p.sh bash
+   4330    4329 S+   /bin/bash ./p.sh
+   4331    4330 R+   ps -o pid,ppid,stat,args
+    PID    PPID COMMAND
+   4333    4332 bash -c ps -o pid,ppid,args; true bash
+   4334    4333 ps -o pid,ppid,args
+$ env A=1 ./p.sh; nice -n 3 ./p.sh; nice -n 3 ps -o $f
+4335 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4335    4213 S+   /bin/bash ./p.sh
+   4336    4335 R+   ps -o pid,ppid,stat,args
+4337 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4337    4213 SN+  /bin/bash ./p.sh
+   4338    4337 RN+  ps -o pid,ppid,stat,args
+    PID    PPID STAT  NI COMMAND
+   4213    4212 Ss     0 -bash
+   4339    4213 RN+    3 ps -o pid,ppid,stat,ni,args
+$ sleep 5 & ps -o $f; ps -ef | tail -n 4; ps aux | tail -n 4
+[1] 4340
+    PID    PPID STAT  NI COMMAND
+   4213    4212 Ss     0 -bash
+   4340    4213 S      0 sleep 5
+   4341    4213 R+     0 ps -o pid,ppid,stat,ni,args
+root        4212    4211 0 08:50 ?        00:00:00 sshd: root@pts/0
+root        4213    4212 0 08:50 pts/0    00:00:00 -bash
+root        4340    4213 0 09:00 pts/0    00:00:00 sleep 5
+root        4342    4213 0 09:00 pts/0    00:00:00 ps -ef
+root        4212  0.0  0.1   8900  5400 ?        S    08:50     0:00 sshd: root@pts/0
+root        4213  0.0  0.1   8900  5400 pts/0    Ss   08:50     0:00 -bash
+root        4340  0.0  0.1   8900  5400 pts/0    S    09:00     0:00 sleep 5
+root        4343  0.0  0.0  10100  3500 pts/0    R+   09:00     0:00 ps aux
+$ time ps -o pid,stat,args
+    PID STAT COMMAND
+   4213 Ss   -bash
+   4340 S    sleep 5
+   4344 R+   ps -o pid,stat,args
+
+real	0m0.006s
+user	0m0.001s
+sys	0m0.001s
+$ sh -c 'echo $$; ps -o pid,ppid,stat,args; true'
+4345
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4340    4213 S    sleep 5
+   4345    4213 S+   sh -c echo $$; ps -o pid,ppid,stat,args; true
+   4346    4345 R+   ps -o pid,ppid,stat,args
+$ echo $BASHPID; (echo $BASHPID $$ $PPID); echo $(echo $BASHPID $$)
+4213
+4347 4213 4212
+4348 4213
+$ bash
+$ echo $$ $PPID; ps -o pid,ppid,stat,args
+4224 4213
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4224    4213 S    bash
+   4340    4213 S    sleep 5
+   4349    4224 R+   ps -o pid,ppid,stat,args
+$ exec bash
+$ echo $$ $PPID; ps -o pid,ppid,stat,args
+4235 4224
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4224    4213 S    bash
+   4235    4224 S    bash
+   4340    4213 S    sleep 5
+   4350    4235 R+   ps -o pid,ppid,stat,args
+$ exit
+exit
+exit
+$ flock /tmp/a ./p.sh; find . -name p.sh -exec {} \;; echo p.sh | xargs -I{} ./{}
+4352 4351
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4340    4213 S    sleep 5
+   4351    4213 S+   flock /tmp/a ./p.sh
+   4352    4351 S+   /bin/bash ./p.sh
+   4353    4352 R+   ps -o pid,ppid,stat,args
+4355 4354
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4340    4213 S    sleep 5
+   4354    4213 S+   find . -name p.sh -exec {} ;
+   4355    4354 S+   /bin/bash ./p.sh
+   4356    4355 R+   ps -o pid,ppid,stat,args
+4358 4357
+    PID    PPID STAT COMMAND
+   4213    4212 Ss   -bash
+   4340    4213 S    sleep 5
+   4357    4213 S+   xargs -I{} ./{}
+   4358    4357 S+   /bin/bash ./p.sh
+   4359    4358 R+   ps -o pid,ppid,stat,args
+$ sudo -i
+[root@web1:~#]
+$ echo $$ $PPID; ps -o pid,ppid,stat,args; ps -e -o pid,ppid,tty,args
+4224 4222
+    PID    PPID STAT COMMAND
+   4222    4213 S    sudo -i
+   4224    4222 Ss   -bash
+   4360    4224 R+   ps -o pid,ppid,stat,args
+    PID    PPID TTY      COMMAND
+      1       0 ?        /sbin/init
+      2       0 ?        [kthreadd]
+     14       2 ?        [rcu_preempt]
+    289       1 ?        /lib/systemd/systemd-udevd
+    734       1 ttyS0    /sbin/agetty -o -p -- \u --keep-baud 115200,57600,38400,9600 - vt220
+    921       1 ?        sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups
+    922       1 ?        /usr/sbin/cron -f -P
+    923       1 ?        /usr/sbin/rsyslogd -n -iNONE
+    924       1 ?        /lib/systemd/systemd-journald
+    925       1 ?        /lib/systemd/systemd-resolved
+    926       1 ?        /lib/systemd/systemd-timesyncd
+   4211     921 ?        sshd: root [priv]
+   4212    4211 ?        sshd: root@pts/0
+   4213    4212 pts/0    -bash
+   4222    4213 pts/1    sudo -i
+   4224    4222 pts/1    -bash
+   4340    4213 pts/0    sleep 5
+   4361    4224 pts/1    ps -e -o pid,ppid,tty,args
+$ exit
+logout
+[root@web1:/home/bob#]
+$ su - bob
+[bob@web1:~$]
+$ echo $$ $PPID; ps -o pid,ppid,stat,args; ps -e -o pid,ppid,tty,args
+4224 4222
+    PID    PPID STAT COMMAND
+   4224    4222 Ss   -bash
+   4362    4224 R+   ps -o pid,ppid,stat,args
+    PID    PPID TTY      COMMAND
+      1       0 ?        /sbin/init
+      2       0 ?        [kthreadd]
+     14       2 ?        [rcu_preempt]
+    289       1 ?        /lib/systemd/systemd-udevd
+    734       1 ttyS0    /sbin/agetty -o -p -- \u --keep-baud 115200,57600,38400,9600 - vt220
+    921       1 ?        sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups
+    922       1 ?        /usr/sbin/cron -f -P
+    923       1 ?        /usr/sbin/rsyslogd -n -iNONE
+    924       1 ?        /lib/systemd/systemd-journald
+    925       1 ?        /lib/systemd/systemd-resolved
+    926       1 ?        /lib/systemd/systemd-timesyncd
+   4211     921 ?        sshd: root [priv]
+   4212    4211 ?        sshd: root@pts/0
+   4213    4212 pts/0    -bash
+   4222    4213 pts/0    su - bob
+   4224    4222 pts/0    -bash
+   4340    4213 pts/0    sleep 5
+   4363    4224 pts/0    ps -e -o pid,ppid,tty,args
+$ exit
+logout
+[root@web1:/home/bob#]
+$ ps -p $$ -o pid=,comm=,args=; echo $$ > x.pid; kill -0 $(cat x.pid); echo "code $?"; ps -p 99999; echo "code $?"; ps --ppid $$ -o args; pgrep -a bash; pgrep -f p.sh; echo "code $?"; pgrep -P $$ -a
+
+   4213 bash            -bash
+code 0
+    PID TTY          TIME CMD
+code 0
+COMMAND
+-bash
+sleep 5
+ps --ppid 4213 -o args
+4213 -bash
+code 1

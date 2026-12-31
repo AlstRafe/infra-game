@@ -1,0 +1,1476 @@
+# useradd, usermod, id, adduser and deluser: as on Ubuntu 22.04
+@ ubuntu
+
+## useradd
+$ useradd; echo "code $?"
+Usage: useradd [options] LOGIN
+       useradd -D
+       useradd -D [options]
+
+Options:
+      --badnames                do not check for bad names
+  -b, --base-dir BASE_DIR       base directory for the home directory of the
+                                new account
+      --btrfs-subvolume-home    use BTRFS subvolume for home directory
+  -c, --comment COMMENT         GECOS field of the new account
+  -d, --home-dir HOME_DIR       home directory of the new account
+  -D, --defaults                print or change default useradd configuration
+  -e, --expiredate EXPIRE_DATE  expiration date of the new account
+  -f, --inactive INACTIVE       password inactivity period of the new account
+  -g, --gid GROUP               name or ID of the primary group of the new
+                                account
+  -G, --groups GROUPS           list of supplementary groups of the new
+                                account
+  -h, --help                    display this help message and exit
+  -k, --skel SKEL_DIR           use this alternative skeleton directory
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -l, --no-log-init             do not add the user to the lastlog and
+                                faillog databases
+  -m, --create-home             create the user's home directory
+  -M, --no-create-home          do not create the user's home directory
+  -N, --no-user-group           do not create a group with the same name as
+                                the user
+  -o, --non-unique              allow to create users with duplicate
+                                (non-unique) UID
+  -p, --password PASSWORD       encrypted password of the new account
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             login shell of the new account
+  -u, --uid UID                 user ID of the new account
+  -U, --user-group              create a group with the same name as the user
+  -Z, --selinux-user SEUSER     use a specific SEUSER for the SELinux user mapping
+      --extrausers              Use the extra users database
+
+code 2
+$ useradd -y x; echo "code $?"
+useradd: invalid option -- 'y'
+Usage: useradd [options] LOGIN
+       useradd -D
+       useradd -D [options]
+
+Options:
+      --badnames                do not check for bad names
+  -b, --base-dir BASE_DIR       base directory for the home directory of the
+                                new account
+      --btrfs-subvolume-home    use BTRFS subvolume for home directory
+  -c, --comment COMMENT         GECOS field of the new account
+  -d, --home-dir HOME_DIR       home directory of the new account
+  -D, --defaults                print or change default useradd configuration
+  -e, --expiredate EXPIRE_DATE  expiration date of the new account
+  -f, --inactive INACTIVE       password inactivity period of the new account
+  -g, --gid GROUP               name or ID of the primary group of the new
+                                account
+  -G, --groups GROUPS           list of supplementary groups of the new
+                                account
+  -h, --help                    display this help message and exit
+  -k, --skel SKEL_DIR           use this alternative skeleton directory
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -l, --no-log-init             do not add the user to the lastlog and
+                                faillog databases
+  -m, --create-home             create the user's home directory
+  -M, --no-create-home          do not create the user's home directory
+  -N, --no-user-group           do not create a group with the same name as
+                                the user
+  -o, --non-unique              allow to create users with duplicate
+                                (non-unique) UID
+  -p, --password PASSWORD       encrypted password of the new account
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             login shell of the new account
+  -u, --uid UID                 user ID of the new account
+  -U, --user-group              create a group with the same name as the user
+  -Z, --selinux-user SEUSER     use a specific SEUSER for the SELinux user mapping
+      --extrausers              Use the extra users database
+
+code 2
+$ useradd bob; echo "code $?"; useradd 'a b'; echo "code $?"; useradd -G nosuch eve; echo "code $?"; useradd -u 1000 eve; echo "code $?"; useradd -s nosuch eve; echo "code $?"; useradd -u x eve; echo "code $?"
+useradd: user 'bob' already exists
+code 9
+useradd: invalid user name 'a b'
+code 3
+useradd: group 'nosuch' does not exist
+code 6
+useradd: UID 1000 is not unique
+code 4
+useradd: invalid shell 'nosuch'
+code 3
+useradd: invalid user ID 'x'
+code 3
+$ useradd -m -s /bin/bash -c 'Eve A' -G adm,dev eve; echo "code $?"; groupadd dev; useradd -m -s /bin/bash -c 'Eve A' -G adm,dev eve; echo "code $?"; id eve; grep eve /etc/passwd /etc/group /etc/shadow | cut -c 1-60; ls -ld /home/eve | cut -c 1-24
+useradd: group 'dev' does not exist
+code 6
+code 0
+uid=1002(eve) gid=1003(eve) groups=1003(eve),4(adm),1002(dev)
+/etc/passwd:eve:x:1002:1003:Eve A:/home/eve:/bin/bash
+/etc/group:adm:x:4:syslog,eve
+/etc/group:dev:x:1002:eve
+/etc/group:eve:x:1003:
+/etc/shadow:eve:!:20544:0:99999:7:::
+drwxr-x--- 2 eve eve 409
+$ useradd -D
+GROUP=100
+HOME=/home
+INACTIVE=-1
+EXPIRE=
+SHELL=/bin/sh
+SKEL=/etc/skel
+CREATE_MAIL_SPOOL=no
+$ useradd eve mary; echo "code $?"; useradd ''; echo "code $?"; useradd 9lives; echo "code $?"; useradd Mary; echo "code $?"; useradd -N -M kim; echo "code $?"; id kim; useradd -g dev lee; id lee; useradd -r sys1; id sys1
+Usage: useradd [options] LOGIN
+       useradd -D
+       useradd -D [options]
+
+Options:
+      --badnames                do not check for bad names
+  -b, --base-dir BASE_DIR       base directory for the home directory of the
+                                new account
+      --btrfs-subvolume-home    use BTRFS subvolume for home directory
+  -c, --comment COMMENT         GECOS field of the new account
+  -d, --home-dir HOME_DIR       home directory of the new account
+  -D, --defaults                print or change default useradd configuration
+  -e, --expiredate EXPIRE_DATE  expiration date of the new account
+  -f, --inactive INACTIVE       password inactivity period of the new account
+  -g, --gid GROUP               name or ID of the primary group of the new
+                                account
+  -G, --groups GROUPS           list of supplementary groups of the new
+                                account
+  -h, --help                    display this help message and exit
+  -k, --skel SKEL_DIR           use this alternative skeleton directory
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -l, --no-log-init             do not add the user to the lastlog and
+                                faillog databases
+  -m, --create-home             create the user's home directory
+  -M, --no-create-home          do not create the user's home directory
+  -N, --no-user-group           do not create a group with the same name as
+                                the user
+  -o, --non-unique              allow to create users with duplicate
+                                (non-unique) UID
+  -p, --password PASSWORD       encrypted password of the new account
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             login shell of the new account
+  -u, --uid UID                 user ID of the new account
+  -U, --user-group              create a group with the same name as the user
+  -Z, --selinux-user SEUSER     use a specific SEUSER for the SELinux user mapping
+      --extrausers              Use the extra users database
+
+code 2
+useradd: invalid user name ''
+code 3
+code 0
+code 0
+code 0
+uid=1005(kim) gid=100(users) groups=100(users)
+uid=1006(lee) gid=1002(dev) groups=1002(dev)
+uid=999(sys1) gid=998(sys1) groups=998(sys1)
+$ su bob -s /bin/bash -c 'useradd x; echo "code $?"'
+useradd: Permission denied.
+useradd: cannot lock /etc/passwd; try again later.
+code 1
+
+## usermod
+$ usermod; echo "code $?"
+Usage: usermod [options] LOGIN
+
+Options:
+  -b, --badnames                allow bad names
+  -c, --comment COMMENT         new value of the GECOS field
+  -d, --home HOME_DIR           new home directory for the user account
+  -e, --expiredate EXPIRE_DATE  set account expiration date to EXPIRE_DATE
+  -f, --inactive INACTIVE       set password inactive after expiration
+                                to INACTIVE
+  -g, --gid GROUP               force use GROUP as new primary group
+  -G, --groups GROUPS           new list of supplementary GROUPS
+  -a, --append                  append the user to the supplemental GROUPS
+                                mentioned by the -G option without removing
+                                the user from other groups
+  -h, --help                    display this help message and exit
+  -l, --login NEW_LOGIN         new value of the login name
+  -L, --lock                    lock the user account
+  -m, --move-home               move contents of the home directory to the
+                                new location (use only with -d)
+  -o, --non-unique              allow using duplicate (non-unique) UID
+  -p, --password PASSWORD       use encrypted password for the new password
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             new login shell for the user account
+  -u, --uid UID                 new UID for the user account
+  -U, --unlock                  unlock the user account
+  -v, --add-subuids FIRST-LAST  add range of subordinate uids
+  -V, --del-subuids FIRST-LAST  remove range of subordinate uids
+  -w, --add-subgids FIRST-LAST  add range of subordinate gids
+  -W, --del-subgids FIRST-LAST  remove range of subordinate gids
+  -Z, --selinux-user SEUSER     new SELinux user mapping for the user account
+
+code 2
+$ usermod -y bob; echo "code $?"
+usermod: invalid option -- 'y'
+Usage: usermod [options] LOGIN
+
+Options:
+  -b, --badnames                allow bad names
+  -c, --comment COMMENT         new value of the GECOS field
+  -d, --home HOME_DIR           new home directory for the user account
+  -e, --expiredate EXPIRE_DATE  set account expiration date to EXPIRE_DATE
+  -f, --inactive INACTIVE       set password inactive after expiration
+                                to INACTIVE
+  -g, --gid GROUP               force use GROUP as new primary group
+  -G, --groups GROUPS           new list of supplementary GROUPS
+  -a, --append                  append the user to the supplemental GROUPS
+                                mentioned by the -G option without removing
+                                the user from other groups
+  -h, --help                    display this help message and exit
+  -l, --login NEW_LOGIN         new value of the login name
+  -L, --lock                    lock the user account
+  -m, --move-home               move contents of the home directory to the
+                                new location (use only with -d)
+  -o, --non-unique              allow using duplicate (non-unique) UID
+  -p, --password PASSWORD       use encrypted password for the new password
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             new login shell for the user account
+  -u, --uid UID                 new UID for the user account
+  -U, --unlock                  unlock the user account
+  -v, --add-subuids FIRST-LAST  add range of subordinate uids
+  -V, --del-subuids FIRST-LAST  remove range of subordinate uids
+  -w, --add-subgids FIRST-LAST  add range of subordinate gids
+  -W, --del-subgids FIRST-LAST  remove range of subordinate gids
+  -Z, --selinux-user SEUSER     new SELinux user mapping for the user account
+
+code 2
+$ usermod nosuch; echo "code $?"; usermod bob; echo "code $?"; usermod -aG nosuch bob; echo "code $?"; usermod -a bob; echo "code $?"; usermod -s nosuch bob; echo "code $?"; usermod -u 1001 bob; echo "code $?"; usermod -u x bob; echo "code $?"
+usermod: user 'nosuch' does not exist
+code 6
+usermod: no options
+Usage: usermod [options] LOGIN
+
+Options:
+  -b, --badnames                allow bad names
+  -c, --comment COMMENT         new value of the GECOS field
+  -d, --home HOME_DIR           new home directory for the user account
+  -e, --expiredate EXPIRE_DATE  set account expiration date to EXPIRE_DATE
+  -f, --inactive INACTIVE       set password inactive after expiration
+                                to INACTIVE
+  -g, --gid GROUP               force use GROUP as new primary group
+  -G, --groups GROUPS           new list of supplementary GROUPS
+  -a, --append                  append the user to the supplemental GROUPS
+                                mentioned by the -G option without removing
+                                the user from other groups
+  -h, --help                    display this help message and exit
+  -l, --login NEW_LOGIN         new value of the login name
+  -L, --lock                    lock the user account
+  -m, --move-home               move contents of the home directory to the
+                                new location (use only with -d)
+  -o, --non-unique              allow using duplicate (non-unique) UID
+  -p, --password PASSWORD       use encrypted password for the new password
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             new login shell for the user account
+  -u, --uid UID                 new UID for the user account
+  -U, --unlock                  unlock the user account
+  -v, --add-subuids FIRST-LAST  add range of subordinate uids
+  -V, --del-subuids FIRST-LAST  remove range of subordinate uids
+  -w, --add-subgids FIRST-LAST  add range of subordinate gids
+  -W, --del-subgids FIRST-LAST  remove range of subordinate gids
+  -Z, --selinux-user SEUSER     new SELinux user mapping for the user account
+
+code 2
+usermod: group 'nosuch' does not exist
+code 6
+usermod: -a flag is only allowed with the -G flag
+Usage: usermod [options] LOGIN
+
+Options:
+  -b, --badnames                allow bad names
+  -c, --comment COMMENT         new value of the GECOS field
+  -d, --home HOME_DIR           new home directory for the user account
+  -e, --expiredate EXPIRE_DATE  set account expiration date to EXPIRE_DATE
+  -f, --inactive INACTIVE       set password inactive after expiration
+                                to INACTIVE
+  -g, --gid GROUP               force use GROUP as new primary group
+  -G, --groups GROUPS           new list of supplementary GROUPS
+  -a, --append                  append the user to the supplemental GROUPS
+                                mentioned by the -G option without removing
+                                the user from other groups
+  -h, --help                    display this help message and exit
+  -l, --login NEW_LOGIN         new value of the login name
+  -L, --lock                    lock the user account
+  -m, --move-home               move contents of the home directory to the
+                                new location (use only with -d)
+  -o, --non-unique              allow using duplicate (non-unique) UID
+  -p, --password PASSWORD       use encrypted password for the new password
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -s, --shell SHELL             new login shell for the user account
+  -u, --uid UID                 new UID for the user account
+  -U, --unlock                  unlock the user account
+  -v, --add-subuids FIRST-LAST  add range of subordinate uids
+  -V, --del-subuids FIRST-LAST  remove range of subordinate uids
+  -w, --add-subgids FIRST-LAST  add range of subordinate gids
+  -W, --del-subgids FIRST-LAST  remove range of subordinate gids
+  -Z, --selinux-user SEUSER     new SELinux user mapping for the user account
+
+code 2
+code 0
+usermod: UID '1001' already exists
+code 4
+usermod: invalid user ID 'x'
+code 3
+$ groupadd dev; usermod -aG dev bob; id bob; usermod -G '' bob; id bob; usermod -G dev bob; usermod -G adm bob; id bob; usermod -l robert bob; echo "code $?"; id robert; id bob; ls -ld /home/bob | cut -c 12-30; usermod -d /home/robert -m robert; echo "code $?"; ls -d /home/*; usermod -u 1500 robert; ls -ln /home | tail -n 2 | cut -c 1-40; usermod -g dev robert; id robert
+uid=1000(bob) gid=1000(bob) groups=1000(bob),1002(dev)
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+uid=1000(bob) gid=1000(bob) groups=1000(bob),4(adm)
+code 0
+uid=1000(robert) gid=1000(bob) groups=1000(bob),4(adm)
+id: ‘bob’: no such user
+3 robert bob 4096 A
+code 0
+/home/alice  /home/robert
+drwxr-x--- 3 1001 1001 4096 Apr  1 09:00
+drwxr-x--- 3 1500 1000 4096 Apr  1 09:00
+uid=1500(robert) gid=1002(dev) groups=1002(dev),4(adm)
+$ usermod -l alice robert; echo "code $?"; usermod -l 'a b' robert; echo "code $?"; usermod -c 'a:b' robert; echo "code $?"; usermod -L robert; usermod -L robert; echo "code $?"; grep robert /etc/shadow | cut -c 1-20
+usermod: user 'alice' already exists
+code 9
+usermod: invalid user name 'a b'
+code 3
+usermod: invalid field 'a:b'
+code 3
+code 0
+robert:!$y$j9T$HkDF0
+$ su alice -s /bin/bash -c 'usermod -c x alice; echo "code $?"'
+usermod: Permission denied.
+usermod: cannot lock /etc/passwd; try again later.
+code 1
+
+## userdel
+$ userdel; echo "code $?"
+Usage: userdel [options] LOGIN
+
+Options:
+  -f, --force                   force removal of files,
+                                even if not owned by user
+  -h, --help                    display this help message and exit
+  -r, --remove                  remove home directory and mail spool
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+      --extrausers              Use the extra users database
+  -Z, --selinux-user            remove any SELinux user mapping for the user
+
+code 2
+$ userdel -y bob; echo "code $?"
+userdel: invalid option -- 'y'
+Usage: userdel [options] LOGIN
+
+Options:
+  -f, --force                   force removal of files,
+                                even if not owned by user
+  -h, --help                    display this help message and exit
+  -r, --remove                  remove home directory and mail spool
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+      --extrausers              Use the extra users database
+  -Z, --selinux-user            remove any SELinux user mapping for the user
+
+code 2
+$ userdel nosuch; echo "code $?"; userdel root; echo "code $?"; userdel bob; echo "code $?"; ls -ldn /home/bob | cut -c 1-30; userdel -r alice; echo "code $?"; ls /home; userdel bob; echo "code $?"
+userdel: user 'nosuch' does not exist
+code 6
+userdel: user root is currently used by process 1
+code 8
+code 0
+drwxr-x--- 3 1000 1000 4096 Ap
+userdel: alice mail spool (/var/mail/alice) not found
+code 0
+bob
+userdel: user 'bob' does not exist
+code 6
+$ su nobody -s /bin/bash -c 'userdel x; echo "code $?"'
+userdel: user 'x' does not exist
+code 6
+
+## groupadd and groupdel
+$ groupadd; echo "code $?"
+Usage: groupadd [options] GROUP
+
+Options:
+  -f, --force                   exit successfully if the group already exists,
+                                and cancel -g if the GID is already used
+  -g, --gid GID                 use GID for the new group
+  -h, --help                    display this help message and exit
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -o, --non-unique              allow to create groups with duplicate
+                                (non-unique) GID
+  -p, --password PASSWORD       use this encrypted password for the new group
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       directory prefix
+      --extrausers              Use the extra users database
+
+code 2
+$ groupadd -y dev; echo "code $?"
+groupadd: invalid option -- 'y'
+Usage: groupadd [options] GROUP
+
+Options:
+  -f, --force                   exit successfully if the group already exists,
+                                and cancel -g if the GID is already used
+  -g, --gid GID                 use GID for the new group
+  -h, --help                    display this help message and exit
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -o, --non-unique              allow to create groups with duplicate
+                                (non-unique) GID
+  -p, --password PASSWORD       use this encrypted password for the new group
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       directory prefix
+      --extrausers              Use the extra users database
+
+code 2
+$ groupadd dev; groupadd dev; echo "code $?"; groupadd -f dev; echo "code $?"; groupadd 'a b'; echo "code $?"; groupadd 9x; echo "code $?"; groupadd -g 1000 ops; echo "code $?"; groupadd -g x ops; echo "code $?"; groupadd -g -1 ops; echo "code $?"; groupadd -o -g 1000 ops; echo "code $?"; groupadd -r sysg; groupadd a b; echo "code $?"; tail -n 3 /etc/group
+groupadd: group 'dev' already exists
+code 9
+code 0
+groupadd: 'a b' is not a valid group name
+code 3
+code 0
+groupadd: GID '1000' already exists
+code 4
+groupadd: invalid group ID 'x'
+code 3
+groupadd: invalid group ID '-1'
+code 3
+code 0
+Usage: groupadd [options] GROUP
+
+Options:
+  -f, --force                   exit successfully if the group already exists,
+                                and cancel -g if the GID is already used
+  -g, --gid GID                 use GID for the new group
+  -h, --help                    display this help message and exit
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -o, --non-unique              allow to create groups with duplicate
+                                (non-unique) GID
+  -p, --password PASSWORD       use this encrypted password for the new group
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       directory prefix
+      --extrausers              Use the extra users database
+
+code 2
+9x:x:1003:
+ops:x:1000:
+sysg:x:998:
+$ groupdel; echo "code $?"
+Usage: groupdel [options] GROUP
+
+Options:
+  -h, --help                    display this help message and exit
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -f, --force                   delete group even if it is the primary group of a user
+      --extrausers              Use the extra users database
+
+code 2
+$ groupdel -y dev; echo "code $?"
+groupdel: invalid option -- 'y'
+Usage: groupdel [options] GROUP
+
+Options:
+  -h, --help                    display this help message and exit
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       prefix directory where are located the /etc/* files
+  -f, --force                   delete group even if it is the primary group of a user
+      --extrausers              Use the extra users database
+
+code 2
+$ groupdel nosuch; echo "code $?"; groupdel bob; echo "code $?"; groupdel dev; echo "code $?"; groupdel dev; echo "code $?"
+groupdel: group 'nosuch' does not exist
+code 6
+groupdel: cannot remove the primary group of user 'bob'
+code 8
+code 0
+groupdel: group 'dev' does not exist
+code 6
+$ su bob -s /bin/bash -c 'groupadd x; echo "code $?"; groupdel x; echo "code $?"; groupdel bob; echo "code $?"; groupadd; echo "code $?"'
+groupadd: Permission denied.
+groupadd: cannot lock /etc/group; try again later.
+code 10
+groupdel: group 'x' does not exist
+code 6
+groupdel: cannot remove the primary group of user 'bob'
+code 8
+Usage: groupadd [options] GROUP
+
+Options:
+  -f, --force                   exit successfully if the group already exists,
+                                and cancel -g if the GID is already used
+  -g, --gid GID                 use GID for the new group
+  -h, --help                    display this help message and exit
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -o, --non-unique              allow to create groups with duplicate
+                                (non-unique) GID
+  -p, --password PASSWORD       use this encrypted password for the new group
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       directory prefix
+      --extrausers              Use the extra users database
+
+code 2
+
+## useradd more
+$ useradd -s /bin/nosuch a1; echo "code $?"; useradd -m -d /home/bob a2; echo "code $?"; useradd -d rel a3; echo "code $?"; useradd -c 'a:b' a3; echo "code $?"; useradd -e 2026-13-45 a3; echo "code $?"; useradd -g nosuch a3; echo "code $?"
+useradd: Warning: missing or non-executable shell '/bin/nosuch'
+code 0
+useradd: warning: the home directory /home/bob already exists.
+useradd: Not copying any file from skel directory into it.
+code 0
+useradd: invalid home directory 'rel'
+code 3
+useradd: invalid comment 'a:b'
+code 3
+code 0
+useradd: group 'nosuch' does not exist
+code 6
+$ useradd -k /etc/skel a3 2>&1 | head -n 1; useradd -m -M a3 2>&1 | head -n 1; useradd -U -g 100 a3 2>&1 | head -n 1; useradd -o a3 2>&1 | head -n 1; useradd -f x a3 2>&1 | head -n 1; useradd -G adm,nosuch,none a3; echo "code $?"
+useradd: -k flag is only allowed with the -m flag
+useradd: options -m and -M conflict
+useradd: options -U and -g conflict
+useradd: -o flag is only allowed with the -u flag
+useradd: invalid numeric argument 'x'
+useradd: group 'nosuch' does not exist
+useradd: group 'none' does not exist
+code 6
+$ groupadd a4; useradd a4; echo "code $?"; useradd -g a4 a4; echo "code $?"; id a4; useradd -u 5000 a5; useradd a6; id a6; useradd -r -m a7; ls -ld /home/a7 | cut -c 1-20; useradd -o -u 1000 twin; id twin; id bob; ls -ld /home/bob | cut -c 12-24
+useradd: group a4 exists - if you want to add this user to that group, use -g.
+code 9
+code 0
+uid=1005(a4) gid=1005(a4) groups=1005(a4)
+uid=5001(a6) gid=5001(a6) groups=5001(a6)
+drwxr-x--- 2 a7 a7 4
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+3 bob bob 409
+$ useradd -D -s /bin/bash; echo "code $?"; useradd -D | grep SHELL; useradd a8; grep a8 /etc/passwd; tail -n 2 /etc/subuid; ls -l /var/mail /var/spool/mail | cut -c 1-24
+code 0
+SHELL=/bin/bash
+a8:x:5002:5003::/home/a8:/bin/bash
+twin:558752:65536
+a8:624288:65536
+lrwxrwxrwx 1 root root
+
+/var/mail:
+total 0
+$ useradd --help | head -n 2; echo "code $?"
+Usage: useradd [options] LOGIN
+       useradd -D
+code 0
+$ useradd -p '$6$abc$def' a9; grep a9 /etc/shadow | cut -d: -f 1,2; useradd -e 2027-01-31 -f 7 b1; grep b1 /etc/shadow; useradd -b /srv b2; grep b2 /etc/passwd; useradd -G 4,adm b3; id b3; useradd -K UID_MIN=7000 b4; id b4
+a9:$6$abc$def
+b1:!:20544:0:99999:7:7:20849:
+b2:x:5005:5006::/srv/b2:/bin/bash
+uid=5006(b3) gid=5007(b3) groups=5007(b3),4(adm)
+uid=7000(b4) gid=7000(b4) groups=7000(b4)
+$ su bob -s /bin/bash -c 'useradd bob; echo "code $?"; useradd -D | head -n 1; useradd -G nosuch x; echo "code $?"'
+useradd: user 'bob' already exists
+code 9
+GROUP=100
+useradd: group 'nosuch' does not exist
+code 6
+
+## usermod more
+$ usermod -d /home/new bob; echo "code $?"; ls /home; grep bob: /etc/passwd; usermod -d /home/bob bob; usermod -m bob 2>&1 | head -n 2; usermod -d /home/alice -m bob; echo "code $?"; usermod -s /bin/nosuch bob; echo "code $?"
+code 0
+alice  bob
+bob:x:1000:1000::/home/new:/bin/bash
+usermod: -m flag is only allowed with the -d flag
+Usage: usermod [options] LOGIN
+usermod: directory /home/alice exists
+code 12
+code 0
+$ usermod -L -U bob 2>&1 | head -n 1; usermod -o bob 2>&1 | head -n 1; usermod -g nosuch bob; echo "code $?"; usermod -G nosuch,none bob; echo "code $?"; usermod -e x bob; echo "code $?"; usermod -f x bob; echo "code $?"; usermod bob alice 2>&1 | head -n 1; usermod -s /bin/bash bob; usermod -s /bin/bash bob; echo "code $?"
+usermod: the -L, -p, and -U flags are exclusive
+usermod: -o flag is only allowed with the -u flag
+usermod: group 'nosuch' does not exist
+code 6
+usermod: group 'nosuch' does not exist
+usermod: group 'none' does not exist
+code 6
+code 0
+usermod: invalid numeric argument 'x'
+code 3
+Usage: usermod [options] LOGIN
+usermod: no changes
+code 0
+$ touch /srv/f; chown bob:bob /srv/f; touch /home/bob/g; chown bob:adm /home/bob/g; usermod -u 1500 bob; ls -l /srv/f /home/bob/g | cut -c 1-24; usermod -g adm bob; ls -l /srv/f /home/bob/g | cut -c 1-24; ls -ld /home/bob | cut -c 1-24
+-rw-r--r-- 1 1000 adm 0
+-rw-r--r-- 1 1000 bob 0
+-rw-r--r-- 1 1000 adm 0
+-rw-r--r-- 1 1000 bob 0
+drwxr-x--- 3 1000 bob 40
+$ sleep 30 & su alice -s /bin/bash -c 'sleep 30 & sleep 0.1'; usermod -l al alice 2>&1 | sed 's/[0-9][0-9]*/N/'; usermod -c 'A L' alice; echo "code $?"; userdel alice 2>&1 | sed 's/[0-9][0-9]*/N/'; userdel -f alice 2>&1 | sed 's/[0-9][0-9]*/N/'; id alice
+[1] 4308
+usermod: user alice is currently used by process N
+code 0
+userdel: user alice is currently used by process N
+userdel: user alice is currently used by process N
+id: ‘alice’: no such user
+$ usermod -U bob; echo "code $?"; usermod -p '!' bob; usermod -U bob; echo "code $?"; usermod -L bob; grep bob /etc/shadow | cut -d: -f 1,2; usermod -p xyz -L bob 2>&1 | head -n 1; usermod -e '' bob; echo "code $?"; usermod -e 1 bob; grep bob /etc/shadow | cut -d: -f 3-8
+code 0
+usermod: unlocking the user's password would result in a passwordless account.
+You should set a password with usermod -p to unlock this user's password.
+code 0
+bob:!
+usermod: the -L, -p, and -U flags are exclusive
+code 0
+20544:0:99999:7::1
+$ usermod -a -G adm,sys bob; id bob; usermod -G adm -a bob; id bob; usermod -aG adm,adm bob; id bob; usermod -g 4 bob; id bob
+uid=1500(bob) gid=4(adm) groups=4(adm),3(sys)
+uid=1500(bob) gid=4(adm) groups=4(adm),3(sys)
+uid=1500(bob) gid=4(adm) groups=4(adm),3(sys)
+usermod: no changes
+uid=1500(bob) gid=4(adm) groups=4(adm),3(sys)
+
+## userdel more
+$ rm -r /home/bob; userdel -r bob; echo "code $?"; useradd -m c1; chown root /home/c1; userdel -r c1; echo "code $?"; ls -ld /home/c1 | cut -c 1-24; useradd -m c2; useradd -g c2 c3; userdel c2; echo "code $?"; grep c2 /etc/group; userdel c3; userdel -r -f c4; echo "code $?"
+userdel: bob mail spool (/var/mail/bob) not found
+userdel: bob home directory (/home/bob) not found
+code 0
+userdel: c1 mail spool (/var/mail/c1) not found
+userdel: /home/c1 not owned by c1, not removing
+code 12
+drwxr-x--- 2 root 1002 4
+userdel: group c2 is the primary group of another user and is not removed.
+code 0
+c2:x:1002:
+userdel: user 'c4' does not exist
+code 6
+$ userdel c5 c6 2>&1 | head -n 1; su alice -s /bin/bash -c 'userdel alice; userdel root; userdel bin; echo "code $?"' 2>&1 | sed 's/process [0-9]*/process N/'
+Usage: userdel [options] LOGIN
+userdel: user alice is currently used by process N
+userdel: Permission denied.
+userdel: cannot lock /etc/passwd; try again later.
+userdel: Permission denied.
+userdel: cannot lock /etc/passwd; try again later.
+code 1
+$ groupadd g1; usermod -aG g1 alice; groupdel g1; echo "code $?"; id alice; groupadd g2; touch /srv/h; chgrp g2 /srv/h; groupdel g2; ls -l /srv/h | cut -c 1-24; groupadd -g 1002 g3; ls -l /srv/h | cut -c 1-24; groupmod -g 1009 g3; ls -l /srv/h | cut -c 1-24; groupadd -r s1; groupadd -r s2; tail -n 2 /etc/group; groupdel -f alice; echo "code $?"; id alice; ls -ld /home/alice | cut -c 1-28
+code 0
+uid=1001(alice) gid=1001(alice) groups=1001(alice),27(sudo)
+-rw-r--r-- 1 root 1003 0
+groupadd: GID '1002' already exists
+-rw-r--r-- 1 root 1003 0
+groupmod: group 'g3' does not exist
+-rw-r--r-- 1 root 1003 0
+s1:x:998:
+s2:x:997:
+code 0
+uid=1001(alice) gid=1001 groups=1001,27(sudo)
+drwxr-x--- 3 alice 1001 4096
+$ groupmod -g 1500 g3; groupmod -g 1500 g3; echo "code $?"; groupmod -n g3 g3; echo "code $?"; groupmod -o g3 2>&1 | head -n 1; groupmod -p xyz g3; grep g3 /etc/gshadow; groupmod nosuch; echo "code $?"; groupadd -p abc g4; grep g4 /etc/gshadow; groupadd -K GID_MIN=8000 g5; grep g5 /etc/group; groupadd -U alice g6; echo "code $?"
+groupmod: group 'g3' does not exist
+groupmod: group 'g3' does not exist
+code 6
+groupmod: group 'g3' does not exist
+code 6
+Usage: groupmod [options] GROUP
+groupmod: group 'g3' does not exist
+groupmod: group 'nosuch' does not exist
+code 6
+g4:abc::
+g5:x:8000:
+groupadd: invalid option -- 'U'
+Usage: groupadd [options] GROUP
+
+Options:
+  -f, --force                   exit successfully if the group already exists,
+                                and cancel -g if the GID is already used
+  -g, --gid GID                 use GID for the new group
+  -h, --help                    display this help message and exit
+  -K, --key KEY=VALUE           override /etc/login.defs defaults
+  -o, --non-unique              allow to create groups with duplicate
+                                (non-unique) GID
+  -p, --password PASSWORD       use this encrypted password for the new group
+  -r, --system                  create a system account
+  -R, --root CHROOT_DIR         directory to chroot into
+  -P, --prefix PREFIX_DIR       directory prefix
+      --extrausers              Use the extra users database
+
+code 2
+
+## id
+$ id; id -u; id -un; id -a; id -G; id -Gn; id -Gz | od -c | head -n 2; id -Gnz | od -c | head -n 2; id -gn; id -gr; id -ur; id -unr
+uid=0(root) gid=0(root) groups=0(root)
+0
+root
+uid=0(root) gid=0(root) groups=0(root)
+0
+root
+0000000   0  \0
+0000002
+0000000   r   o   o   t  \0
+0000005
+root
+0
+0
+root
+$ id -u -g; echo "code $?"; id -n; echo "code $?"; id -r; echo "code $?"; id -z; echo "code $?"; id -y; echo "code $?"; id --nosuch; echo "code $?"; id -Z; echo "code $?"; id -Z bob; echo "code $?"; id -uG bob; echo "code $?"
+id: cannot print "only" of more than one choice
+code 1
+id: cannot print only names or real IDs in default format
+code 1
+id: cannot print only names or real IDs in default format
+code 1
+id: option --zero not permitted in default format
+code 1
+id: invalid option -- 'y'
+Try 'id --help' for more information.
+code 1
+id: unrecognized option '--nosuch'
+Try 'id --help' for more information.
+code 1
+id: --context (-Z) works only on an SELinux-enabled kernel
+code 1
+id: --context (-Z) works only on an SELinux-enabled kernel
+code 1
+id: cannot print "only" of more than one choice
+code 1
+$ id bob alice; id 1000; id +1000; id nosuch; echo "code $?"; id bob nosuch alice; echo "code $?"; id ''; echo "code $?"; id 4242; echo "code $?"; id -un bob alice; id -Gn bob alice; id -Gnz bob alice | od -c; id -uz bob alice | od -c
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+uid=1001(alice) gid=1001(alice) groups=1001(alice),27(sudo)
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+id: ‘nosuch’: no such user
+code 1
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+id: ‘nosuch’: no such user
+uid=1001(alice) gid=1001(alice) groups=1001(alice),27(sudo)
+code 1
+id: ‘’: no such user: No such file or directory
+code 1
+id: ‘4242’: no such user
+code 1
+bob
+alice
+bob
+alice sudo
+0000000   b   o   b  \0  \0   a   l   i   c   e  \0   s   u   d   o  \0
+0000020  \0
+0000021
+0000000   1   0   0   0  \0   1   0   0   1  \0
+0000012
+$ groups; groups bob; groups bob alice; groups nosuch; echo "code $?"; groups bob nosuch alice; echo "code $?"; groups -y; echo "code $?"
+root
+bob : bob
+bob : bob
+alice : alice sudo
+groups: ‘nosuch’: no such user
+code 1
+bob : bob
+groups: ‘nosuch’: no such user
+alice : alice sudo
+code 1
+groups: invalid option -- 'y'
+Try 'groups --help' for more information.
+code 1
+$ whoami; whoami x; echo "code $?"; whoami -y; echo "code $?"; logname; echo "code $?"; logname x; echo "code $?"
+root
+whoami: extra operand ‘x’
+Try 'whoami --help' for more information.
+code 1
+whoami: invalid option -- 'y'
+Try 'whoami --help' for more information.
+code 1
+root
+code 0
+logname: extra operand ‘x’
+Try 'logname --help' for more information.
+code 1
+$ useradd -o -u 1000 -g 27 twin 2>/dev/null || useradd -o -u 1000 -g 10 twin; id twin; id -un twin; id -g twin; id -Gn twin; groups twin; su twin -s /bin/bash -c 'whoami; id; echo $USER; touch /tmp/t; ls -l /tmp/t | cut -c 1-24; echo ok >> /home/bob/x; ls -l /home/bob/x | cut -c 1-24'
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+bob
+1000
+bob
+twin : sudo
+bob
+uid=1000(bob) gid=27(sudo) groups=27(sudo)
+twin
+-rw-r--r-- 1 twin sudo 0
+bash: line 1: /home/bob/x: Permission denied
+ls: cannot access '/home/bob/x': Permission denied
+$ groupadd dev; usermod -aG dev,adm,sys bob; id bob; id -Gn bob; groups bob; su bob -s /bin/bash -c 'id; groups; id -gn'; grep -n 'dev\|adm:\|sys:\|bob' /etc/group
+uid=1000(bob) gid=1000(bob) groups=1000(bob),3(sys),4(adm),1002(dev)
+bob sys adm dev
+bob : bob sys adm dev
+uid=1000(bob) gid=1000(bob) groups=1000(bob),3(sys),4(adm),1002(dev)
+bob sys adm dev
+bob
+4:sys:x:3:bob
+5:adm:x:4:syslog,bob
+14:plugdev:x:46:
+26:bob:x:1000:
+28:dev:x:1002:bob
+$ setpriv --reuid=4242 --regid=4343 --clear-groups id; setpriv --reuid=4242 --regid=4343 --clear-groups whoami; echo "code $?"; setpriv --reuid=4242 --regid=4343 --groups 4,1000,5555 bash --norc -c 'id; id -un; echo "code $?"; id -gn; echo "code $?"; id -Gn; echo "code $?"; groups; echo "code $?"; id -u'
+setpriv: command not found
+setpriv: command not found
+code 127
+setpriv: command not found
+
+## the whole talk
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ carol-pass-1
+[Retype new password: ]
+$ carol-pass-1
+passwd: password updated successfully
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$ Carol Jones
+[	Room Number []: ]
+$ 12
+[	Work Phone []: ]
+$ 555-1
+[	Home Phone []: ]
+$ 555-2
+[	Other []: ]
+$ note
+[Is the information correct? [Y/n] ]
+$ y
+code 0
+[root@web1:/#]
+$ grep carol /etc/passwd /etc/group; ls -la /home/carol | head -5
+/etc/passwd:carol:x:1002:1002:Carol Jones,12,555-1,555-2,note:/home/carol:/bin/bash
+/etc/group:carol:x:1002:
+total 20
+drwxr-x--- 2 carol carol 4096 Apr  1 09:00 .
+drwxr-xr-x 5 root  root  4096 Mar  2 09:00 ..
+-rw-r--r-- 1 carol carol   62 Apr  1 09:00 .bash_logout
+-rw-r--r-- 1 carol carol  484 Apr  1 09:00 .bashrc
+
+## two different, no more
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ one
+[Retype new password: ]
+$ two
+Sorry, passwords do not match.
+passwd: Authentication token manipulation error
+passwd: password unchanged
+ℹ carol にはまだパスワードがありません（クラウドのサーバーの最初のユーザーは SSH 鍵でログインします）。sudo passwd carol で決められます。
+[Try again? [y/N] ]
+$ n
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$
+[	Room Number []: ]
+$
+[	Work Phone []: ]
+$
+[	Home Phone []: ]
+$
+[	Other []: ]
+$
+[Is the information correct? [Y/n] ]
+$
+code 0
+[root@web1:/#]
+$ grep carol /etc/passwd /etc/shadow
+/etc/passwd:carol:x:1002:1002:,,,:/home/carol:/bin/bash
+/etc/shadow:carol:!:20544:0:99999:7:::
+
+## two different, again
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ one
+[Retype new password: ]
+$ two
+Sorry, passwords do not match.
+passwd: Authentication token manipulation error
+passwd: password unchanged
+ℹ carol にはまだパスワードがありません（クラウドのサーバーの最初のユーザーは SSH 鍵でログインします）。sudo passwd carol で決められます。
+[Try again? [y/N] ]
+$ y
+[New password: ]
+$ three
+[Retype new password: ]
+$ three
+passwd: password updated successfully
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$
+[	Room Number []: ]
+$
+[	Work Phone []: ]
+$
+[	Home Phone []: ]
+$
+[	Other []: ]
+$
+[Is the information correct? [Y/n] ]
+$ n
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$ Carol J.
+[	Room Number []: ]
+$
+[	Work Phone []: ]
+$
+[	Home Phone []: ]
+$
+[	Other []: ]
+$
+[Is the information correct? [Y/n] ]
+$ Y
+code 0
+[root@web1:/#]
+$ grep carol /etc/passwd
+carol:x:1002:1002:Carol J.,,,:/home/carol:/bin/bash
+
+## nothing typed
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$
+[Retype new password: ]
+$
+No password has been supplied.
+[New password: ]
+$
+[Retype new password: ]
+$
+No password has been supplied.
+[New password: ]
+$
+[Retype new password: ]
+$
+No password has been supplied.
+passwd: Authentication token manipulation error
+passwd: password unchanged
+ℹ carol にはまだパスワードがありません（クラウドのサーバーの最初のユーザーは SSH 鍵でログインします）。sudo passwd carol で決められます。
+[Try again? [y/N] ]
+$ N
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+
+## eof
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ ^D
+Password change has been aborted.
+passwd: Authentication token manipulation error
+passwd: password unchanged
+ℹ carol にはまだパスワードがありません（クラウドのサーバーの最初のユーザーは SSH 鍵でログインします）。sudo passwd carol で決められます。
+[Try again? [y/N] ]
+
+## ctrl c
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ ^C
+[root@web1:/#]
+$ grep carol /etc/passwd
+carol:x:1002:1002::/home/carol:/bin/bash
+
+## ctrl c in the names
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ abcd
+[Retype new password: ]
+$ abcd
+passwd: password updated successfully
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$ ^C
+adduser: `/bin/chfn carol' exited from signal 2. Exiting.
+code 1
+[root@web1:/#]
+$ grep carol /etc/passwd
+carol:x:1002:1002::/home/carol:/bin/bash
+
+## no terminal
+$ adduser carol < /dev/null; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+New password: Password change has been aborted.
+passwd: Authentication token manipulation error
+passwd: password unchanged
+ℹ carol にはまだパスワードがありません（クラウドのサーバーの最初のユーザーは SSH 鍵でログインします）。sudo passwd carol で決められます。
+Use of uninitialized value $answer in chop at /usr/sbin/adduser line 595.
+Use of uninitialized value $answer in pattern match (m//) at /usr/sbin/adduser line 596.
+Try again? [y/N] Changing the user information for carol
+Enter the new value, or press ENTER for the default
+	Full Name []: 	Room Number []: 	Work Phone []: 	Home Phone []: 	Other []: Use of uninitialized value $answer in chop at /usr/sbin/adduser line 625.
+Use of uninitialized value $answer in pattern match (m//) at /usr/sbin/adduser line 626.
+Is the information correct? [Y/n] code 0
+$ grep carol /etc/passwd /etc/shadow
+/etc/passwd:carol:x:1002:1002:,,,:/home/carol:/bin/bash
+/etc/shadow:carol:!:20544:0:99999:7:::
+$ adduser --gecos "" dave < /dev/null; echo "code $?"
+Adding user `dave' ...
+Adding new group `dave' (1003) ...
+Adding new user `dave' (1003) with group `dave' ...
+Creating home directory `/home/dave' ...
+Copying files from `/etc/skel' ...
+New password: Password change has been aborted.
+passwd: Authentication token manipulation error
+passwd: password unchanged
+ℹ dave にはまだパスワードがありません（クラウドのサーバーの最初のユーザーは SSH 鍵でログインします）。sudo passwd dave で決められます。
+Use of uninitialized value $answer in chop at /usr/sbin/adduser line 595.
+Use of uninitialized value $answer in pattern match (m//) at /usr/sbin/adduser line 596.
+Try again? [y/N] code 0
+$ adduser --disabled-password dora < /dev/null; echo "code $?"
+Adding user `dora' ...
+Adding new group `dora' (1004) ...
+Adding new user `dora' (1004) with group `dora' ...
+Creating home directory `/home/dora' ...
+Copying files from `/etc/skel' ...
+Changing the user information for dora
+Enter the new value, or press ENTER for the default
+	Full Name []: 	Room Number []: 	Work Phone []: 	Home Phone []: 	Other []: Use of uninitialized value $answer in chop at /usr/sbin/adduser line 625.
+Use of uninitialized value $answer in pattern match (m//) at /usr/sbin/adduser line 626.
+Is the information correct? [Y/n] code 0
+$ printf 'pw1234\npw1234\nErin\n\n\n\n\ny\n' | adduser erin; echo "code $?"
+Adding user `erin' ...
+Adding new group `erin' (1005) ...
+Adding new user `erin' (1005) with group `erin' ...
+Creating home directory `/home/erin' ...
+Copying files from `/etc/skel' ...
+New password: Retype new password: passwd: password updated successfully
+Changing the user information for erin
+Enter the new value, or press ENTER for the default
+	Full Name []: 	Room Number []: 	Work Phone []: 	Home Phone []: 	Other []: Use of uninitialized value $answer in chop at /usr/sbin/adduser line 625.
+Use of uninitialized value $answer in pattern match (m//) at /usr/sbin/adduser line 626.
+Is the information correct? [Y/n] code 0
+$ grep erin /etc/passwd
+erin:x:1005:1005:Erin,,,:/home/erin:/bin/bash
+
+## options
+$ adduser --disabled-password --gecos "" dan; echo "code $?"
+Adding user `dan' ...
+Adding new group `dan' (1002) ...
+Adding new user `dan' (1002) with group `dan' ...
+Creating home directory `/home/dan' ...
+Copying files from `/etc/skel' ...
+code 0
+$ adduser --gecos "Dora" dora; echo "code $?"
+Adding user `dora' ...
+Adding new group `dora' (1003) ...
+Adding new user `dora' (1003) with group `dora' ...
+Creating home directory `/home/dora' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ abcd
+[Retype new password: ]
+$ abcd
+passwd: password updated successfully
+code 0
+[root@web1:/#]
+$ adduser --disabled-login eve; echo "code $?"
+Adding user `eve' ...
+Adding new group `eve' (1004) ...
+Adding new user `eve' (1004) with group `eve' ...
+Creating home directory `/home/eve' ...
+Copying files from `/etc/skel' ...
+Changing the user information for eve
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$ Eve
+[	Room Number []: ]
+$
+[	Work Phone []: ]
+$
+[	Home Phone []: ]
+$
+[	Other []: ]
+$
+[Is the information correct? [Y/n] ]
+$
+code 0
+[root@web1:/#]
+$ adduser --quiet frank; echo "code $?"
+[New password: ]
+$ abcd
+[Retype new password: ]
+$ abcd
+passwd: password updated successfully
+Changing the user information for frank
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$ Frank
+[	Room Number []: ]
+$
+[	Work Phone []: ]
+$
+[	Home Phone []: ]
+$
+[	Other []: ]
+$
+[Is the information correct? [Y/n] ]
+$
+code 0
+[root@web1:/#]
+$ adduser --system --group svc; echo "code $?"
+Adding system user `svc' (UID 107) ...
+Adding new group `svc' (GID 107) ...
+Adding new user `svc' (UID 107) with group `svc' ...
+Creating home directory `/home/svc' ...
+code 0
+$ adduser --system svc2; echo "code $?"
+Adding system user `svc2' (UID 108) ...
+Adding new user `svc2' (UID 108) with group `nogroup' ...
+Creating home directory `/home/svc2' ...
+code 0
+$ adduser Bad; echo "code $?"
+adduser: Please enter a username matching the regular expression configured
+via the NAME_REGEX[_SYSTEM] configuration variable.  Use the `--force-badname'
+option to relax this check or reconfigure NAME_REGEX.
+code 1
+$ adduser bob; echo "code $?"
+adduser: The user `bob' already exists.
+code 1
+$ adduser bob sudo; echo "code $?"
+Adding user `bob' to group `sudo' ...
+Adding user bob to group sudo
+Done.
+code 0
+$ adduser bob sudo; echo "code $?"
+The user `bob' is already a member of `sudo'.
+code 0
+$ adduser bob nogrp; echo "code $?"
+adduser: The group `nogrp' does not exist.
+code 1
+$ adduser nobody2 sudo; echo "code $?"
+adduser: The user `nobody2' does not exist.
+code 1
+$ adduser; echo "code $?"
+adduser: Only one or two names allowed.
+code 1
+$
+$ adduser --home /srv/gina --shell /bin/sh --uid 1234 --gecos "" --disabled-password gina; echo "code $?"; grep gina /etc/passwd
+Adding user `gina' ...
+Adding new group `gina' (1234) ...
+Adding new user `gina' (1234) with group `gina' ...
+Creating home directory `/srv/gina' ...
+Copying files from `/etc/skel' ...
+code 0
+gina:x:1234:1234:,,,:/srv/gina:/bin/sh
+$ adduser --bogus x; echo "code $?"
+Unknown option: bogus
+adduser [--home DIR] [--shell SHELL] [--no-create-home] [--uid ID]
+[--firstuid ID] [--lastuid ID] [--gecos GECOS] [--ingroup GROUP | --gid ID]
+[--disabled-password] [--disabled-login] [--add_extra_groups]
+[--encrypt-home] USER
+   Add a normal user
+
+adduser --system [--home DIR] [--shell SHELL] [--no-create-home] [--uid ID]
+[--gecos GECOS] [--group | --ingroup GROUP | --gid ID] [--disabled-password]
+[--disabled-login] [--add_extra_groups] USER
+   Add a system user
+
+adduser --group [--gid ID] GROUP
+addgroup [--gid ID] GROUP
+   Add a user group
+
+addgroup --system [--gid ID] GROUP
+   Add a system group
+
+adduser USER GROUP
+   Add an existing user to an existing group
+
+general options:
+  --quiet | -q      don't give process information to stdout
+  --force-badname   allow usernames which do not match the
+                    NAME_REGEX[_SYSTEM] configuration variable
+  --extrausers      uses extra users as the database
+  --help | -h       usage message
+  --version | -v    version number and copyright
+  --conf | -c FILE  use FILE as configuration file
+
+code 1
+$ su - bob
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[bob@web1:~$]
+$ adduser x; echo "code $?"
+adduser: Only root may add a user or group to the system.
+code 1
+$ /usr/sbin/adduser x; echo "code $?"
+adduser: Only root may add a user or group to the system.
+code 1
+
+## names with odd letters
+$ adduser carol; echo "code $?"
+Adding user `carol' ...
+Adding new group `carol' (1002) ...
+Adding new user `carol' (1002) with group `carol' ...
+Creating home directory `/home/carol' ...
+Copying files from `/etc/skel' ...
+[New password: ]
+$ abcd
+[Retype new password: ]
+$ abcd
+passwd: password updated successfully
+Changing the user information for carol
+Enter the new value, or press ENTER for the default
+[	Full Name []: ]
+$ Ca:rol
+[	Room Number []: ]
+$ Carol
+[	Work Phone []: ]
+$ 1,2
+[	Home Phone []: ]
+$ 3
+[	Other []: ]
+$ 4
+chfn: invalid name: 'Ca:rol'
+adduser: `/bin/chfn carol' returned error code 1. Exiting.
+code 1
+[root@web1:/#]
+$ 5
+5: command not found
+$ 6
+6: command not found
+$ y
+y: command not found
+$ grep carol /etc/passwd
+carol:x:1002:1002::/home/carol:/bin/bash
+
+## users
+$ deluser nobodyhere; echo "code $?"
+/usr/sbin/deluser: The user `nobodyhere' does not exist.
+code 2
+$ adduser --disabled-password --gecos "" dan > /dev/null; deluser dan; echo "code $?"; ls -d /home/dan
+Removing user `dan' ...
+Warning: group `dan' has no more members.
+Done.
+code 0
+/home/dan
+$ adduser --disabled-password --gecos "" dora > /dev/null; deluser --remove-home dora; echo "code $?"; ls -d /home/dora
+Looking for files to backup/remove ...
+Removing files ...
+Removing user `dora' ...
+Warning: group `dora' has no more members.
+Done.
+code 0
+ls: cannot access '/home/dora': No such file or directory
+$ adduser --system svc > /dev/null; deluser --system svc; echo "code $?"
+Removing user `svc' ...
+Done.
+code 0
+$ deluser --system bob; echo "code $?"
+The user `bob' is not a system user. Exiting.
+code 1
+$ deluser; echo "code $?"
+[Enter a user name to remove: ]
+$ deluser a b c; echo "code $?"
+/usr/sbin/deluser: The user `deluser a b c; echo "code $?"' does not exist.
+code 2
+[root@web1:/#]
+$ deluser --bogus x 2>&1 | head -4; echo "code $?"
+Unknown option: bogus
+deluser USER
+  remove a normal user from the system
+  example: deluser mike
+code 0
+$ deluser --quiet nobodyhere; echo "code $?"
+/usr/sbin/deluser: The user `nobodyhere' does not exist.
+code 2
+$ adduser --disabled-password --gecos "" eve --quiet; deluser --quiet eve; echo "code $?"
+code 0
+$ deluser root; echo "code $?"
+WARNING: You are just about to delete the root account (uid 0)
+Usually this is never required as it may render the whole system unusable
+If you really want this, call deluser with parameter --force
+Stopping now without having performed any action
+code 9
+$ su bob -c "deluser alice"; echo "code $?"
+/usr/sbin/deluser: Only root may remove a user or group from the system.
+code 1
+$ su bob -c "adduser zed"; echo "code $?"
+adduser: Only root may add a user or group to the system.
+code 1
+$ su bob -c "adduser --help" | head -2
+adduser [--home DIR] [--shell SHELL] [--no-create-home] [--uid ID]
+[--firstuid ID] [--lastuid ID] [--gecos GECOS] [--ingroup GROUP | --gid ID]
+
+## groups
+$ addgroup devs; adduser bob devs; adduser bob devs; echo "code $?"
+Adding group `devs' (GID 1002) ...
+Done.
+Adding user `bob' to group `devs' ...
+Adding user bob to group devs
+Done.
+The user `bob' is already a member of `devs'.
+code 0
+$ deluser bob devs; echo "code $?"
+Removing user `bob' from group `devs' ...
+Done.
+code 0
+$ deluser bob devs; echo "code $?"
+/usr/sbin/deluser: The user `bob' is not a member of group `devs'.
+code 6
+$ deluser bob bob; echo "code $?"
+/usr/sbin/deluser: You may not remove the user from their primary group.
+code 7
+$ deluser nobodyhere devs; echo "code $?"
+/usr/sbin/deluser: The user `nobodyhere' does not exist.
+code 2
+$ deluser bob nosuch; echo "code $?"
+/usr/sbin/deluser: The group `nosuch' does not exist.
+code 3
+$ delgroup devs; echo "code $?"
+Removing group `devs' ...
+Done.
+code 0
+$ delgroup devs; echo "code $?"
+The group `devs' does not exist.
+code 3
+$ delgroup bob; echo "code $?"
+/usr/sbin/delgroup: `bob' still has `bob' as their primary group!
+code 7
+$ delgroup --only-if-empty bob; echo "code $?"
+/usr/sbin/delgroup: `bob' still has `bob' as their primary group!
+code 7
+$ addgroup --system sys1; delgroup --system sys1; echo "code $?"
+Adding group `sys1' (GID 107) ...
+Done.
+Removing group `sys1' ...
+Done.
+code 0
+$ addgroup norm; delgroup --system norm; echo "code $?"
+Adding group `norm' (GID 1002) ...
+Done.
+The group `norm' is not a system group. Exiting.
+code 3
+$ delgroup; echo "code $?"
+[Enter a group name to remove: ]
+$ delgroup root; echo "code $?"
+The group `delgroup root; echo "code $?"' does not exist.
+code 3
+[root@web1:/#]
+$ addgroup --quiet q; echo "code $?"
+code 0
+$ adduser --system bob; echo "code $?"
+adduser: The user `bob' already exists, but is not a system user. Exiting.
+code 1
+$ adduser --system daemon; echo "code $?"
+adduser: The user `daemon' already exists, but is not a system user. Exiting.
+code 1
+$ addgroup --system adm; echo "code $?"
+addgroup: The group `adm' already exists and is not a system group. Exiting.
+code 1
+$ adduser nobodyhere adm; echo "code $?"
+adduser: The user `nobodyhere' does not exist.
+code 1
+$ adduser bob nosuch; echo "code $?"
+adduser: The group `nosuch' does not exist.
+code 1
+$ addgroup --gid 99999999 z; echo "code $?"
+Adding group `z' (GID 99999999) ...
+Done.
+code 0
+$ addgroup --gid abc z; echo "code $?"
+Value "abc" invalid for option gid (number expected)
+adduser [--home DIR] [--shell SHELL] [--no-create-home] [--uid ID]
+[--firstuid ID] [--lastuid ID] [--gecos GECOS] [--ingroup GROUP | --gid ID]
+[--disabled-password] [--disabled-login] [--add_extra_groups]
+[--encrypt-home] USER
+   Add a normal user
+
+adduser --system [--home DIR] [--shell SHELL] [--no-create-home] [--uid ID]
+[--gecos GECOS] [--group | --ingroup GROUP | --gid ID] [--disabled-password]
+[--disabled-login] [--add_extra_groups] USER
+   Add a system user
+
+adduser --group [--gid ID] GROUP
+addgroup [--gid ID] GROUP
+   Add a user group
+
+addgroup --system [--gid ID] GROUP
+   Add a system group
+
+adduser USER GROUP
+   Add an existing user to an existing group
+
+general options:
+  --quiet | -q      don't give process information to stdout
+  --force-badname   allow usernames which do not match the
+                    NAME_REGEX[_SYSTEM] configuration variable
+  --extrausers      uses extra users as the database
+  --help | -h       usage message
+  --version | -v    version number and copyright
+  --conf | -c FILE  use FILE as configuration file
+
+code 1
+$ adduser --uid 1000 --disabled-password --gecos "" z; echo "code $?"
+adduser: The UID 1000 is already in use.
+code 1
+$ adduser --ingroup nosuch --disabled-password --gecos "" z; echo "code $?"
+adduser: The group `nosuch' does not exist.
+code 1
+$ adduser --gid 55555 --disabled-password --gecos "" z; echo "code $?"
+adduser: The GID 55555 does not exist.
+code 1
+$ adduser --home /home/bob --disabled-password --gecos "" z; echo "code $?"
+Warning: The home dir /home/bob you specified already exists.
+adduser: The group `z' already exists.
+code 1
+$ adduser --home /home/zz --no-create-home --disabled-password --gecos "a:b" z; echo "code $?"
+Warning: The home dir /home/zz you specified can't be accessed: No such file or directory
+adduser: The group `z' already exists.
+code 1
+$ adduser --system --home /srv/k --group --shell /bin/bash k; echo "code $?"
+Adding system user `k' (UID 107) ...
+Adding new group `k' (GID 107) ...
+Adding new user `k' (UID 107) with group `k' ...
+Creating home directory `/srv/k' ...
+code 0
+$ tail -4 /etc/passwd
+sshd:x:106:65534:sshd:/run/sshd:/usr/sbin/nologin
+bob:x:1000:1000::/home/bob:/bin/bash
+alice:x:1001:1001::/home/alice:/bin/bash
+k:x:107:107::/srv/k:/bin/bash

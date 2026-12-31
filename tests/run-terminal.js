@@ -3,10 +3,12 @@
  * the same. They were compared with real programs (Docker, Compose, PostgreSQL, Redis, npm, Go, gunicorn …)
  * when they were written; a change shows here as a difference to look at.
  *   # title            the file
- *   @ sandbox          the mission whose servers are used (without it: one Ubuntu server, one RHEL server)
+ *   @ sandbox          the mission whose servers are used (without it: one Ubuntu server, one RHEL server);
+ *                      @ ubuntu and @ rhel: root on a server with the accounts bob and alice (may use sudo)
  *   ## title           a new session on fresh servers
- *   $ docker ps        typed; lines with > continue it, ^D and ^C are the keys, "docker lo<Tab>" is the Tab key
- *   text               what comes back; [root@web:/#] a new prompt
+ *   $ docker ps        typed; lines with > continue it, ^D and ^C are the keys, "docker lo<Tab>" is the Tab key,
+ *                      (3 s) lets time pass
+ *   text               what comes back; [root@web:/#] a new prompt; \$ and \>: a line that begins with $ or >
  * Usage: node tests/run-terminal.js [file or title …] [-v]
  *        node tests/run-terminal.js --record [file …]   writes down what the terminal shows now (read the diff!) */
 "use strict";
@@ -54,6 +56,7 @@ for (const n of ["kube", "oc"]) IG.kubeDocs.use(n, JSON.parse(fs.readFileSync(pa
 /** A terminal on fresh servers: what a line shows, and the prompt after it */
 function terminal(place) {
   IG.clock.offset = 0;
+  if (place === "ubuntu" || place === "rhel") return accounts(place);
   if (place) {
     const s = new IG.Session(IG.mission(place));
     return { shell: s.shell, type: (line) => s.run(line).res };
@@ -62,6 +65,26 @@ function terminal(place) {
   w.addHost("srv1", { user: "ubuntu", ip: "10.0.1.40" });
   w.addHost("rhel1", { os: "rhel", user: "ec2-user", ip: "10.0.1.50" });
   const shell = new IG.Shell(w);
+  return { shell, type: (line) => shell.exec(line) };
+}
+
+/** A server like the real ones (Ubuntu 22.04, Rocky Linux 9) that the answers about accounts and files came from. */
+function accounts(os) {
+  const w = new IG.World();
+  const h = w.addHost("web1", { os, user: "bob", ip: "10.0.1.40" });
+  delete h.users.bob;
+  delete h.groups.bob;
+  for (const g of Object.values(h.groups)) g.members.delete("bob");
+  for (const p of ["/home/bob", "/etc/sudoers.d/90-cloud-init-users"]) if (h.vfs.exists(p)) h.vfs.remove(p, true);
+  const password = (text) => IG.crypt(text, IG.cryptSalt(os === "ubuntu" ? "y" : "6"));
+  h.addUser("bob", { uid: 1000, password: password("bob-pass-1"), shell: "/bin/bash" });
+  const groups = [os === "ubuntu" ? "sudo" : "wheel"];
+  h.addUser("alice", { uid: 1001, password: password("alice-pass-1"), shell: "/bin/bash", groups });
+  h.syncAccounts();
+  const shell = new IG.Shell(w);
+  shell.login(h, "root");
+  shell.frame.cwd = "/";
+  shell.columns = 80;
   return { shell, type: (line) => shell.exec(line) };
 }
 
@@ -76,7 +99,12 @@ function play({ place, lines }) {
       const r = t.shell.complete(line.replace(/<Tab>$/, ""));
       out.push(r.line, ...(r.options.length ? [`  ${r.options.join("  ")}`] : []));
     } else {
-      const text = String(t.type(KEYS[line] || line).out || "").replace(/\x1b\[[\d;]*[mK]/g, "");
+      const [, wait] = /^\((\d+) s\)$/.exec(line) || [];
+      if (wait) IG.clock.offset += Number(wait) * 1000;
+      const r = !wait ? t.type(KEYS[line] || line) : t.shell.overdue() ? t.shell.late() : {};
+      const text = String(r.out || "")
+        .replace(/\x1b\[[\d;]*[mK]/g, "")
+        .replace(/[^\P{Cc}\t\n]/gu, (c) => `^${String.fromCharCode(c.charCodeAt(0) ^ 64)}`);
       if (text) out.push(...text.replace(/\n$/, "").split("\n"));
       const now = t.shell.prompt();
       if (now !== prompt) out.push(`[${now}]`);
@@ -86,6 +114,11 @@ function play({ place, lines }) {
   }
   return shown;
 }
+
+// a line of an answer that would read as something typed gets a \ in front
+const TYPED = /^\\*(\$|>|##)( |$)/;
+const marked = (l, k) => (TYPED.test(l) && (k === 0 || !l.startsWith(">")) ? `\\${l}` : l);
+const plain = (l) => (l.startsWith("\\") && TYPED.test(l) ? l.slice(1) : l);
 
 /** The sessions of a file: {title, place, lines, shown} */
 function parse(text) {
@@ -104,7 +137,7 @@ function parse(text) {
       now.shown.push([]);
     } else if (/^>( |$)/.test(l) && now && now.shown.length && !now.shown[now.shown.length - 1].length)
       now.lines[now.lines.length - 1] += `\n${l.slice(2)}`;
-    else if (now && now.shown.length) now.shown[now.shown.length - 1].push(l);
+    else if (now && now.shown.length) now.shown[now.shown.length - 1].push(plain(l));
   }
   // the empty line between two sessions belongs to neither
   for (const s of sessions) {
@@ -118,7 +151,9 @@ const written = ({ head, sessions }) =>
     .map(
       (s) =>
         `\n## ${s.title}\n${s.lines
-          .map((l, i) => [`$ ${l.split("\n").join("\n> ").replace(/^> $/gm, ">")}`.trimEnd(), ...s.shown[i]].join("\n"))
+          .map((l, i) =>
+            [`$ ${l.split("\n").join("\n> ").replace(/^> $/gm, ">")}`.trimEnd(), ...s.shown[i].map(marked)].join("\n"),
+          )
           .join("\n")
           .replace(/\n+$/, "")}\n`,
     )

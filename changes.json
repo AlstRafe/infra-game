@@ -2,6 +2,24 @@
   "changes": [
     {
       "day": "2026-12-31",
+      "kind": "new",
+      "pr": [61],
+      "ja": "コマンドが途中で入力を待つようにしました。`sudo` や `passwd` のパスワード（打った文字は出ません）、`read` の質問、`rm -i` の確認、`visudo` や `crontab -e` のエディタに答えると、そこから続きが動きます。スクリプトの途中でも同じで、`read -t` と `timeout` は時間が来ると先へ進みます。",
+      "ko": "명령어가 도중에 입력을 기다리게 했습니다. `sudo`와 `passwd`의 비밀번호(입력한 글자는 보이지 않습니다), `read`의 질문, `rm -i`의 확인, `visudo`와 `crontab -e`의 편집기에 답하면 거기서부터 이어서 실행됩니다. 스크립트 안에서도 마찬가지이며, `read -t`와 `timeout`은 시간이 다 되면 다음으로 넘어갑니다.",
+      "en-GB": "Commands now wait for what you type: the password of `sudo` and `passwd` (the letters are not shown), the questions of `read`, the confirmation of `rm -i`, the editor of `visudo` and `crontab -e`. Answer, and they carry on from there, inside scripts too. `read -t` and `timeout` move on when the time is up.",
+      "zh-TW": "指令現在會在中途等待輸入。回答 `sudo` 與 `passwd` 的密碼（輸入的字不會顯示）、`read` 的問題、`rm -i` 的確認，或關閉 `visudo` 與 `crontab -e` 的編輯器後，就會從該處繼續執行。在指令碼中也一樣，`read -t` 與 `timeout` 則會在時間到時繼續往下。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "better",
+      "pr": [61],
+      "ja": "`su`・`sudo`・`useradd`・`adduser`・`chage`・`cp`・`mv`・`rm`・`ls`・`find`・`tar`・`gzip`・`zip` などを、本物の Ubuntu 22.04 と Rocky Linux 9 に同じ行を打って比べ、表示、エラーの文、聞かれる順番、終了コードをそろえました。",
+      "ko": "`su`·`sudo`·`useradd`·`adduser`·`chage`·`cp`·`mv`·`rm`·`ls`·`find`·`tar`·`gzip`·`zip` 등을 실제 Ubuntu 22.04와 Rocky Linux 9에 같은 줄을 입력해 비교하고, 표시, 오류 문구, 묻는 순서, 종료 코드를 맞췄습니다.",
+      "en-GB": "`su`, `sudo`, `useradd`, `adduser`, `chage`, `cp`, `mv`, `rm`, `ls`, `find`, `tar`, `gzip`, `zip` and others were compared with the real Ubuntu 22.04 and Rocky Linux 9, line by line: what they print, their errors, the order of their questions and their exit codes now match.",
+      "zh-TW": "把 `su`、`sudo`、`useradd`、`adduser`、`chage`、`cp`、`mv`、`rm`、`ls`、`find`、`tar`、`gzip`、`zip` 等指令，與真正的 Ubuntu 22.04 和 Rocky Linux 9 逐行對照，讓顯示內容、錯誤訊息、詢問順序與結束碼一致。"
+    },
+    {
+      "day": "2026-12-31",
       "kind": "fix",
       "pr": [60],
       "ja": "幅の狭いウィンドウで、ターミナルに入力している間だけボタンやタブが消えていたのを直しました。隠れるのは、スマホの画面のキーボードが出ている間だけです。",

@@ -653,7 +653,7 @@
       sh.enterInside(c.inside, Object.assign(o, { shell: /bash$/.test(argv[0]) ? "bash" : "sh" }));
       return 0;
     }
-    return sh.within(c.inside, o, () => sh.invoke(argv, ctx.io)) || 0;
+    return sh.hand(sh.within(c.inside, o, argv, ctx.io));
   }
   function start(x) {
     const { f, D, w } = x;
@@ -1549,11 +1549,7 @@
       oops(`invalid output path: directory "${VFS.parent(file) || "."}" does not exist`);
     if (ctx.vfs.isDir(p)) oops(`open ${file}: is a directory`);
     if (!sh.canWrite(p)) oops(`open ${file}: permission denied`);
-    ctx.vfs.write(
-      p,
-      content,
-      Object.assign({ owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), mode: 0o600 }, size ? { size } : {}),
-    );
+    ctx.vfs.write(p, content, Object.assign({ owner: ctx.user, group: ctx.group, mode: 0o600 }, size ? { size } : {}));
   }
   const onTerminal = (x) => !!(x.ctx.io.fd[1] && x.ctx.io.fd[1].term);
   /** The files under a path as entries of an archive; the names in it begin with `as`. */
@@ -1666,7 +1662,7 @@
       return done(tarSize(entries), `${name}:${to.path}`);
     }
     if (!sh.canWrite(VFS.norm(as || "x", into))) oops(`open ${VFS.norm(as || ".", into)}: permission denied`);
-    unpack(dst, into, entries, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+    unpack(dst, into, entries, { owner: ctx.user, group: ctx.group });
     return done(tarSize(entries), /(^|\/)\.$/.test(to.path) ? `${target === "/" ? "" : target}/.` : target);
   }
   /** Takes what a command writes: into a file (-o) or to its standard output. */
@@ -2758,7 +2754,7 @@
     const auths = Object.fromEntries(
       Object.entries(D.logins).map(([h, l]) => [h, { auth: U.b64(`${l.username}:${l.password}`) }]),
     );
-    const who = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) };
+    const who = { owner: ctx.user, group: ctx.group };
     ctx.vfs.mkdirp(VFS.parent(file), Object.assign({ mode: 0o700 }, who));
     ctx.vfs.write(file, JSON.stringify({ auths }, null, "\t") + "\n", Object.assign({ mode: 0o600 }, who));
     return file;

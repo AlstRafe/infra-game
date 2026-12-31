@@ -214,7 +214,8 @@
   /* ---------------------------------------------------------------- mounts */
   function usedBytes(h, mount, fs, size) {
     let n = fs === "xfs" ? Math.round(size * 0.007) : 24 * 1024;
-    for (const [p, node] of h.vfs.nodes) if (node.type === "f" && p.startsWith(mount + "/")) n += h.vfs.fileSize(node);
+    for (const [p, node] of h.vfs.nodes)
+      if (node.type === "f" && p.startsWith(mount + "/")) n += node.hole ? 0 : h.vfs.fileSize(node);
     return n;
   }
   /** What a container has mounted: its layers, small tmpfs for devices, the files and volumes of the host. */
@@ -307,6 +308,11 @@
     return m;
   }
   IG.mounts = mounts;
+  /** The file system that holds a path. */
+  IG.storageFor = (h, path) =>
+    mounts(h)
+      .filter((m) => m.target === "/" || path === m.target || path.startsWith(`${m.target}/`))
+      .sort((a, b) => b.target.length - a.target.length)[0];
   IG.storageState = st; // disks, PVs and VGs of a host (mission checks)
   C.df = (argv, ctx) => {
     const h = ctx.host;

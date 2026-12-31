@@ -494,7 +494,7 @@
     }
     return out;
   }
-  BUILTINS.read = (a, io, sh) => {
+  BUILTINS.read = function* (a, io, sh) {
     const f = IG.readOptions(a);
     if (f.bad) {
       const why = f.bad[1] ? "option requires an argument" : "invalid option";
@@ -510,20 +510,29 @@
     const fd = Number(f.u || 0);
     const s = inputOf(io, fd);
     if (fd && !s) return er(sh, io, `bash: read: ${f.u}: invalid file descriptor: Bad file descriptor`);
-    if (!s || (s.tty && s.pos >= s.data.length)) {
-      if (prompt) sh.writeTo(io, 2, prompt);
-      return er(
-        sh,
-        io,
-        IG.t(
-          '\nℹ 対話的な入力待ちは再現できません。パイプ・ヒアドキュメント・<<< で値を渡してください（例: read x <<< "value"）。',
-        ),
-      );
-    }
+    if (f.t !== undefined && !/^(\d+(\.\d*)?|\.\d+)$/.test(f.t))
+      return er(sh, io, `bash: read: ${f.t}: invalid timeout specification`);
+    const until = f.t === undefined ? Infinity : sh.time() + Number(f.t) * 1000;
+    if (until <= sh.time()) return s && !s.tty && s.pos < s.data.length ? 0 : 1; // -t 0: is there something to read?
+    let late = false;
     let line = "";
     const taken = []; // the letters after a \
     let eof = true;
-    while (s.pos < s.data.length) {
+    for (let asked = false; ;) {
+      if (s && s.tty && s.pos >= s.data.length) {
+        // the terminal: a line at a time, and one more after a \ at its end
+        const typed = yield* sh.ask(io, asked ? sh.special("PS2") || "" : prompt, {
+          hidden: !!f.s,
+          to: 2,
+          name: "read",
+          within: until - sh.time(),
+        });
+        late = typed === false;
+        if (typeof typed !== "string") break;
+        Object.assign(s, { data: typed + "\n", pos: 0 });
+        asked = true;
+      }
+      if (!s || s.pos >= s.data.length) break;
       const c = s.data[s.pos++];
       if (!f.N && c === delim) {
         eof = false;
@@ -538,6 +547,7 @@
       } else if (c !== "\0") line += c;
       if (nchars && line.length >= nchars) {
         eof = false;
+        if (s.tty) s.pos = s.data.length; // the Enter behind the letter
         break;
       }
     }
@@ -556,7 +566,7 @@
       if (!(e instanceof B.Fault)) throw e;
       return er(sh, io, `bash: ${e.message}`);
     }
-    return eof ? 1 : 0;
+    return late ? 142 : eof ? 1 : 0;
   };
   BUILTINS.mapfile = BUILTINS.readarray = (a, io, sh) => {
     const f = {};

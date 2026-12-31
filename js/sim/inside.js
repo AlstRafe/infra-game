@@ -803,6 +803,7 @@ if __name__ == "__main__":
       if (on) for (const k of ["kernel", "cpus", "memMiB", "diskGiB", "baseUsedGiB"]) this[k] = on[k];
       this.services = {}; // see runs()
       this.daemons = []; // programs in the background, see IG.daemonOf
+      this.lastPid = 0;
       this.enabled = {};
       this.pids = {};
       this.pkgs = new Set((system.pkgs || []).concat(program.pkgs || [], meta.full && system.pkgs ? BUILDPACK : []));
@@ -941,6 +942,7 @@ if __name__ == "__main__":
       this.listen = [];
       this.services = {};
       this.daemons = [];
+      this.lastPid = 0;
       for (const m of this.vfs.nodes.mounts)
         if (m.type === "tmpfs") for (const p of [...m.nodes.keys()]) if (p !== "/") m.nodes.delete(p);
     }
@@ -1032,7 +1034,7 @@ if __name__ == "__main__":
     }
     /** Why a change is refused. */
     refusal(p) {
-      return this.readOnly(p) ? "Read-only file system" : "Permission denied";
+      return this.readOnly(p) ? "Read-only file system" : super.refusal(p);
     }
     canWriteFile(user, p) {
       return !this.readOnly(p) && super.canWriteFile(user, p);
@@ -1058,6 +1060,11 @@ if __name__ == "__main__":
       };
       if (!Object.values(this.groups).some((x) => x.gid === g)) this.groups[String(g)] = { gid: g, members: new Set() };
       return who;
+    }
+    /** The number of the next process in here: a container counts for itself. */
+    nextPid() {
+      this.lastPid = Math.max(this.lastPid, ...this.processes().map((p) => p.pid)) + 1;
+      return this.lastPid;
     }
     processes(extra = []) {
       const now = this.world ? this.world.now() : Date.now();

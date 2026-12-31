@@ -99,8 +99,6 @@
       "include",
       "exclude",
       "exclude-dir",
-      "color",
-      "colour",
       "max-count",
       "after-context",
       "before-context",
@@ -199,7 +197,9 @@
     const color =
       f.color === "always" ||
       f.colour === "always" ||
-      ((f.color === "auto" || f.colour === "auto" || f.color === true) && tty(ctx));
+      ((f.color === "auto" || f.colour === "auto" || f.color === true) &&
+        tty(ctx) &&
+        !/^(dumb)?$/.test(ctx.env.TERM || ""));
     const C_ = {
       m: "\x1b[01;31m\x1b[K",
       f: "\x1b[35m\x1b[K",
@@ -233,6 +233,8 @@
           continue;
         }
         text = fs.read(p);
+        const packed = ctx.unpack && IG.compressedBy(text); // zgrep
+        if (packed) text = text.slice(IG.compressMarks[packed].length);
         if (/[\x00]|^\x7fELF|^\x1f\x8b/.test(text.slice(0, 16))) {
           if (re.test(text)) {
             o.o(`grep: ${file}: binary file matches\n`);
@@ -307,7 +309,7 @@
   C.grep = (a, ctx) => grep(a, ctx, null);
   C.egrep = (a, ctx) => grep(a, ctx, "E");
   C.fgrep = (a, ctx) => grep(a, ctx, "F");
-  C.zgrep = (a, ctx) => grep(a, ctx, null);
+  C.zgrep = (a, ctx) => grep(a, Object.assign(Object.create(ctx), { unpack: true }), null);
 
   /* ================================================================ sed */
   function parseSed(script, ere) {
@@ -3660,109 +3662,6 @@
     return o.r();
   };
 
-  /* ================================================================ xargs */
-  C.xargs = (argv, ctx) => {
-    const o = out();
-    let i = 0,
-      n = Infinity,
-      rep = null,
-      nul = false,
-      noRun = false,
-      verbose = false,
-      delim = null,
-      byLine = false; // -L: n input lines per run (-n: n words)
-    // said before anything runs
-    const other = (one, two, lost) =>
-      ctx.shell.writeTo(
-        ctx.io,
-        2,
-        `xargs: warning: options ${one} and ${two} are mutually exclusive, ignoring previous ${lost} value\n`,
-      );
-    // -n / -L: a whole number of at least 1 (0 would never use up the input); -P: at least 0
-    const count = (flag, v) => {
-      const min = flag === "P" ? 0 : 1;
-      if (v === undefined)
-        throw new Error(`option requires an argument -- '${flag}'\nTry 'xargs --help' for more information.`);
-      if (!/^\d+$/.test(v)) throw new Error(`invalid number "${v}" for -${flag} option`);
-      if (Number(v) < min) throw new Error(`value ${v} for -${flag} option should be >= ${min}`);
-      return Number(v);
-    };
-    try {
-      for (; i < argv.length; i++) {
-        const a = argv[i];
-        // -P (parallel runs) is checked and otherwise ignored: every run here is instant
-        const long = /^--(max-args|max-lines|max-procs|replace|delimiter|arg-file)(?:=(.*))?$/.exec(a);
-        const short = { "max-args": "n", "max-lines": "L", "max-procs": "P", "replace": "I", "delimiter": "d" };
-        const flag = long ? short[long[1]] : /^-[nLPIi]/.test(a) ? a[1] : "";
-        if (/^[nLP]$/.test(flag)) {
-          const v = count(flag, long ? (long[2] ?? argv[++i]) : a.length > 2 ? a.slice(2) : argv[++i]);
-          if (flag === "P") continue;
-          // of these the last one counts
-          if (rep && (flag === "L" || v > 1)) {
-            other("--replace", flag === "L" ? "-L" : "--max-args/-n", "--replace");
-            rep = null;
-          } else if (n !== Infinity && byLine !== (flag === "L"))
-            other(byLine ? "--max-lines" : "--max-args", flag === "L" ? "-L" : "--max-args/-n", byLine ? "--max-lines" : "--max-args"); // prettier-ignore
-          [n, byLine] = [v, flag === "L"];
-        } else if (/^[Ii]$/.test(flag)) {
-          if (n !== Infinity) {
-            const name = byLine ? "--max-lines" : "--max-args";
-            other(name, "--replace/-I/-i", name);
-            [n, byLine] = [Infinity, false];
-          }
-          rep = long ? long[2] || "{}" : a.length > 2 ? a.slice(2) : flag === "i" ? "{}" : argv[++i];
-        } else if (flag === "d") delim = long[2] ?? argv[++i];
-        else if (a === "-0" || a === "--null") nul = true;
-        else if (a === "-r" || a === "--no-run-if-empty") noRun = true;
-        else if (a === "-t" || a === "--verbose") verbose = true;
-        else if (a === "-d") delim = argv[++i];
-        else break;
-      }
-    } catch (e) {
-      o.e(`xargs: ${e.message}`);
-      return o.r();
-    }
-    const cmd = argv.slice(i);
-    if (!cmd.length) cmd.push("echo");
-    const input = ctx.stdin;
-    let items = nul
-      ? input.split("\0")
-      : delim
-        ? input.split(delim.replace("\\n", "\n"))
-        : rep
-          ? lines(input)
-          : (input.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((x) => x.replace(/^["']|["']$/g, ""));
-    items = items.filter((x) => x !== "");
-    if (!items.length && (noRun || rep)) return o.r();
-    const batches = [];
-    if (rep) items.forEach((it) => batches.push(cmd.map((c) => c.split(rep).join(it))));
-    else if (!items.length) batches.push(cmd);
-    else if (byLine) {
-      const ls = lines(input).filter((l) => l.trim());
-      for (let k = 0; k < ls.length; k += n)
-        batches.push(
-          cmd.concat(
-            ls
-              .slice(k, k + n)
-              .join(" ")
-              .match(/\S+/g),
-          ),
-        );
-    } else
-      for (let k = 0; k < items.length; k += n === Infinity ? items.length : n)
-        batches.push(cmd.concat(items.slice(k, n === Infinity ? undefined : k + n)));
-    let code = 0;
-    for (const b of batches) {
-      if (verbose) o.e(b.join(" "), o.code);
-      const res = ctx.shell.runArgv(b);
-      if (res.stdout) o.o(res.stdout);
-      if (res.stderr) o.e(res.stderr.replace(/\n$/, ""), o.code);
-      if (res.code) code = res.code === 127 ? 127 : 123;
-    }
-    o.code = code;
-    return o.r();
-  };
-
   /* locate looks into the list that updatedb made: a file made since is not in it, a removed one still is. */
   const locateDb = (h) => (h.os === "rhel" ? "/var/lib/mlocate/mlocate.db" : "/var/lib/plocate/plocate.db");
   C.updatedb = (argv, ctx) => {
@@ -3807,306 +3706,5 @@
       stderr: "",
       code: hits.length ? 0 : 1,
     };
-  };
-  /* ================================================================ find */
-  C.find = (argv, ctx) => {
-    const o = out();
-    const fs = ctx.vfs;
-    const starts = [];
-    let i = 0;
-    while (i < argv.length && !/^[-!(]/.test(argv[i])) starts.push(argv[i++]);
-    if (!starts.length) starts.push(".");
-    const expr = argv.slice(i);
-    let maxdepth = Infinity,
-      mindepth = 0;
-    // parse expression into a predicate tree
-    let p = 0;
-    let hasAction = false;
-    const now = ctx.world.now();
-    function primary() {
-      const t = expr[p++];
-      if (t === "(") {
-        const e = orE();
-        p++;
-        return e;
-      }
-      if (t === "!" || t === "-not") {
-        const e = primary();
-        return (x) => !e(x);
-      }
-      const arg = () => {
-        if (p >= expr.length) throw new Error(`missing argument to \`${t}'`);
-        return expr[p++];
-      };
-      const numCmp = (spec, val) => {
-        const m = String(spec).match(/^([+-]?)(\d+)$/);
-        if (!m) return false;
-        const n = Number(m[2]);
-        return m[1] === "+" ? val > n : m[1] === "-" ? val < n : val === n;
-      };
-      switch (t) {
-        case "-name": {
-          const re = IG.bash.globRe(arg());
-          return (x) => re.test(x.base);
-        }
-        case "-iname": {
-          const g = IG.bash.globRe(arg());
-          const re = new RegExp(g.source, "i");
-          return (x) => re.test(x.base);
-        }
-        case "-path":
-        case "-wholename": {
-          const re = IG.bash.globRe(arg());
-          return (x) => re.test(x.shown);
-        }
-        case "-regex": {
-          const re = new RegExp("^" + posix(arg(), false) + "$");
-          return (x) => re.test(x.shown);
-        }
-        case "-type": {
-          const ty = arg();
-          return (x) =>
-            ty === "f"
-              ? x.node.type === "f" && !x.node.dev
-              : ty === "d"
-                ? x.node.type === "d"
-                : ty === "l"
-                  ? x.node.type === "l"
-                  : ty === "c"
-                    ? !!x.node.dev
-                    : false;
-        }
-        case "-size": {
-          const spec = arg();
-          const m = spec.match(/^([+-]?)(\d+)([ckMG]?)$/);
-          return (x) => {
-            if (!m || x.node.type === "d") return false;
-            const unit = { "": 512, "c": 1, "k": 1024, "M": 1048576, "G": 1073741824 }[m[3]];
-            const sz = Math.ceil(fs.fileSize(x.node) / unit);
-            const n = Number(m[2]);
-            return m[1] === "+" ? sz > n : m[1] === "-" ? sz < n : sz === n;
-          };
-        }
-        case "-mtime": {
-          const spec = arg();
-          return (x) => numCmp(spec, Math.floor((now - x.node.mtime) / 86400e3));
-        }
-        case "-mmin": {
-          const spec = arg();
-          return (x) => numCmp(spec, Math.floor((now - x.node.mtime) / 60e3));
-        }
-        case "-newermt": {
-          const said = arg();
-          const at = IG.parseDate(said, now, IG.zoneFor(ctx, now));
-          if (isNaN(at)) throw new Error(`I cannot figure out how to interpret ‘${said}’ as a date or time`);
-          return (x) => x.node.mtime > at;
-        }
-        case "-newer": {
-          const ref = fs.node(ctx.resolve(arg()));
-          return (x) => !!ref && x.node.mtime > ref.mtime;
-        }
-        case "-user": {
-          const u = arg();
-          return (x) => x.node.owner === u;
-        }
-        case "-group": {
-          const g = arg();
-          return (x) => x.node.group === g;
-        }
-        case "-nouser":
-          return (x) => !ctx.host.users[x.node.owner];
-        case "-perm": {
-          const spec = arg();
-          const any = spec.startsWith("/"),
-            all = spec.startsWith("-");
-          const m = parseInt(spec.replace(/^[-/]/, ""), 8);
-          return (x) => {
-            const mode = x.node.mode & 0o7777;
-            return any ? (mode & m) !== 0 : all ? (mode & m) === m : mode === m;
-          };
-        }
-        case "-empty":
-          return (x) => (x.node.type === "d" ? fs.children(x.path).length === 0 : fs.fileSize(x.node) === 0);
-        case "-executable":
-          return (x) => (x.node.mode & 0o111) !== 0;
-        case "-readable":
-          return (x) => ctx.shell.canRead(x.path);
-        case "-writable":
-          return (x) => ctx.shell.canWrite(x.path);
-        case "-maxdepth":
-          maxdepth = Number(arg());
-          return () => true;
-        case "-mindepth":
-          mindepth = Number(arg());
-          return () => true;
-        case "-true":
-          return () => true;
-        case "-false":
-          return () => false;
-        case "-print":
-          hasAction = true;
-          return (x) => {
-            o.o(x.shown + "\n");
-            return true;
-          };
-        case "-print0":
-          hasAction = true;
-          return (x) => {
-            o.o(x.shown + "\0");
-            return true;
-          };
-        case "-ls":
-          hasAction = true;
-          return (x) => {
-            const n = x.node;
-            o.o(
-              `${String(100000 + (IG.util.hash(x.path) % 900000)).padStart(8)}      4 ${IG.modeStr(n)}   1 ${n.owner.padEnd(8)} ${n.group.padEnd(8)} ${String(n.type === "d" ? 4096 : fs.fileSize(n)).padStart(8)} ${new Date(n.mtime).toUTCString().slice(8, 16)} ${x.shown}\n`,
-            );
-            return true;
-          };
-        case "-printf": {
-          hasAction = true;
-          const fmt = arg();
-          return (x) => {
-            o.o(
-              fmt.replace(/%([pfsuMgmTt])|\\n|\\t/g, (m, k) =>
-                m === "\\n"
-                  ? "\n"
-                  : m === "\\t"
-                    ? "\t"
-                    : {
-                        p: x.shown,
-                        f: x.base,
-                        s: x.node.type === "d" ? 4096 : fs.fileSize(x.node),
-                        u: x.node.owner,
-                        g: x.node.group,
-                        m: (x.node.mode & 0o7777).toString(8),
-                        M: IG.modeStr(x.node),
-                        T: IG.strftime("%F %T", x.node.mtime),
-                        t: new Date(x.node.mtime).toUTCString(),
-                      }[k],
-              ),
-            );
-            return true;
-          };
-        }
-        case "-delete":
-          hasAction = true;
-          return (x) => {
-            if (!ctx.shell.canDelete(x.path)) {
-              o.e(`find: cannot delete ‘${x.shown}’: Permission denied`);
-              return false;
-            }
-            if (x.node.type === "d" && fs.children(x.path).length) {
-              o.e(`find: cannot delete ‘${x.shown}’: Directory not empty`);
-              return false;
-            }
-            x.deleted = true;
-            fs.remove(x.path, false);
-            return true;
-          };
-        case "-exec":
-        case "-execdir":
-        case "-ok": {
-          hasAction = true;
-          const cmd = [];
-          while (p < expr.length && expr[p] !== ";" && expr[p] !== "+") cmd.push(expr[p++]);
-          const term = expr[p++];
-          if (term === undefined) throw new Error("missing argument to `-exec'");
-          if (term === "+") {
-            const batch = [];
-            batchExecs.push({ cmd, batch });
-            return (x) => {
-              batch.push(x.shown);
-              return true;
-            };
-          }
-          return (x) => {
-            const res = ctx.shell.runArgv(cmd.map((c) => c.split("{}").join(x.shown)));
-            if (res.stdout) o.o(res.stdout);
-            if (res.stderr) o.e(res.stderr.replace(/\n$/, ""), o.code);
-            return res.code === 0;
-          };
-        }
-        case "-prune":
-          return (x) => {
-            x.prune = true;
-            return true;
-          };
-        case "-quit":
-          return () => {
-            throw new Error("__quit");
-          };
-      }
-      throw new Error(`unknown predicate \`${t}'`);
-    }
-    function andE() {
-      let l = primary();
-      while (p < expr.length && expr[p] !== ")" && expr[p] !== "-o" && expr[p] !== "-or" && expr[p] !== ",") {
-        if (expr[p] === "-a" || expr[p] === "-and") p++;
-        const r = primary();
-        const L = l;
-        l = (x) => L(x) && r(x);
-      }
-      return l;
-    }
-    function orE() {
-      let l = andE();
-      while (expr[p] === "-o" || expr[p] === "-or") {
-        p++;
-        const r = andE();
-        const L = l;
-        l = (x) => L(x) || r(x);
-      }
-      return l;
-    }
-    const batchExecs = [];
-    let pred;
-    try {
-      pred = expr.length ? orE() : () => true;
-    } catch (e) {
-      o.e(`find: ${e.message}`);
-      return o.r();
-    }
-    const userAction = hasAction;
-    try {
-      for (const s of starts) {
-        const root = ctx.resolve(s);
-        if (!fs.lexists(root)) {
-          o.e(`find: ‘${s}’: No such file or directory`);
-          continue;
-        }
-        const visit = (path, shown, depth) => {
-          const node = fs.lnode(path);
-          const x = {
-            path,
-            shown,
-            base: depth === 0 ? s.replace(/\/$/, "").split("/").pop() || s : VFS.base(path),
-            node,
-          };
-          if (depth >= mindepth && depth <= maxdepth) {
-            if (pred(x) && !userAction) o.o(shown + "\n");
-          }
-          if (x.deleted || x.prune || node.type !== "d" || depth >= maxdepth) return;
-          if (!ctx.host.allowed(ctx.user, node, "r") || !ctx.host.allowed(ctx.user, node, "x")) {
-            o.e(`find: ‘${shown}’: Permission denied`);
-            return;
-          }
-          for (const k of fs.children(path))
-            visit(k.path, (shown === "/" ? "" : shown.replace(/\/$/, "")) + "/" + k.name, depth + 1);
-        };
-        visit(root, s, 0);
-      }
-    } catch (e) {
-      if (e.message !== "__quit") throw e;
-    }
-    for (const b of batchExecs)
-      if (b.batch.length) {
-        const res = ctx.shell.runArgv(b.cmd.filter((c) => c !== "{}").concat(b.batch));
-        if (res.stdout) o.o(res.stdout);
-        if (res.stderr) o.e(res.stderr.replace(/\n$/, ""), o.code);
-      }
-    ctx.world.reconcile();
-    return o.r();
   };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

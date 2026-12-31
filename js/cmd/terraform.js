@@ -1021,7 +1021,7 @@
   }
   function writeState(ctx, dir, st, map, outputs) {
     const prev = ctx.vfs.read(statePath(dir));
-    const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), mode: 0o644 };
+    const own = { owner: ctx.user, group: ctx.group, mode: 0o644 };
     if (prev) ctx.vfs.write(dir + "/terraform.tfstate.backup", prev, own);
     const next = {
       version: 4,
@@ -1579,7 +1579,7 @@
               detail: `${verb === "plan" ? "Plan" : verb === "apply" ? "Apply" : "Validate"} requires configuration to be present. Planning without a configuration would\nmark everything for destruction, which is normally not what is desired. If you\nwould like to destroy everything, run '${verb === "plan" ? "terraform plan" : "terraform apply"}' with the -destroy option. Otherwise,\ncreate a Terraform configuration file (.tf file) and try again.`,
             }),
       );
-    const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) };
+    const own = { owner: ctx.user, group: ctx.group };
     const lockFile = dir + "/.terraform.lock.hcl";
     const installed = (n) => ctx.vfs.isDir(dir + "/.terraform/providers/registry.terraform.io/hashicorp/" + n);
     if (verb === "init") {

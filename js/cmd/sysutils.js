@@ -24,496 +24,7 @@
     return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, "0")} ${d.toISOString().slice(11, 19)}`;
   };
 
-  /* ================================================================ sudo / su */
-  C.sudo = (argv, ctx) => {
-    const sh = ctx.shell,
-      h = ctx.host;
-    let i = 0,
-      target = "root",
-      login = false,
-      shellMode = false,
-      list = false,
-      preserve = false;
-    for (; i < argv.length; i++) {
-      const a = argv[i];
-      if (a === "-u") target = argv[++i];
-      else if (/^-u./.test(a)) target = a.slice(2);
-      else if (a === "-i" || a === "--login") login = true;
-      else if (a === "-s" || a === "--shell") shellMode = true;
-      else if (a === "-l" || a === "--list") list = true;
-      else if (a === "-E" || a === "--preserve-env") preserve = true;
-      else if (a === "-k" || a === "-K" || a === "-n" || a === "-H" || a === "-S") continue;
-      else if (a === "--") {
-        i++;
-        break;
-      } else if (/^-i./.test(a) || /^-iu/.test(a)) {
-        login = true;
-        if (a.includes("u")) target = argv[++i];
-      } else break;
-    }
-    void preserve;
-    const me = ctx.user;
-    if (me !== "root" && !h.isSudoer(me)) {
-      h.authLog(
-        `sudo: ${me} : user NOT in sudoers ; TTY=pts/0 ; PWD=${ctx.cwd} ; USER=root ; COMMAND=${argv.slice(i).join(" ")}`,
-      );
-      return {
-        stdout: "",
-        stderr: IG.t(
-          `[sudo] password for {0}: \n{1} is not in the sudoers file.  This incident will be reported.\nℹ このユーザーは sudo グループ（RHEL では wheel）に入っていません。\n`,
-          { 0: me, 1: me },
-        ),
-        code: 1,
-      };
-    }
-    if (list)
-      return `Matching Defaults entries for ${me} on ${h.hostname}:\n    env_reset, mail_badpass, secure_path=/usr/local/sbin\\:/usr/local/bin\\:/usr/sbin\\:/usr/bin\\:/sbin\\:/bin\\:/snap/bin, use_pty\n\nUser ${me} may run the following commands on ${h.hostname}:\n    (ALL : ALL) ALL\n    (ALL) NOPASSWD: ALL`;
-    if (!h.users[target])
-      return {
-        stdout: "",
-        stderr: `sudo: unknown user ${target}\nsudo: error initializing audit plugin sudoers_audit\n`,
-        code: 1,
-      };
-    const rest = argv.slice(i);
-    if (login || shellMode) {
-      if (rest.length) return runAs(ctx, target, rest);
-      const home = h.users[target].home;
-      if (login) sh.enter({ inside: sh.inside, user: target, cwd: home, via: "sudo" });
-      else sh.enterChild({ user: target, cwd: ctx.cwd, via: "sudo", shell: "bash" });
-      h.authLog(`sudo: ${me} : TTY=pts/0 ; PWD=${ctx.cwd} ; USER=${target} ; COMMAND=/bin/bash`);
-      return "";
-    }
-    if (!rest.length)
-      return {
-        stdout: "",
-        stderr:
-          "usage: sudo -h | -K | -k | -V\nusage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]\nusage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command]\nusage: sudo [-ABbEHknPS] [-C num] [-D directory] [-g group] [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i|-s] [<command>]\n",
-        code: 1,
-      };
-    const builtin =
-      IG.shellBuiltins[rest[0]] && !["echo", "printf", "test", "[", "pwd", "true", "false", "kill"].includes(rest[0]);
-    if (builtin)
-      return {
-        stdout: "",
-        stderr: IG.t(
-          `sudo: {0}: command not found\nℹ {1} はシェルの組み込みコマンドなので sudo では実行できません（sudo -i で root シェルに入るか、sudo bash -c '...' を使います）。\n`,
-          { 0: rest[0], 1: rest[0] },
-        ),
-        code: 1,
-      };
-    h.authLog(
-      `sudo: ${me} : TTY=pts/0 ; PWD=${ctx.cwd} ; USER=${target} ; COMMAND=${(sh.which(rest[0]) || { path: rest[0] }).path} ${rest.slice(1).join(" ")}`.trimEnd(),
-    );
-    return runAs(ctx, target, rest);
-  };
-  function runAs(ctx, user, argv) {
-    const sh = ctx.shell;
-    const prev = sh.euid;
-    sh.euid = user;
-    try {
-      return { stdout: "", stderr: "", code: sh.invoke(argv, ctx.io) };
-    } finally {
-      sh.euid = prev;
-    }
-  }
-  C.su = (argv, ctx) => {
-    const h = ctx.host,
-      sh = ctx.shell;
-    let login = false,
-      cmd = null,
-      target = "root";
-    const pos = [];
-    for (let i = 0; i < argv.length; i++) {
-      const a = argv[i];
-      if (a === "-" || a === "-l" || a === "--login") login = true;
-      else if (a === "-c" || a === "--command") cmd = argv[++i];
-      else if (a === "-s") i++;
-      else pos.push(a);
-    }
-    if (pos[0]) target = pos[0];
-    if (!h.users[target])
-      return {
-        stdout: "",
-        stderr: `su: user ${target} does not exist or the user entry does not contain all the required fields\n`,
-        code: 1,
-      };
-    if (ctx.user !== "root")
-      return {
-        stdout: "",
-        stderr: IG.t(
-          `Password: \nsu: Authentication failure\nℹ パスワード入力は再現できません。sudo su - {0} または sudo -iu {1} を使ってください。\n`,
-          { 0: target === "root" ? "" : target, 1: target },
-        ),
-        code: 1,
-      };
-    const u = h.users[target];
-    if (h.expired(target))
-      return {
-        stdout: "",
-        stderr: "Your account has expired; please contact your system administrator.\nsu: User account has expired\n",
-        code: 1,
-      };
-    if (/nologin|false/.test(u.shell))
-      return { stdout: "", stderr: "This account is currently not available.\n", code: 1 };
-    const kind = /\/(ba|a)?sh$/.test(u.shell) ? VFS.base(u.shell).replace("ash", "sh") : "bash";
-    if (cmd) return runAs(ctx, target, [kind === "bash" ? "bash" : "sh", "-c", cmd]);
-    if (login)
-      sh.enter({ inside: sh.inside, user: target, cwd: u.home, via: "su", shell: kind === "sh" ? "sh" : undefined });
-    else sh.enterChild({ user: target, cwd: ctx.cwd, via: "su", shell: kind });
-    return "";
-  };
-  C.sudoedit = (argv, ctx) => runAs(ctx, "root", ["vi", ...argv]);
-  C.visudo = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: "visudo: /etc/sudoers: Permission denied\n", code: 1 };
-    const file = argv[argv.indexOf("-f") + 1] && argv.includes("-f") ? argv[argv.indexOf("-f") + 1] : "/etc/sudoers";
-    if (argv.includes("-c")) return `${file}: parsed OK\n/etc/sudoers.d/90-cloud-init-users: parsed OK`;
-    ctx.editor({
-      path: ctx.resolve(file),
-      host: ctx.host.name,
-      readonly: false,
-      onSave: (text) => {
-        const bad = text
-          .split("\n")
-          .findIndex(
-            (l) =>
-              l.trim() &&
-              !l.trim().startsWith("#") &&
-              !/^(Defaults|@include|%|\w|Cmnd_Alias|User_Alias|Host_Alias|Runas_Alias)/.test(l.trim()),
-          );
-        return bad >= 0
-          ? {
-              out: IG.t(
-                `>>> {0}: syntax error near line {1} <<<\nℹ 実際の visudo は保存前に構文を検査し、誤りがあると反映しません。`,
-                { 0: file, 1: bad + 1 },
-              ),
-              err: true,
-            }
-          : { out: "" };
-      },
-    });
-    return "";
-  };
-
   /* ================================================================ users & groups */
-  const NO_ROOT = (cmd) => `${cmd}: Permission denied.\n${cmd}: cannot lock /etc/passwd; try again later.`;
-  const USAGE = (cmd, what) => ({ stdout: "", stderr: `Usage: ${cmd} [options] ${what}\n`, code: 2 });
-  C.useradd = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("useradd") + "\n", code: 1 };
-    const { f, pos } = opts(argv, "sdGgucep", ["shell", "home-dir", "groups", "gid", "uid", "comment", "expiredate"]);
-    const until = f.e ?? f.expiredate;
-    if (until !== undefined && Number.isNaN(accountDay(until)))
-      return { stdout: "", stderr: `useradd: invalid date '${until}'\n`, code: 3 };
-    const h = ctx.host;
-    const name = pos[0];
-    if (!name) return USAGE("useradd", "LOGIN");
-    if (!/^[a-z_][a-z0-9_-]*\$?$/.test(name))
-      return { stdout: "", stderr: `useradd: invalid user name '${name}': use --badname to ignore\n`, code: 3 };
-    if (h.users[name]) return { stdout: "", stderr: `useradd: user '${name}' already exists\n`, code: 9 };
-    const groups = String(f.G || f.groups || "")
-      .split(",")
-      .filter(Boolean);
-    const main = f.g ?? f.gid;
-    const group = (g) => (Object.hasOwn(h.groups, g) ? g : /^\d+$/.test(g) && h.groupName(Number(g)));
-    const bad = groups.concat(main === undefined ? [] : String(main)).find((g) => !group(g));
-    if (bad) return { stdout: "", stderr: `useradd: group '${bad}' does not exist\n`, code: 6 };
-    const system = !!(f.r || f.system);
-    const taken = (id) => Object.values(h.users).some((u) => u.uid === id);
-    let uid = f.u ?? f.uid;
-    if (uid !== undefined && taken(Number(uid)) && !f.o && !f["non-unique"])
-      return { stdout: "", stderr: `useradd: UID ${uid} is not unique\n`, code: 4 };
-    // accounts of the system get the highest free number below 1000
-    if (uid === undefined && system) for (uid = 999; taken(uid);) uid--;
-    if (main === undefined && !(f.N || f["no-user-group"]) && Object.hasOwn(h.groups, name))
-      return {
-        stdout: "",
-        stderr: `useradd: group ${name} exists - if you want to add this user to that group, use -g.\n`,
-        code: 9,
-      };
-    let gid = main !== undefined ? h.groups[group(main)].gid : f.N || f["no-user-group"] ? 100 : undefined;
-    if (gid === undefined && system) {
-      // … and their groups too
-      const used = Object.values(h.groups).map((g) => g.gid);
-      gid = Number(uid);
-      if (used.includes(gid)) for (gid = 999; used.includes(gid);) gid--;
-      h.groups[name] = { gid, members: new Set() };
-    }
-    const createHome = h.os === "rhel" ? !f.M && (!system || !!f.m) : !!(f.m || f["create-home"]);
-    h.addUser(name, {
-      shell: f.s || f.shell || (h.os === "rhel" ? "/bin/bash" : "/bin/sh"),
-      home: f.d || f["home-dir"],
-      groups,
-      uid: uid === undefined ? undefined : Number(uid),
-      gid,
-      gecos: f.c || f.comment || "",
-      createHome,
-    });
-    if (until !== undefined) h.aging(name).expire = accountDay(until);
-    h.syncAccounts();
-    h.authLog(
-      `useradd[${4000 + (U.hash(name) % 900)}]: new user: name=${name}, UID=${h.users[name].uid}, GID=${h.users[name].gid}, home=${h.users[name].home}, shell=${h.users[name].shell}, from=/dev/pts/0`,
-    );
-    return "";
-  };
-  C.usermod = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("usermod") + "\n", code: 1 };
-    const { f, pos } = opts(argv, "sdGglcue", ["shell", "home", "groups", "gid", "login", "comment", "expiredate"]);
-    const h = ctx.host;
-    const name = pos[0];
-    if (!name) return USAGE("usermod", "LOGIN");
-    if (!h.users[name]) return { stdout: "", stderr: `usermod: user '${name}' does not exist\n`, code: 6 };
-    const u = h.users[name];
-    const until = f.e ?? f.expiredate;
-    if (until !== undefined) {
-      if (Number.isNaN(accountDay(until))) return { stdout: "", stderr: `usermod: invalid date '${until}'\n`, code: 3 };
-      h.aging(name).expire = accountDay(until);
-    }
-    if (f.G || f.groups) {
-      const gs = String(f.G || f.groups).split(",");
-      const bad = gs.find((g) => !h.groups[g]);
-      if (bad) return { stdout: "", stderr: `usermod: group '${bad}' does not exist\n`, code: 6 };
-      if (!(f.a || f.append)) for (const g of Object.values(h.groups)) g.members.delete(name);
-      gs.forEach((g) => h.groups[g].members.add(name));
-    }
-    if (f.s || f.shell) u.shell = f.s || f.shell;
-    if (f.c || f.comment) u.gecos = f.c || f.comment;
-    if (f.d || f.home) {
-      u.home = f.d || f.home;
-      if (f.m) h.makeHome(name);
-    }
-    if (f.L || f.lock) u.locked = true;
-    if (f.U || f.unlock) u.locked = false;
-    if (f.l || f.login) {
-      const nn = f.l || f.login;
-      h.users[nn] = u;
-      delete h.users[name];
-    }
-    h.syncAccounts();
-    return "";
-  };
-  C.userdel = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("userdel") + "\n", code: 1 };
-    const { f, pos } = opts(argv);
-    const h = ctx.host;
-    const name = pos[0];
-    if (!name) return USAGE("userdel", "LOGIN");
-    if (!h.users[name]) return { stdout: "", stderr: `userdel: user '${name}' does not exist\n`, code: 6 };
-    if (ctx.shell.stack.some((s) => s.host === h.name && s.user === name))
-      return {
-        stdout: "",
-        stderr: `userdel: user ${name} is currently used by process ${4200 + (U.hash(name) % 99)}\n`,
-        code: 8,
-      };
-    const home = h.users[name].home;
-    delete h.users[name];
-    for (const g of Object.values(h.groups)) g.members.delete(name);
-    if (h.groups[name] && !Object.values(h.users).some((u) => u.gid === h.groups[name].gid)) delete h.groups[name];
-    if ((f.r || f.remove) && ctx.vfs.exists(home)) ctx.vfs.remove(home, true);
-    h.syncAccounts();
-    return (f.r || f.remove) && h.os === "ubuntu"
-      ? { stdout: "", stderr: `userdel: ${name} mail spool (/var/mail/${name}) not found\n`, code: 0 }
-      : "";
-  };
-  C.groupadd = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("groupadd").replace("passwd", "group") + "\n", code: 10 };
-    const { f, pos } = opts(argv, "g", ["gid"]);
-    const h = ctx.host;
-    if (!pos[0]) return USAGE("groupadd", "GROUP");
-    if (h.groups[pos[0]]) return { stdout: "", stderr: `groupadd: group '${pos[0]}' already exists\n`, code: 9 };
-    const taken = (id) => Object.values(h.groups).some((g) => g.gid === id);
-    let gid = Number(f.g ?? f.gid);
-    if (gid >= 0) {
-      if (taken(gid) && !f.o) return { stdout: "", stderr: `groupadd: GID '${gid}' already exists\n`, code: 4 };
-    } else if (f.r || f.system) for (gid = 999; taken(gid);) gid--;
-    else
-      gid =
-        Math.max(
-          999,
-          ...Object.values(h.groups)
-            .filter((g) => g.gid < 60000)
-            .map((g) => g.gid),
-        ) + 1;
-    h.groups[pos[0]] = { gid, members: new Set() };
-    h.syncAccounts();
-    return "";
-  };
-  C.groupdel = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: NO_ROOT("groupdel").replace("passwd", "group") + "\n", code: 10 };
-    const h = ctx.host;
-    if (!argv[0]) return USAGE("groupdel", "GROUP");
-    if (!h.groups[argv[0]]) return { stdout: "", stderr: `groupdel: group '${argv[0]}' does not exist\n`, code: 6 };
-    if (Object.values(h.users).some((u) => u.gid === h.groups[argv[0]].gid))
-      return {
-        stdout: "",
-        stderr: `groupdel: cannot remove the primary group of user '${Object.keys(h.users).find((u) => h.users[u].gid === h.groups[argv[0]].gid)}'\n`,
-        code: 8,
-      };
-    delete h.groups[argv[0]];
-    h.syncAccounts();
-    return "";
-  };
-  C.gpasswd = (argv, ctx) => {
-    if (!root(ctx)) return { stdout: "", stderr: "gpasswd: Permission denied.\n", code: 1 };
-    const h = ctx.host;
-    const [flag, user, group] = argv;
-    if (!group) return { stdout: "", stderr: "Usage: gpasswd [option] GROUP\n", code: 2 };
-    if (!h.groups[group])
-      return { stdout: "", stderr: `gpasswd: group '${group}' does not exist in /etc/group\n`, code: 3 };
-    if (flag === "-a") {
-      h.groups[group].members.add(user);
-      h.syncAccounts();
-      return `Adding user ${user} to group ${group}`;
-    }
-    if (flag === "-d") {
-      h.groups[group].members.delete(user);
-      h.syncAccounts();
-      return `Removing user ${user} from group ${group}`;
-    }
-    return { stdout: "", stderr: "Usage: gpasswd [option] GROUP\n", code: 2 };
-  };
-  C.passwd = (argv, ctx) => {
-    const h = ctx.host;
-    const { f, pos } = opts(argv, "nxwi");
-    const target = pos[0] || ctx.user;
-    if (pos[0] && pos[0] !== ctx.user && !root(ctx))
-      return {
-        stdout: "",
-        stderr: `passwd: You may not view or modify password information for ${pos[0]}.\n`,
-        code: 1,
-      };
-    if (!h.users[target]) return { stdout: "", stderr: `passwd: user '${target}' does not exist\n`, code: 1 };
-    const u = h.users[target];
-    const a = h.aging(target);
-    if (f.S || f.status) {
-      const has = u.password && !u.password.startsWith("!") && u.password !== "*";
-      const [mark, told] = u.locked
-        ? ["L", "Password locked."]
-        : has
-          ? ["P", "Password set, SHA512 crypt."]
-          : ["NP", "Empty password."];
-      const days = `${IG.strftime(h.osPretty.includes("22.04") ? "%m/%d/%Y" : "%F", a.last * 86400e3)} ${a.min} ${a.max} ${a.warn} ${a.inactive === "" ? -1 : a.inactive}`;
-      return h.os === "rhel"
-        ? `${target} ${{ L: "LK", P: "PS" }[mark] || mark} ${days} (${told})`
-        : `${target} ${mark} ${days}`;
-    }
-    if (f.l || f.lock) {
-      if (!root(ctx)) return { stdout: "", stderr: "passwd: Permission denied.\n", code: 1 };
-      u.locked = true;
-      h.syncAccounts();
-      return `passwd: password changed.`;
-    }
-    if (f.u || f.unlock) {
-      if (!root(ctx)) return { stdout: "", stderr: "passwd: Permission denied.\n", code: 1 };
-      u.locked = false;
-      h.syncAccounts();
-      return `passwd: password changed.`;
-    }
-    const limits = { n: "min", x: "max", w: "warn", i: "inactive" };
-    const limit = Object.keys(limits).filter((k) => f[k] !== undefined);
-    if (f.e || f.expire || limit.length) {
-      if (!root(ctx)) return { stdout: "", stderr: "passwd: Permission denied.\n", code: 1 };
-      const wrong = limit.find((k) => !/^-?\d+$/.test(String(f[k])));
-      if (wrong) return { stdout: "", stderr: `passwd: invalid numeric argument '${f[wrong]}'\n`, code: 3 };
-      if (f.e || f.expire) a.last = 0;
-      for (const k of limit) a[limits[k]] = Number(f[k]) < 0 ? (k === "x" ? 99999 : "") : Number(f[k]);
-      h.syncAccounts();
-      return "passwd: password expiry information changed.";
-    }
-    if (ctx.hasStdin && f.stdin) {
-      u.password = "$6$" + U.hex(ctx.stdin, 16) + "$";
-      a.last = U.day(ctx.world.now());
-      h.syncAccounts();
-      return "passwd: password updated successfully";
-    }
-    return {
-      stdout: "",
-      stderr: IG.t(
-        `New password: \nℹ 対話的なパスワード入力は再現できません。echo '{0}:新しいパスワード' | sudo chpasswd を使ってください。\npasswd: Authentication token manipulation error\npasswd: password unchanged\n`,
-        { 0: target },
-      ),
-      code: 10,
-    };
-  };
-  C.chpasswd = (argv, ctx) => {
-    if (!root(ctx))
-      return {
-        stdout: "",
-        stderr:
-          "chpasswd: (user operator) pam_chauthtok() failed, error:\nAuthentication token manipulation error\nchpasswd: (line 1, user operator) password not changed\n",
-        code: 1,
-      };
-    const h = ctx.host;
-    const o = out();
-    lines(ctx.stdin).forEach((l, i) => {
-      const [u, p] = l.split(":");
-      if (!h.users[u]) {
-        o.e(`chpasswd: (line ${i + 1}, user ${u}) password not changed`);
-        return;
-      }
-      h.users[u].password = "$6$" + U.hex(u + p, 16) + "$" + U.hex(p + u, 43);
-      h.aging(u).last = U.day(ctx.world.now());
-    });
-    h.syncAccounts();
-    return o.r();
-  };
-  /** A day as chage -E, chage -d and usermod -e take it: a date, or days since 1970; -1 and nothing are no day. */
-  const accountDay = (text) => {
-    const t = String(text).trim();
-    if (t === "" || t === "-1") return "";
-    if (/^\d+$/.test(t)) return Number(t);
-    const at = /^\d{4}-\d\d?-\d\d?$/.test(t) ? IG.parseDate(t.replace(/-(\d)(?=-|$)/g, "-0$1"), 0) : NaN;
-    return isNaN(at) ? NaN : U.day(at);
-  };
-  C.chage = (argv, ctx) => {
-    const h = ctx.host;
-    const long = { lastday: "d", expiredate: "E", inactive: "I", mindays: "m", maxdays: "M", warndays: "W" };
-    const { f, pos } = opts(argv, "MmWEId", Object.keys(long));
-    for (const [name, short] of Object.entries(long)) if (f[name] !== undefined) f[short] = f[name];
-    const u = pos[0];
-    if (!u) return USAGE("chage", "LOGIN");
-    if (!h.users[u]) return { stdout: "", stderr: `chage: user '${u}' does not exist in /etc/passwd\n`, code: 1 };
-    const a = h.aging(u);
-    if (f.l || f.list) {
-      if (!root(ctx) && u !== ctx.user) return { stdout: "", stderr: "chage: Permission denied.\n", code: 1 };
-      const day = (n) => IG.strftime("%b %d, %Y", n * 86400e3);
-      const must = a.last === 0 ? "password must be changed" : "";
-      const ends = a.max < 10000 ? a.last + a.max : null;
-      return [
-        `Last password change\t\t\t\t\t: ${must || day(a.last)}`,
-        `Password expires\t\t\t\t\t: ${must || (ends === null ? "never" : day(ends))}`,
-        `Password inactive\t\t\t\t\t: ${must || (ends === null || a.inactive === "" ? "never" : day(ends + a.inactive))}`,
-        `Account expires\t\t\t\t\t\t: ${a.expire === "" ? "never" : day(a.expire)}`,
-        `Minimum number of days between password change\t\t: ${a.min}`,
-        `Maximum number of days between password change\t\t: ${a.max}`,
-        `Number of days of warning before password expires\t: ${a.warn}`,
-      ].join("\n");
-    }
-    if (!root(ctx)) return { stdout: "", stderr: "chage: Permission denied.\n", code: 1 };
-    const next = Object.assign({}, a);
-    for (const [k, field] of [
-      ["d", "last"],
-      ["E", "expire"],
-    ])
-      if (f[k] !== undefined) {
-        const n = accountDay(f[k] === true ? "x" : f[k]);
-        if (typeof n === "number" && isNaN(n))
-          return { stdout: "", stderr: `chage: invalid date '${f[k]}'\n`, code: 2 };
-        next[field] = n;
-      }
-    for (const [k, field, none] of [
-      ["m", "min", 0],
-      ["M", "max", 99999],
-      ["W", "warn", 7],
-      ["I", "inactive", ""],
-    ])
-      if (f[k] !== undefined) {
-        if (!/^-?\d+$/.test(String(f[k])))
-          return { stdout: "", stderr: `chage: invalid numeric argument '${f[k]}'\n`, code: 2 };
-        next[field] = Number(f[k]) < 0 ? none : Number(f[k]);
-      }
-    h.users[u].aging = next;
-    h.syncAccounts();
-    return "";
-  };
   C.getent = (argv, ctx) => {
     const [db, key] = argv;
     const v = ctx.vfs;
@@ -615,96 +126,49 @@
     const h = ctx.host;
     const res = [];
     const now = ctx.world.now();
-    if (ctx.inside) {
-      // docker exec -it web sh: a process beside the container's own; with docker run -it the shell is process 1
-      ctx.shell.stack.forEach((s, i) => {
-        if (s.inside === h && s.shell && !s.main)
-          res.push({
-            pid: 30 + i * 7,
-            ppid: 0,
-            user: s.user,
-            cmd: s.shell,
-            tty: "pts/0",
-            stat: "Ss",
-            start: IG.strftime("%R", now),
-          });
-      });
+    const sh = ctx.shell;
+    const line = sh.line();
+    // bash -c "ps": the last command takes the place of the shell
+    if (sh.interp.tail && sh.interp.tail === sh.interp.current) line.pop();
+    // docker run -it: the shell is process 1 of the container, which lists it itself
+    let last = ctx.inside ? 0 : h.pids.ssh || h.pids.sshd || 812;
+    const jobs = sh.allJobs().filter((j) => !j.done && j.host === h.name);
+    let front = false; // in front of the terminal: what the last interactive shell has started
+    for (const p of line) {
+      const known = (ctx.inside && p.pid === 1) || jobs.some((j) => j.pid === p.pid);
+      const age = p.login || p.pts === "?" ? 600e3 : 0;
+      if (!known) res.push({ pid: p.pid, ppid: last, user: p.user, cmd: p.cmd, tty: ctx.inside ? terminal(ctx) : p.pts, stat: `S${p.login || p.cmd.endsWith("[priv]") ? "s" : ""}${front && !sh.job ? "+" : ""}`, start: IG.strftime("%R", now - age), nice: p.sched ? p.sched.nice : undefined }); // prettier-ignore
+      last = p.pid;
+      front = front || (!!p.shell && p === line.findLast((x) => x.shell && !x.script));
     }
-    ctx.shell.stack.forEach((s, i) => {
-      if (s.host !== h.name) return;
-      const base = 4200 + i * 11;
-      if (!s.via)
-        res.push({
-          pid: base,
-          ppid: h.pids.ssh || h.pids.sshd || 812,
-          user: "root",
-          cmd: `sshd: ${s.user} [priv]`,
-          tty: "?",
-          stat: "Ss",
-          start: IG.strftime("%R", now - 600e3),
-        });
-      if (!s.via)
-        res.push({
-          pid: base + 1,
-          ppid: base,
-          user: s.user,
-          cmd: `sshd: ${s.user}@pts/${i}`,
-          tty: "?",
-          stat: "S",
-          start: IG.strftime("%R", now - 600e3),
-        });
-      if (s.via)
-        res.push({
-          pid: base,
-          ppid: base - 9,
-          user: "root",
-          cmd: s.via === "sudo" ? `sudo -i` : "su -",
-          tty: `pts/${i}`,
-          stat: "S",
-          start: IG.strftime("%R", now - 60e3),
-        });
-      res.push({
-        pid: base + 2,
-        ppid: s.via ? base : base + 1,
-        user: s.user,
-        cmd: "-bash",
-        tty: `pts/${i}`,
-        stat: "Ss",
-        start: IG.strftime("%R", now - 600e3),
-      });
-    });
-    for (const j of ctx.shell.jobs.filter((x) => !x.done && x.host === h.name))
+    for (const j of jobs)
       res.push({
         pid: j.pid,
-        ppid: ctx.inside ? 1 : 4202 + (j.depth - 1) * 11,
+        ppid: j.parent,
         user: j.user,
         cmd: j.proc,
-        tty: `pts/${j.depth - 1}`,
+        tty: ctx.inside ? terminal(ctx) : j.tty,
         stat: j.stopped ? "T" : "S",
         start: IG.strftime("%R", j.started),
       });
-    return res;
+    return { list: res, parent: last };
   }
   // the terminal of the shell: pts/0, pts/1 … a container has its own, and none without docker exec -t
   const terminal = (ctx) =>
-    ctx.inside
-      ? ctx.shell.stack.some((s) => s.inside === ctx.inside && s.tty)
-        ? "pts/0"
-        : "?"
-      : `pts/${ctx.shell.stack.length - 1}`;
-  function allProcs(ctx, self = "ps") {
-    const sp = sessionProcs(ctx).map((p) => Object.assign({ cpu: 0, mem: 0.1, vsz: 8900, rss: 5400, time: "0:00" }, p));
-    const me =
-      Math.max(36, ...sp.map((p) => p.pid)) + (ctx.inside ? 1 + (Math.floor(ctx.world.now() / 1000) % 40) : 40);
-    return ctx.host.processes(
+    !ctx.inside ? ctx.shell.pts : ctx.shell.stack.some((s) => s.inside === ctx.inside && s.tty) ? "pts/0" : "?";
+  function allProcs(ctx, self = [ctx.name, ...ctx.argv].join(" ")) {
+    const { list, parent } = sessionProcs(ctx);
+    const sp = list.map((p) => Object.assign({ cpu: 0, mem: 0.1, vsz: 8900, rss: 5400, time: "0:00" }, p));
+    const all = ctx.host.processes(
       sp.concat([
         {
-          pid: me,
-          ppid: sp[sp.length - 1] ? sp[sp.length - 1].pid : ctx.inside ? 0 : 1,
+          pid: ctx.pid,
+          ppid: parent,
           user: ctx.user,
           cmd: self,
           tty: terminal(ctx),
-          stat: terminal(ctx) === "?" ? "Rs" : "R+",
+          stat: terminal(ctx) === "?" ? "Rs" : ctx.shell.job ? "R" : "R+",
+          nice: IG.ownSched(ctx).nice,
           start: IG.strftime("%R", ctx.world.now()),
           cpu: 0,
           mem: 0,
@@ -714,6 +178,11 @@
         },
       ]),
     );
+    return all.map((p) => {
+      const nice = p.nice ?? IG.schedOf(ctx.host, p.pid).nice;
+      const mark = nice > 0 ? "N" : nice < 0 ? "<" : "";
+      return { ...p, nice, stat: mark ? String(p.stat).replace(/^./, (c) => c + mark) : p.stat };
+    });
   }
   IG.allProcs = allProcs;
   const COLS = {
@@ -736,9 +205,9 @@
     "args": ["COMMAND", (p) => p.cmd, 0],
     "comm": ["COMMAND", (p) => p.cmd.replace(/^-/, "").split(/[\s:]/)[0].split("/").pop(), -15],
     "etime": ["ELAPSED", () => "12-03:22:10", 11],
-    "nice": ["NI", () => "0", 3],
-    "ni": ["NI", () => "0", 3],
-    "pri": ["PRI", () => "19", 3],
+    "nice": ["NI", (p) => String(p.nice), 3],
+    "ni": ["NI", (p) => String(p.nice), 3],
+    "pri": ["PRI", (p) => String(19 - p.nice), 3],
   };
   C.ps = (argv, ctx) => {
     const a = argv.join(" ");
@@ -889,7 +358,7 @@
   IG.memInfo = memInfo;
   C.top = (argv, ctx) => {
     const h = ctx.host;
-    const procs = allProcs(ctx, "top").sort((a, b) => b.cpu - a.cpu || b.mem - a.mem);
+    const procs = allProcs(ctx).sort((a, b) => b.cpu - a.cpu || b.mem - a.mem);
     const m = memInfo(h);
     const load = h.loadavg();
     const cpuSum = Math.min(100, procs.reduce((s, p) => s + p.cpu, 0) / h.cpus);
@@ -899,7 +368,7 @@
       .slice(0, argv.includes("-b") ? procs.length : 20)
       .map(
         (p) =>
-          `${String(p.pid).padStart(7)} ${p.user.slice(0, 8).padEnd(8)}  20   0 ${String(p.vsz).padStart(7)} ${String(p.rss).padStart(6)} ${String(Math.round(p.rss / 3)).padStart(6)} ${p.stat[0]} ${p.cpu.toFixed(1).padStart(5)} ${p.mem.toFixed(1).padStart(5)} ${("  " + p.time + ".12").slice(-9)} ${p.cmd.replace(/^-/, "").split(/\s/)[0].split("/").pop().replace(/:$/, "")}`,
+          `${String(p.pid).padStart(7)} ${p.user.slice(0, 8).padEnd(8)}  ${String(20 + p.nice).padStart(2)} ${String(p.nice).padStart(3)} ${String(p.vsz).padStart(7)} ${String(p.rss).padStart(6)} ${String(Math.round(p.rss / 3)).padStart(6)} ${p.stat[0]} ${p.cpu.toFixed(1).padStart(5)} ${p.mem.toFixed(1).padStart(5)} ${("  " + p.time + ".12").slice(-9)} ${p.cmd.replace(/^-/, "").split(/\s/)[0].split("/").pop().replace(/:$/, "")}`,
       );
     const note = argv.includes("-b")
       ? ""
@@ -1002,7 +471,7 @@
       h.extraProcs.splice(idx, 1);
       return null;
     }
-    const job = ctx.shell.jobs.find((j) => j.pid === pid);
+    const job = ctx.shell.allJobs().find((j) => j.pid === pid);
     if (job) {
       job.signal(sig);
       return null;
@@ -1010,6 +479,9 @@
     if (/bash|sshd: /.test(p.cmd)) return null;
     return null;
   }
+  /** TERM, SIGTERM or 15 as "TERM"; null for no signal at all. */
+  IG.signalOf = (text) => parseSig(String(text)) || null;
+  IG.signalNumber = (name) => SIGS.indexOf(name) + 1;
   function parseSig(a) {
     if (!a) return "TERM";
     const s = a.replace(/^-/, "").replace(/^s\s*/, "").replace(/^SIG/i, "").toUpperCase();
@@ -1017,7 +489,7 @@
     return SIGS.includes(s) ? s : null;
   }
   // chroot /host in the container of `oc debug node/…` and `kubectl debug node/…`: a shell on the node itself
-  C.chroot = (argv, ctx) => {
+  C.chroot = function* (argv, ctx) {
     const say = (text, code) => ({ stdout: "", stderr: `chroot: ${text}\n`, code });
     const [dir, ...words] = argv.filter(
       (a, i) => !(a[0] === "-" && i < argv.length - 1 && !argv[i + 1].startsWith("/")),
@@ -1035,7 +507,7 @@
     sh.enter({ host: m.host.name, machine: m.host, user: "root", cwd: "/", prev: undefined, via: "chroot" });
     if (!words.length || IG.inside.isShell(words)) return "";
     try {
-      return { stdout: "", stderr: "", code: sh.invoke(words, ctx.io) };
+      return { stdout: "", stderr: "", code: yield* sh.invoking(words, ctx.io) };
     } finally {
       sh.leave();
     }
@@ -1180,7 +652,7 @@
     return o.r();
   };
   C.pstree = (argv, ctx) => {
-    const ps = allProcs(ctx, "pstree");
+    const ps = allProcs(ctx);
     const name = (p) =>
       p.cmd.replace(/^-/, "").split(/[\s:]/)[0].split("/").pop() + (argv.includes("-p") ? `(${p.pid})` : "");
     const kids = (pid) => ps.filter((p) => p.ppid === pid && p.pid !== pid);
@@ -1194,98 +666,6 @@
     const rootp = ps.find((p) => p.pid === 1);
     walk(rootp, "", true, true);
     return join(outl);
-  };
-  C.nice = (argv, ctx) => {
-    let n = 10,
-      i = 0;
-    if (argv[0] === "-n") {
-      n = Number(argv[1]);
-      i = 2;
-    } else if (/^-\d+$/.test(argv[0] || "")) {
-      n = Number(argv[0].slice(1));
-      i = 1;
-    } else if (/^--adjustment=/.test(argv[0] || "")) {
-      n = Number(argv[0].split("=")[1]);
-      i = 1;
-    }
-    if (!argv[i]) return "0";
-    if (n < 0 && !root(ctx))
-      return Object.assign(
-        { stderr: "nice: cannot set niceness: Permission denied\n" },
-        { stdout: "", code: ctx.shell.invoke(argv.slice(i), ctx.io) },
-      );
-    return { stdout: "", stderr: "", code: ctx.shell.invoke(argv.slice(i), ctx.io) };
-  };
-  C.renice = (argv, ctx) => {
-    const { f, pos } = opts(argv, "npgu");
-    const n = Number(f.n ?? pos.shift());
-    const pids = [f.p].concat(pos).filter(Boolean);
-    const o = out();
-    for (const p of pids) {
-      const pr = allProcs(ctx).find((x) => x.pid === Number(p));
-      if (!pr) {
-        o.e(`renice: failed to get priority for ${p} (process ID): No such process`);
-        continue;
-      }
-      if ((n < 0 || pr.user !== ctx.user) && !root(ctx)) {
-        o.e(`renice: failed to set priority for ${p} (process ID): Permission denied`);
-        continue;
-      }
-      o.o(`${p} (process ID) old priority 0, new priority ${n}\n`);
-    }
-    return o.r();
-  };
-  C.nohup = (argv, ctx) => {
-    if (!argv.length)
-      return { stdout: "", stderr: "nohup: missing operand\nTry 'nohup --help' for more information.\n", code: 125 };
-    if (ctx.shell.job) ctx.shell.job.nohup = true;
-    const [was1, was2] = [ctx.io.fd[1], ctx.io.fd[2]];
-    const [term1, term2] = [was1, was2].map((s) => !!(s && s.term));
-    let one = was1;
-    if (term1) {
-      one = ctx.shell.openFile("nohup.out", true);
-      if (one.error) return { stdout: "", stderr: one.error.replace(/^bash/, "nohup"), code: 125 };
-      ctx.vfs.chmod(one.file, 0o600);
-      ctx.err("nohup: ignoring input and appending output to 'nohup.out'\n");
-    } else if (term2) ctx.err("nohup: ignoring input and redirecting stderr to stdout\n");
-    else ctx.err("nohup: ignoring input\n");
-    const fd = { ...ctx.io.fd, 1: one, 2: term2 ? one : was2 };
-    return { stdout: "", stderr: "", code: ctx.shell.invoke(argv, { stdin: IG.bash.mkIn(""), fd }) };
-  };
-  C.timeout = (argv, ctx) => {
-    const args = argv.slice();
-    let kill = false;
-    while (/^-/.test(args[0] || "")) {
-      const a = args.shift();
-      if (/^(-s|--signal)$/.test(a)) kill = parseSig(args.shift()) === "KILL";
-      else if (/^(-s|--signal=)./.test(a)) kill = parseSig(a.replace(/^(-s|--signal=)/, "")) === "KILL";
-      else if (/^(-k|--kill-after)$/.test(a)) args.shift();
-    }
-    const dur = args.shift();
-    if (!dur || !args.length)
-      return {
-        stdout: "",
-        stderr: "timeout: missing operand\nTry 'timeout --help' for more information.\n",
-        code: 125,
-      };
-    const ms = IG.duration(dur);
-    if (ms === null)
-      return {
-        stdout: "",
-        stderr: `timeout: invalid time interval ‘${dur}’\nTry 'timeout --help' for more information.\n`,
-        code: 125,
-      };
-    const sh = ctx.shell;
-    const before = sh.deadline;
-    if (ms) sh.deadline = Math.min(before, sh.time() + ms);
-    try {
-      return { stdout: "", stderr: "", code: sh.invoke(args, ctx.io) };
-    } catch (e) {
-      if (!(e instanceof IG.bash.Flow && e.kind === "timeout") || sh.deadline === before) throw e;
-      return { stdout: "", stderr: "", code: kill ? 137 : 124 };
-    } finally {
-      sh.deadline = before;
-    }
   };
   C.watch = (argv, ctx) => {
     let i = 0,
@@ -1312,9 +692,10 @@
       code: 0,
     };
   };
-  C.time = (argv, ctx) => {
+  C.time = function* (argv, ctx) {
     const from = ctx.shell.time();
-    const code = argv.length ? ctx.shell.invoke(argv, ctx.io) : 0;
+    const no = IG.notStarted(ctx, `time: cannot run ${argv[0]}`);
+    const code = argv.length ? yield* ctx.shell.launch(argv, ctx.io, no, { by: ["time", ...argv] }) : 0;
     return { stdout: "", stderr: ctx.shell.timing(ctx.shell.time() - from), code };
   };
   C.lsof = (argv, ctx) => {
@@ -2536,8 +1917,6 @@
       fw.services = fw.perm.services.slice();
     }
     const bad = IG.storageBoot ? IG.storageBoot(h) : [];
-    const sh = ctx.shell;
-    while (sh.stack.length > 1 && sh.frame.host === h.name) sh.stack.pop();
     ctx.world.reconcile();
     ctx.world.emit(`${h.hostname} rebooted`, "WARN");
     const warn = bad.length
@@ -2546,11 +1925,7 @@
           { 0: bad.join(", ") },
         )
       : "";
-    return {
-      stdout: `Connection to ${h.name} closed by remote host.\nConnection to ${h.name} closed.\n`,
-      stderr: warn,
-      code: 0,
-    };
+    ctx.shell.cutOff(`Connection to ${h.name} closed by remote host.\nConnection to ${h.name} closed.\n${warn}`);
   };
   C.shutdown = (argv, ctx) =>
     argv.includes("-r")
@@ -2598,7 +1973,31 @@
     }
     return null;
   }
-  C.crontab = (argv, ctx) => {
+  /* The editor of somebody who has no $EDITOR: Ubuntu's crontab asks once (sensible-editor), and select-editor again.
+   * The answer stands in ~/.selected_editor. */
+  const EDITORS = ["/bin/nano", "/usr/bin/vim.basic", "/usr/bin/vim.tiny", "/bin/ed"];
+  function* chosenEditor(ctx, again = false) {
+    const file = `${ctx.env.HOME || ctx.host.users[ctx.user].home}/.selected_editor`;
+    const [, known] = /SELECTED_EDITOR="?([^"\n]*)/.exec(ctx.vfs.read(file) || "") || [];
+    if ((known && !again) || !ctx.io.stdin.tty) return known || "nano";
+    const list = EDITORS.map((e, k) => `  ${k + 1}. ${e}${k ? "" : "        <---- easiest"}\n`).join("");
+    ctx.out(`\nSelect an editor.  To change later, run 'select-editor'.\n${list}\n`);
+    for (;;) {
+      const typed = yield* ctx.ask(`Choose 1-${EDITORS.length} [1]: `);
+      const editor = EDITORS[(typeof typed === "string" && typed.trim() ? Number(typed) : 1) - 1];
+      if (!editor) continue;
+      ctx.vfs.write(file, `# Generated by /usr/bin/select-editor\nSELECTED_EDITOR="${editor}"\n`, {
+        owner: ctx.user,
+        group: ctx.group,
+      });
+      return editor;
+    }
+  }
+  C["select-editor"] = function* (argv, ctx) {
+    yield* chosenEditor(ctx, true);
+    return "";
+  };
+  C.crontab = function* (argv, ctx) {
     const h = ctx.host;
     const uIdx = argv.indexOf("-u");
     const user = uIdx >= 0 ? argv[uIdx + 1] : ctx.user;
@@ -2624,31 +2023,38 @@
       return "";
     }
     if (flags.includes("-e")) {
-      const tmp = `/tmp/crontab.${U.hex(String(ctx.world.now()), 6)}/crontab`;
-      fs.write(
-        tmp,
-        fs.read(path) || "# Edit this file to introduce tasks to be run by cron.\n#\n# m h  dom mon dow   command\n",
-        { mkdirs: true, owner: ctx.user, mode: 0o600 },
-      );
-      ctx.editor({
-        path: tmp,
-        host: h.name,
-        readonly: false,
-        onSave: (text) => {
-          const r = install(text);
-          return r.code
-            ? {
-                out: r.stderr.trim() + IG.t("\nℹ 誤りのため反映されていません。crontab -e で修正してください。"),
-                err: true,
-              }
-            : { out: "crontab: installing new crontab" };
-        },
-      });
-      return {
-        stdout: "",
-        stderr: h.os === "ubuntu" && !fs.exists(path) ? "no crontab for " + user + " - using an empty one\n" : "",
-        code: 0,
-      };
+      const debian = h.os !== "rhel";
+      const tmp = `/tmp/crontab.${U.hex(String(ctx.world.now()), 6)}${debian ? "/crontab" : ""}`;
+      const none = debian
+        ? "# Edit this file to introduce tasks to be run by cron.\n#\n# m h  dom mon dow   command\n"
+        : "";
+      const before = fs.read(path) || none;
+      if (!fs.exists(path)) ctx.err(`no crontab for ${user} - using an empty one\n`);
+      fs.write(tmp, before, { mkdirs: true, owner: ctx.user, mode: 0o600 });
+      const away = () => fs.remove(debian ? VFS.parent(tmp) : tmp, true);
+      const usual = debian && !ctx.env.VISUAL && !ctx.env.EDITOR ? yield* chosenEditor(ctx) : undefined;
+      for (;;) {
+        yield* ctx.editor(tmp, undefined, usual);
+        const now = fs.read(tmp) || "";
+        if (now === before) {
+          ctx.err(debian ? "No modification made\n" : "crontab: no changes made to crontab\n");
+          away();
+          return "";
+        }
+        ctx.err("crontab: installing new crontab\n");
+        const r = install(now);
+        if (!r.code) {
+          away();
+          return r;
+        }
+        ctx.err(r.stderr);
+        for (let answer = ""; answer !== "y";) {
+          const typed = yield* ctx.ask(`Do you want to retry the same edit? ${debian ? "(y/n)" : "(Y/N)"} `);
+          answer = typeof typed === "string" ? typed.trim().charAt(0).toLowerCase() : "n";
+          if (answer === "n") return { stdout: "", stderr: `crontab: edits left in ${tmp}\n`, code: 1 };
+          if (answer !== "y") ctx.err("Enter Y or N\n");
+        }
+      }
     }
     if (file) {
       const t = file === "-" ? ctx.stdin : fs.read(ctx.resolve(file));
@@ -3154,439 +2560,6 @@
     };
   };
 
-  /* ================================================================ archives */
-  const TAR = "SIMTAR\n",
-    GZ = "\x1f\x8bSIMGZ\n",
-    ZIP = "PK\x03\x04SIM\n",
-    XZ = "\xfd7zXZSIM\n",
-    BZ = "BZhSIM\n",
-    ZS = "\x28\xb5\x2f\xfdSIM\n";
-  // compressors share one implementation; the marker tells the formats apart (file, tar auto-detect)
-  const ZK = {
-    gzip: { ext: ".gz", mark: GZ, ratio: 0.28 },
-    xz: { ext: ".xz", mark: XZ, ratio: 0.22 },
-    bzip2: { ext: ".bz2", mark: BZ, ratio: 0.25 },
-    zstd: { ext: ".zst", mark: ZS, ratio: 0.24 },
-  };
-  IG.compressMarks = { gzip: GZ, xz: XZ, bzip2: BZ };
-  /** What a tar archive holds, for docker (ADD, cp, load, import): a list of {path, type, content, mode, …}, or null. */
-  IG.archives = {
-    read(content) {
-      let raw = String(content || "");
-      const mark = Object.values(ZK).find((k) => raw.startsWith(k.mark));
-      if (mark) raw = raw.slice(mark.mark.length);
-      return raw.startsWith(TAR) ? JSON.parse(raw.slice(TAR.length)) : null;
-    },
-    write: (entries) => TAR + JSON.stringify(entries),
-    size: (entries) => Math.round(sizeOfEntries(entries) * 1.02) + 10240,
-  };
-  function pack(ctx, paths, opt = {}) {
-    const fs = ctx.vfs;
-    const entries = [];
-    const errs = [];
-    for (const p of paths) {
-      const abs = ctx.resolve(p);
-      if (!fs.lexists(abs)) {
-        errs.push(p);
-        continue;
-      }
-      const rel = p.replace(/^\/+/, "").replace(/\/$/, "");
-      const add = (a, r) => {
-        if (opt.exclude && opt.exclude.some((re) => re.test(VFS.base(a)) || re.test(r))) return;
-        const n = fs.lnode(a);
-        if (n.type === "f" && !ctx.shell.canRead(a)) {
-          errs.push(`${r}: Cannot open: Permission denied`);
-          return;
-        }
-        entries.push({
-          path: r + (n.type === "d" ? "/" : ""),
-          type: n.type,
-          content: n.type === "f" ? n.content : undefined,
-          size: n.type === "f" ? n.size : undefined,
-          target: n.target,
-          mode: n.mode,
-          owner: n.owner,
-          group: n.group,
-          mtime: n.mtime,
-        });
-        if (n.type === "d") for (const k of fs.children(a)) add(k.path, r + "/" + k.name);
-      };
-      add(abs, rel);
-    }
-    return { entries, errs, leading: paths.some((p) => p.startsWith("/")) };
-  }
-  function unpack(ctx, entries, dest, opt = {}) {
-    const fs = ctx.vfs;
-    for (const e of entries) {
-      const p = VFS.norm(e.path, dest);
-      if (e.type === "d") {
-        fs.mkdirp(p, {
-          owner: opt.keepOwner ? e.owner : ctx.user,
-          group: opt.keepOwner ? e.group : ctx.host.primaryGroup(ctx.user),
-          mode: e.mode,
-        });
-        continue;
-      }
-      if (!fs.isDir(VFS.parent(p)))
-        fs.mkdirp(VFS.parent(p), { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
-      if (e.type === "l") {
-        if (fs.lexists(p)) fs.remove(p);
-        fs.symlink(e.target, p, { owner: ctx.user });
-        continue;
-      }
-      fs.write(p, e.content || "", {
-        owner: opt.keepOwner ? e.owner : ctx.user,
-        group: opt.keepOwner ? e.group : ctx.host.primaryGroup(ctx.user),
-        mode: e.mode,
-        size: e.size,
-        mtime: e.mtime,
-      });
-    }
-  }
-  function sizeOfEntries(es) {
-    return es.reduce((s, e) => s + (e.size ?? (e.content || "").length), 0);
-  }
-  C.tar = (argv, ctx) => {
-    const o = out();
-    const a = argv.slice();
-    if (a[0] && !a[0].startsWith("-") && /^[cxtrufzjJvpCO]+$/.test(a[0])) a[0] = "-" + a[0];
-    let mode = null,
-      file = null,
-      /** @type {boolean | string} */
-      gz = false,
-      verbose = false,
-      dir = null;
-    const files = [],
-      excl = [];
-    let keepOwner = false,
-      strip = 0;
-    for (let i = 0; i < a.length; i++) {
-      const x = a[i];
-      if (/^--exclude=/.test(x)) {
-        excl.push(IG.bash.globRe(x.slice(10)));
-        continue;
-      }
-      if (x === "--exclude") {
-        excl.push(IG.bash.globRe(a[++i]));
-        continue;
-      }
-      if (/^--strip-components=/.test(x)) {
-        strip = Number(x.split("=")[1]);
-        continue;
-      }
-      if (x === "--same-owner" || x === "-p") {
-        keepOwner = true;
-        continue;
-      }
-      if (x === "-C" || x === "--directory") {
-        dir = a[++i];
-        continue;
-      }
-      if (/^--directory=/.test(x)) {
-        dir = x.split("=")[1];
-        continue;
-      }
-      if (x === "--gzip" || x === "-z") {
-        gz = true;
-        continue;
-      }
-      if (x === "--xz") {
-        gz = XZ;
-        continue;
-      }
-      if (x === "--bzip2") {
-        gz = BZ;
-        continue;
-      }
-      if (x === "--zstd") {
-        gz = ZS;
-        continue;
-      }
-      if (/^-[a-zA-Z]+$/.test(x)) {
-        for (let k = 1; k < x.length; k++) {
-          const ch = x[k];
-          if ("cxtru".includes(ch)) mode = ch;
-          else if (ch === "z") gz = true;
-          else if (ch === "j") gz = BZ;
-          else if (ch === "J") gz = XZ;
-          else if (ch === "v") verbose = true;
-          else if (ch === "p") keepOwner = true;
-          else if (ch === "f") {
-            file = x.slice(k + 1) || a[++i];
-            break;
-          } else if (ch === "C") {
-            dir = a[++i];
-            break;
-          }
-        }
-        continue;
-      }
-      files.push(x);
-    }
-    if (!mode) {
-      o.e(
-        "tar: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options\nTry 'tar --help' or 'tar --usage' for more information.",
-        2,
-      );
-      return o.r();
-    }
-    const fs = ctx.vfs;
-    const base = dir ? ctx.resolve(dir) : ctx.cwd;
-    if (mode === "c") {
-      if (!files.length) {
-        o.e(
-          "tar: Cowardly refusing to create an empty archive\nTry 'tar --help' or 'tar --usage' for more information.",
-          2,
-        );
-        return o.r();
-      }
-      const sub = Object.assign({}, ctx, { resolve: (p) => VFS.norm(p, base, ctx.shell.home()) });
-      const r = pack(sub, files, { exclude: excl });
-      if (r.leading) o.e("tar: Removing leading `/' from member names", 0);
-      for (const e of r.errs)
-        o.e(e.includes(":") ? `tar: ${e}` : `tar: ${e}: Cannot stat: No such file or directory`, 2);
-      if (verbose) for (const e of r.entries) o.o(e.path + "\n");
-      let data = TAR + JSON.stringify(r.entries);
-      if (gz) data = (gz === true ? GZ : gz) + data;
-      const size = Math.round(sizeOfEntries(r.entries) * (gz ? 0.3 : 1.02)) + 10240;
-      if (!file || file === "-") {
-        o.o(data);
-      } else {
-        const p = ctx.resolve(file);
-        const why = IG.cannotWrite(ctx, p);
-        if (why) {
-          o.e(`tar: ${file}: Cannot open: ${why}\ntar: Error is not recoverable: exiting now`, 2);
-          return o.r();
-        }
-        fs.write(p, data, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), size });
-      }
-      if (r.errs.length) o.e("tar: Exiting with failure status due to previous errors", 2);
-      return o.r();
-    }
-    let raw;
-    if (!file || file === "-") raw = ctx.stdin;
-    else {
-      const p = ctx.resolve(file);
-      if (!fs.exists(p)) {
-        o.e(`tar: ${file}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`, 2);
-        return o.r();
-      }
-      if (!ctx.shell.canRead(p)) {
-        o.e(`tar: ${file}: Cannot open: Permission denied\ntar: Error is not recoverable: exiting now`, 2);
-        return o.r();
-      }
-      if (fs.isDir(p)) {
-        o.e(
-          `tar: ${file}: Cannot read: Is a directory\ntar: At beginning of tape, quitting now\ntar: Error is not recoverable: exiting now`,
-          2,
-        );
-        return o.r();
-      }
-      raw = fs.read(p);
-    }
-    const zm = [GZ, XZ, BZ, ZS].find((m) => raw.startsWith(m));
-    if (zm) raw = raw.slice(zm.length);
-    else if (gz) {
-      o.e(
-        "gzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now",
-        2,
-      );
-      return o.r();
-    }
-    if (!raw.startsWith(TAR)) {
-      o.e("tar: This does not look like a tar archive\ntar: Exiting with failure status due to previous errors", 2);
-      return o.r();
-    }
-    let entries = JSON.parse(raw.slice(TAR.length));
-    if (files.length)
-      entries = entries.filter((e) =>
-        files.some((f) => e.path === f || e.path.startsWith(f.replace(/\/$/, "") + "/") || e.path === f + "/"),
-      );
-    if (strip)
-      entries = entries
-        .map((e) => Object.assign({}, e, { path: e.path.split("/").slice(strip).join("/") }))
-        .filter((e) => e.path && e.path !== "/");
-    if (mode === "t") {
-      for (const e of entries)
-        o.o(
-          verbose
-            ? `${IG.modeStr({ type: e.type, mode: e.mode })} ${e.owner}/${e.group} ${String(e.size ?? (e.content || "").length).padStart(8)} ${IG.strftime("%F %R", e.mtime)} ${e.path}${e.type === "l" ? " -> " + e.target : ""}\n`
-            : e.path + "\n",
-        );
-      return o.r();
-    }
-    if (mode === "x") {
-      if (!ctx.shell.canWrite(base + "/.probe")) {
-        o.e(
-          `tar: ${entries[0] ? entries[0].path : "."}: Cannot mkdir: Permission denied\ntar: Exiting with failure status due to previous errors`,
-          2,
-        );
-        return o.r();
-      }
-      unpack(ctx, entries, base, { keepOwner: (keepOwner && root(ctx)) || root(ctx) });
-      if (verbose) for (const e of entries) o.o(e.path + "\n");
-      ctx.world.reconcile();
-    }
-    return o.r();
-  };
-  function gzipCmd(decompress, tool = "gzip") {
-    const K = ZK[tool],
-      GZm = K.mark;
-    return (argv, ctx) => {
-      const { f, pos } = opts(argv);
-      const o = out();
-      const dec = decompress || f.d || f.decompress;
-      const fs = ctx.vfs;
-      if (!pos.length) {
-        const t = ctx.stdin;
-        if (dec) {
-          if (!t.startsWith(GZm)) {
-            o.e(`${tool}: stdin: ${tool === "gzip" ? "not in gzip format" : "File format not recognized"}`, 1);
-            return o.r();
-          }
-          o.o(t.slice(GZm.length));
-        } else o.o(GZm + t);
-        return o.r();
-      }
-      for (const name of pos) {
-        const p = ctx.resolve(name);
-        if (!fs.exists(p)) {
-          o.e(`${tool}: ${name}: No such file or directory`);
-          continue;
-        }
-        if (fs.isDir(p)) {
-          o.e(`${tool}: ${name} is a directory -- ignored`, 2);
-          continue;
-        }
-        const n = fs.node(p);
-        if (f.l) {
-          const orig = n.content.startsWith(GZm) ? n.content.length - GZm.length : 0;
-          o.o(
-            `         compressed        uncompressed  ratio uncompressed_name\n${String(fs.fileSize(n)).padStart(19)} ${String(orig).padStart(19)}  70.0% ${name.replace(/\.gz$/, "")}\n`,
-          );
-          continue;
-        }
-        if (dec) {
-          if (!name.endsWith(K.ext) && !(tool === "gzip" && name.endsWith(".tgz"))) {
-            o.e(`${tool}: ${name}: unknown suffix -- ignored`, 2);
-            continue;
-          }
-          if (!n.content.startsWith(GZm)) {
-            o.e(`${tool}: ${name}: ${tool === "gzip" ? "not in gzip format" : "File format not recognized"}`);
-            continue;
-          }
-          const target = name.endsWith(".tgz") ? p.replace(/\.tgz$/, ".tar") : p.slice(0, -K.ext.length);
-          if (f.c || f.stdout) {
-            o.o(n.content.slice(GZm.length));
-            continue;
-          }
-          if (!ctx.shell.canWrite(target)) {
-            o.e(`${tool}: ${target}: Permission denied`);
-            continue;
-          }
-          fs.write(target, n.content.slice(GZm.length), {
-            owner: n.owner,
-            group: n.group,
-            mode: n.mode,
-            size: n.origSize,
-          });
-          if (!f.k && !f.keep) fs.remove(p);
-        } else {
-          if (name.endsWith(K.ext)) {
-            o.e(`${tool}: ${name} already has ${K.ext} suffix -- unchanged`, 2);
-            continue;
-          }
-          if (f.c || f.stdout) {
-            o.o(GZm + n.content);
-            continue;
-          }
-          if (!ctx.shell.canWrite(p + K.ext)) {
-            o.e(`${tool}: ${name}${K.ext}: Permission denied`);
-            continue;
-          }
-          const node = fs.write(p + K.ext, GZm + n.content, {
-            owner: n.owner,
-            group: n.group,
-            mode: n.mode,
-            size: Math.max(32, Math.round(fs.fileSize(n) * K.ratio)),
-          });
-          node.origSize = n.size;
-          if (!f.k && !f.keep) fs.remove(p);
-        }
-      }
-      ctx.world.reconcile();
-      return o.r();
-    };
-  }
-  C.gzip = gzipCmd(false);
-  C.gunzip = gzipCmd(true);
-  C.zcat = (argv, ctx) => gzipCmd(true)(["-c", "-k"].concat(argv), ctx);
-  C.xz = gzipCmd(false, "xz");
-  C.unxz = gzipCmd(true, "xz");
-  C.xzcat = (argv, ctx) => gzipCmd(true, "xz")(["-c", "-k"].concat(argv), ctx);
-  C.bzip2 = gzipCmd(false, "bzip2");
-  C.bunzip2 = gzipCmd(true, "bzip2");
-  C.bzcat = (argv, ctx) => gzipCmd(true, "bzip2")(["-c", "-k"].concat(argv), ctx);
-  C.zstd = (argv, ctx) => gzipCmd(argv.includes("-d"), "zstd")(["-k"].concat(argv.filter((a) => a !== "-d")), ctx); // zstd keeps the source by default
-  C.unzstd = (argv, ctx) => gzipCmd(true, "zstd")(["-k"].concat(argv), ctx);
-  C.zstdcat = (argv, ctx) => gzipCmd(true, "zstd")(["-c", "-k"].concat(argv), ctx);
-  C.zip = (argv, ctx) => {
-    const { pos } = opts(argv);
-    const [zipName, ...files] = pos;
-    if (!zipName) return { stdout: "", stderr: "zip error: Nothing to do! (try: zip -r archive.zip dir)\n", code: 12 };
-    const p = ctx.resolve(zipName.endsWith(".zip") ? zipName : zipName + ".zip");
-    if (IG.cannotWrite(ctx, p))
-      return {
-        stdout: "",
-        stderr: `zip I/O error: ${IG.cannotWrite(ctx, p)}\nzip error: Could not create output file (${zipName.endsWith(".zip") ? zipName : zipName + ".zip"})\n`,
-        code: 15,
-      };
-    const r = pack(ctx, files);
-    ctx.vfs.write(p, ZIP + JSON.stringify(r.entries), {
-      owner: ctx.user,
-      group: ctx.host.primaryGroup(ctx.user),
-      size: Math.round(sizeOfEntries(r.entries) * 0.35) + 200,
-    });
-    return (
-      join(r.entries.map((e) => `  adding: ${e.path} (${e.type === "d" ? "stored 0%" : "deflated 64%"})`)) +
-      r.errs.map((e) => `\tzip warning: name not matched: ${e}\n`).join("")
-    );
-  };
-  C.unzip = (argv, ctx) => {
-    const { f, pos } = opts(argv, "d");
-    if (!pos[0])
-      return "UnZip 6.00 of 20 April 2009, by Debian. Original by Info-ZIP.\n\nUsage: unzip [-Z] [-opts[modifiers]] file[.zip] [list] [-x xlist] [-d exdir]";
-    const p = ctx.resolve(pos[0] || "");
-    const t = ctx.vfs.read(p);
-    if (t === undefined)
-      return {
-        stdout: "",
-        stderr: `unzip:  cannot find or open ${pos[0]}, ${pos[0]}.zip or ${pos[0]}.ZIP.\n`,
-        code: 9,
-      };
-    if (!t.startsWith(ZIP))
-      return {
-        stdout: "",
-        stderr: `  End-of-central-directory signature not found.  Either this file is not\n  a zipfile, or it constitutes one disk of a multi-part archive.\n`,
-        code: 9,
-      };
-    const entries = JSON.parse(t.slice(ZIP.length));
-    if (f.l)
-      return `Archive:  ${pos[0]}\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n${entries.map((e) => `${String(e.size ?? (e.content || "").length).padStart(9)}  ${IG.strftime("%m-%d-%Y %R", e.mtime)}   ${e.path}`).join("\n")}\n---------                     -------\n${String(sizeOfEntries(entries)).padStart(9)}                     ${entries.length} files`;
-    const dest = f.d ? ctx.resolve(f.d) : ctx.cwd;
-    const denied = (msg) => ({ stdout: "", stderr: msg + "\n        Permission denied\n", code: 2 });
-    if (!ctx.vfs.isDir(dest) && !ctx.shell.canWrite(dest))
-      return denied(`checkdir error:  cannot create extraction directory: ${f.d}`);
-    if (ctx.vfs.isDir(dest) && entries.length && !ctx.shell.canWrite(dest + "/.probe"))
-      return denied(`Archive:  ${pos[0]}\nerror:  cannot create ${entries[0].path}`);
-    if (f.d) ctx.vfs.mkdirp(dest, { owner: ctx.user });
-    unpack(ctx, entries, dest);
-    return (
-      `Archive:  ${pos[0]}\n` +
-      join(entries.map((e) => (e.type === "d" ? `   creating: ${e.path}` : `  inflating: ${e.path}`)))
-    );
-  };
-
   /* ================================================================ misc tools / honest stubs */
   C.perl = (argv) =>
     argv[0] === "-v" || argv[0] === "--version"
@@ -3759,11 +2732,11 @@
         const n = fs.node(abs);
         const comp = /\bcompress\b/.test(body) && !/delaycompress/.test(body);
         if (/copytruncate/.test(body)) {
-          fs.write(abs + ".1" + (comp ? ".gz" : ""), (comp ? GZ : "") + n.content, {
+          fs.write(abs + ".1" + (comp ? ".gz" : ""), (comp ? IG.compressMarks.gzip : "") + n.content, {
             owner: n.owner,
             group: n.group,
             mode: n.mode,
-            size: comp ? Math.round(fs.fileSize(n) * 0.25) : n.size,
+            size: comp ? IG.squeezedSize("gzip", n.content, n.size) : n.size,
           });
           n.content = "";
           n.size = undefined;
@@ -3772,11 +2745,11 @@
           fs.write(abs, "", { owner: n.owner, group: n.group, mode: n.mode });
           if (comp) {
             const r = fs.node(abs + ".1");
-            fs.write(abs + ".1.gz", GZ + r.content, {
+            fs.write(abs + ".1.gz", IG.compressMarks.gzip + r.content, {
               owner: n.owner,
               group: n.group,
               mode: n.mode,
-              size: Math.round(fs.fileSize(r) * 0.25),
+              size: IG.squeezedSize("gzip", r.content, r.size),
             });
             fs.remove(abs + ".1");
           }
@@ -3878,12 +2851,12 @@
     }
     const { noexec } = set;
     // what goes wrong in a script is said in the words of the shell that reads it
-    const run = (text, words) => {
+    const run = function* (text, words) {
       const { frame } = sh;
       const was = frame.shell;
       frame.shell = ctx.name === "sh" ? "sh" : "bash";
       try {
-        return { stdout: "", stderr: "", code: sh.runScript(text, words, ctx.io, { set, noexec }) };
+        return { stdout: "", stderr: "", code: yield* sh.runScript(text, words, ctx.io, { set, noexec, inline, words: [ctx.typed, ...argv] }) }; // prettier-ignore
       } finally {
         frame.shell = was;
       }
@@ -3891,7 +2864,7 @@
     if (inline) {
       if (argv[i] === undefined)
         return { stdout: "", stderr: `${ctx.name}: -c: option requires an argument\n`, code: 2 };
-      return run(argv[i], [argv[i + 1] || ctx.name, ...argv.slice(i + 2)]);
+      return run(argv[i], [argv[i + 1] || ctx.typed, ...argv.slice(i + 2)]);
     }
     if (argv[i] && !reads) {
       const p = ctx.resolve(argv[i]);
@@ -3904,13 +2877,13 @@
     }
     if (ctx.hasStdin) return run(ctx.stdin, [ctx.name, ...argv.slice(i)]);
     // nothing to read: a shell in the shell, until `exit` (without a terminal it ends at once)
-    if (ctx.io.stdin && ctx.io.stdin.tty)
-      sh.enterChild({
-        user: ctx.user,
-        cwd: ctx.cwd,
-        via: ctx.inside ? undefined : "bash",
-        shell: ctx.name === "bash" ? "bash" : "sh",
-      });
+    if (ctx.io.stdin && ctx.io.stdin.tty) {
+      const login = argv.some((a) => /^(-l|--login)$/.test(a));
+      const via = ctx.inside ? undefined : "bash";
+      if (login && ctx.name === "bash")
+        sh.open(ctx.user, { login, env: sh.loginEnv(ctx.user, sh.handedOn()), via, cwd: ctx.cwd }); // prettier-ignore
+      else sh.open(ctx.user, { via, shell: ctx.name === "bash" ? "bash" : "sh" });
+    }
     return "";
   };
   C.sh = C.bash;

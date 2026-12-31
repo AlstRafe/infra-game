@@ -3,7 +3,9 @@
  * arithmetic, word splitting, pathname) → execution with fd-level redirections.
  * Control flow: if/elif/else, for (list & C-style), select, while/until, case, functions,
  * { } groups, ( ) subshells, [[ ]], (( )), &&, ||, !, pipelines, background &.
- * What it prints was compared with bash 5.1.16 (Ubuntu 22.04). */
+ * What it prints was compared with bash 5.1.16 (Ubuntu 22.04).
+ * Commands can wait for what somebody types (read, passwd, sudo): what runs them is written as generators. A question
+ * goes up to the shell that has the terminal (Shell.goOn in shell.js), and the answer comes back the same way. */
 (function (IG) {
   "use strict";
 
@@ -30,7 +32,19 @@
       this.kind = kind;
       this.n = n;
       this.code = code;
+      this.typed = false; // Ctrl+C at a question
+      /** @type {any} */
+      this.limit = null; // of `timeout`: its time is up, and this `signal` was sent
+      this.signal = "";
     }
+  }
+  /** Is this a program that may wait (a generator that has begun)? */
+  const isTalk = (x) => !!x && typeof x === "object" && typeof x.next === "function";
+  /** Runs one to its end where nobody can answer: in $( ), in a trap, in the background, for xargs. */
+  function through(talk) {
+    let now = talk.next();
+    while (!now.done) now = talk.next(undefined);
+    return now.value;
   }
   /** An expansion that cannot be done. fatal: a script ends there (${x:?}, set -u); else only its line does. */
   class Fault extends Error {
@@ -43,11 +57,21 @@
   const STOPS = new Set(["endless", "timeout"]);
   // stdin is a consumable stream so `while read` loops and `cat` share one input
   const mkIn = (data, tty) => ({ data: String(data || ""), pos: 0, tty: !!tty });
+  /** The files that stand behind the input and the numbers of an io: each has been opened once. */
+  const opened = (io) => [io.stdin, ...Object.values(io.fd).map((x) => x && (x.in || x))].filter((x) => x && x.file);
   const readAll = (s) => {
     if (!s) return "";
     const t = s.data.slice(s.pos);
     s.pos = s.data.length;
     return t;
+  };
+  /** The next line of an input, null when there is none. */
+  const nextLine = (s) => {
+    if (!s || s.pos >= s.data.length) return null;
+    const end = s.data.indexOf("\n", s.pos);
+    const line = s.data.slice(s.pos, end < 0 ? undefined : end);
+    s.pos = end < 0 ? s.data.length : end + 1;
+    return line;
   };
 
   // the words that begin a compound command
@@ -1571,6 +1595,14 @@
     return (words[0] === "nohup" ? words.slice(1) : words).join(" ") || "-bash";
   };
 
+  /** The command that a list ends with, when it is a simple one. */
+  const lastOf = (ast) => {
+    const end = ast.type === "list" ? ast.items[ast.items.length - 1] : { node: ast, op: "" };
+    if (!end || end.op === "&") return null;
+    if (end.node.type === "andor") return lastOf(end.node.rest[end.node.rest.length - 1].node);
+    return end.node.type === "simple" ? end.node : null;
+  };
+
   class Interp {
     constructor(shell) {
       this.sh = shell;
@@ -1581,6 +1613,7 @@
       this.subs = 0; // how many $( ) have run: the last one gives the code of x=$( )
       this.reading = []; // the aliases whose text runs now: ls='ls -F' does not go on for ever
       this.fds = []; // the files that stand for <( ) and >( ) in the command that runs now
+      this.tail = null; // of bash -c: the last command, which takes the place of the shell
     }
 
     /** The line of the command that runs. In a trap it is the line of what set the trap off. */
@@ -2279,7 +2312,7 @@
       sub.lastCode = sh.lastCode;
       let code;
       try {
-        code = it.whole(sh.parse(src), io);
+        code = through(it.whole(sh.parse(src), io));
       } catch (e) {
         if (e instanceof Flow && STOPS.has(e.kind)) throw e;
         if (e instanceof Flow && e.kind === "exit") code = e.code;
@@ -2321,10 +2354,10 @@
       return path;
     }
     // runs `fn`; the files of its <( ) and >( ) go afterwards, and the commands in >( ) read what they got
-    withProcSubs(io, fn) {
+    *withProcSubs(io, fn) {
       const from = this.fds.length;
       try {
-        return fn();
+        return yield* fn();
       } finally {
         for (const f of this.fds.splice(from)) {
           const text = f.fs.read(f.path) || "";
@@ -2339,25 +2372,36 @@
     }
 
     // ---------------- execution
-    run(node, io) {
+    *run(node, io) {
       const prev = this.io;
       this.io = io;
       try {
-        return this.exec(node, io);
+        return yield* this.exec(node, io);
       } finally {
         this.io = prev;
       }
     }
     /** A script, a line, or the commands of a subshell: its EXIT trap runs at the end, whatever ended it. */
-    whole(ast, io, last = () => null) {
+    *whole(ast, io, last = () => null) {
+      const own = { ...io, fd: { ...io.fd } }; // exec 9> file is for this shell alone
+      return yield* this.closing(own, io, this.all(ast, own, last));
+    }
+    *all(ast, io, last) {
       let end = null;
       let code;
+      const only = ast.type === "list" && ast.items.length === 1 && ast.items[0].op !== "&" ? ast.items[0].node : ast;
+      this.sh.direct = only.type === "simple" && !!this.sh.parentShell && !this.sh.frame.one;
       try {
-        code = this.lines(ast, io);
+        code = yield* this.lines(ast, io);
         code = last() ?? code;
       } catch (e) {
         if (e instanceof Flow && e.kind === "abort" && e.code === 130) this.interrupted(e, io);
-        if (!(e instanceof Flow) || e.kind !== "exit") throw e;
+        // killed by `timeout`: bash still runs its EXIT trap, dash does not
+        const ended = e instanceof Flow && e.kind === "exit";
+        const killed = e instanceof Flow && !ended && e.signal && e.signal !== "KILL";
+        if (killed && !this.sh.interactive && this.sh.shellKind === "bash")
+          this.atExit(io, 128 + IG.signalNumber(e.signal));
+        if (!ended) throw e;
         end = e;
         code = e.code;
       }
@@ -2376,7 +2420,7 @@
       flow.told = true;
       this.steps = 0;
       try {
-        if (INT) this.run(sh.parse(INT), io);
+        if (INT) through(this.run(sh.parse(INT), io));
       } catch (e) {
         if (!(e instanceof Flow)) throw e;
         if (e.kind === "exit") code = e.code;
@@ -2391,7 +2435,7 @@
       delete sh.traps.EXIT;
       sh.lastCode = shown;
       try {
-        this.run(sh.parse(todo), io);
+        through(this.run(sh.parse(todo), io));
       } catch (e) {
         if (!(e instanceof Flow)) throw e;
         if (e.kind === "exit") return e.code;
@@ -2399,14 +2443,14 @@
       return code;
     }
     /** The commands of a script one by one: one that cannot be expanded ends its line, and the next line goes on. */
-    lines(ast, io) {
+    *lines(ast, io) {
       const { sh } = this;
       let code = 0;
-      if (ast.type !== "list") return this.run(ast, io);
+      if (ast.type !== "list") return yield* this.run(ast, io);
       for (let k = 0; k < ast.items.length; k++) {
         this.echoed(io, ast.items[k].until);
         try {
-          code = this.run({ type: "list", items: [ast.items[k]] }, io);
+          code = yield* this.run({ type: "list", items: [ast.items[k]] }, io);
         } catch (e) {
           if (!(e instanceof Flow) || e.kind !== "discard") throw e;
           code = sh.lastCode = 1;
@@ -2449,7 +2493,7 @@
       sh.lastCode = code;
       try {
         this.pinned = line; // $LINENO is the line of the command, not one of the trap
-        this.exec(sh.parse(todo), io);
+        through(this.exec(sh.parse(todo), io));
       } finally {
         this.inTrap = false;
         this.pinned = 0;
@@ -2473,7 +2517,7 @@
       this.sh.lastCode = 1;
       throw e.fatal && !this.sh.interactive ? new Flow("exit", 0, 1) : new Flow("discard", 0, 1);
     }
-    exec(node, io) {
+    *exec(node, io) {
       const sh = this.sh;
       this.step();
       if (sh.opts.noexec && !sh.interactive) return 0;
@@ -2485,21 +2529,23 @@
             if (it.op === "&") {
               code = this.background(it, io);
               sh.lastCode = code;
-            } else code = this.exec(it.node, io);
+            } else code = yield* this.exec(it.node, io);
           }
           return code;
         }
         case "andor": {
-          let code = this.condExec(node.first, io, true);
+          let code = yield* this.condExec(node.first, io, true);
           for (const r of node.rest) {
             if ((r.op === "&&" && code === 0) || (r.op === "||" && code !== 0))
-              code = this.condExec(r.node, io, r !== node.rest[node.rest.length - 1]);
+              code = yield* this.condExec(r.node, io, r !== node.rest[node.rest.length - 1]);
           }
           sh.lastCode = code;
           return code;
         }
-        case "pipe":
-          return node.bang ? (sh.lastCode = this.pipe(node, io)) : this.ended(this.pipe(node, io), io);
+        case "pipe": {
+          const code = yield* this.pipe(node, io);
+          return node.bang ? (sh.lastCode = code) : this.ended(code, io);
+        }
         case "simple": {
           const other = node.words.length ? this.aliased(node) : null;
           if (other) {
@@ -2507,7 +2553,7 @@
             this.base = line - 1;
             this.reading.push(node.words[0]);
             try {
-              return this.exec(other, io);
+              return yield* this.exec(other, io);
             } finally {
               this.reading.pop();
               Object.assign(this, { line, base });
@@ -2515,13 +2561,23 @@
           }
           if (!this.inTrap) this.current = node;
           if (sh.traps.DEBUG) this.trapped("DEBUG", io, sh.lastCode);
-          const code = this.withProcSubs(io, () => this.simple(node, io));
+          let code;
+          try {
+            code = yield* this.withProcSubs(io, () => this.simple(node, io));
+          } catch (e) {
+            // Ctrl+C at a question, or the signal of `timeout`: a script that has a trap for it goes on
+            const signal = e instanceof Flow && (e.typed ? "INT" : e.signal);
+            if (!signal || sh.interactive || !sh.traps[signal]) throw e;
+            if (signal !== "INT") sh.writeTo(io, 2, "Terminated\n");
+            code = 128 + IG.signalNumber(signal);
+            this.trapped(signal, io, code);
+          }
           sh.pipeCodes = [String(code)];
           return this.ended(code, io);
         }
         case "time": {
           const from = sh.time();
-          const code = this.exec(node.node, io);
+          const code = yield* this.exec(node.node, io);
           sh.writeTo(io, 2, sh.timing(sh.time() - from, node.posix));
           return code;
         }
@@ -2535,7 +2591,7 @@
         default: {
           let code;
           try {
-            code = this.withRedirs(node, io, (rio) => this.compoundNode(node, rio));
+            code = yield* this.withRedirs(node, io, (rio) => this.compoundNode(node, rio));
           } catch (e) {
             if (e instanceof Flow) throw e;
             return this.fault(e, io);
@@ -2546,16 +2602,16 @@
         }
       }
     }
-    condExec(node, io, inCond) {
+    *condExec(node, io, inCond) {
       const was = this.inCond;
       this.inCond = inCond || was;
       try {
-        return this.exec(node, io);
+        return yield* this.exec(node, io);
       } finally {
         this.inCond = was;
       }
     }
-    compoundNode(node, io) {
+    *compoundNode(node, io) {
       const sh = this.sh;
       switch (node.type) {
         case "coproc":
@@ -2568,12 +2624,12 @@
           );
           return 1;
         case "group":
-          return this.exec(node.body, io);
+          return yield* this.exec(node.body, io);
         case "subshell": {
           const sub = sh.subshell();
           Object.assign(sub.interp, { line: this.line, inCond: this.inCond, base: this.base, loops: this.loops });
           try {
-            return sub.interp.whole(node.body, io);
+            return yield* sub.interp.whole(node.body, io);
           } catch (e) {
             if (e instanceof Flow && e.kind === "exit") return e.code;
             if (e instanceof Flow && e.kind === "discard") return 1;
@@ -2582,18 +2638,21 @@
           }
         }
         case "if": {
-          for (const c of node.clauses) if (this.condExec(c.cond, io, true) === 0) return this.exec(c.body, io);
-          return node.els ? this.exec(node.els, io) : 0;
+          for (const c of node.clauses)
+            if ((yield* this.condExec(c.cond, io, true)) === 0) return yield* this.exec(c.body, io);
+          return node.els ? yield* this.exec(node.els, io) : 0;
         }
         case "while": {
           let code = 0;
           const forever = isForever(node);
+          let { heard } = sh.tty;
           for (let round = 0; ; round++) {
             this.step();
+            if (heard !== sh.tty.heard) [round, heard] = [0, sh.tty.heard]; // a menu goes on as long as somebody answers
             if (forever && round === (sh.rounds || ROUNDS)) this.goesOn();
-            const c = this.condExec(node.cond, io, true);
+            const c = yield* this.condExec(node.cond, io, true);
             if (node.until ? c === 0 : c !== 0) break;
-            const r = this.round(node.body, io);
+            const r = yield* this.round(node.body, io);
             code = r.code;
             if (r.leave) break;
           }
@@ -2609,14 +2668,14 @@
           for (const w of words) {
             if (sh.opts.xtrace) this.trace(io, `for ${node.name} in ${node.words ? node.words.join(" ") : '"$@"'}`);
             sh.setVar(node.name, w);
-            const r = this.round(node.body, io);
+            const r = yield* this.round(node.body, io);
             code = r.code;
             if (r.leave) break;
           }
           return code;
         }
         case "select":
-          return this.select(node, io);
+          return yield* this.select(node, io);
         case "cfor": {
           let code = 0;
           const math = (e, i) => {
@@ -2628,11 +2687,13 @@
           try {
             math(node.init, 0);
             const forever = isForever(node);
+            let { heard } = sh.tty;
             for (let round = 0; ; round++) {
               this.step();
+              if (heard !== sh.tty.heard) [round, heard] = [0, sh.tty.heard];
               if (forever && round === (sh.rounds || ROUNDS)) this.goesOn();
               if (!math(node.cond, 1)) break;
-              const r = this.round(node.body, io);
+              const r = yield* this.round(node.body, io);
               code = r.code;
               if (r.leave) break;
               math(node.step, 2);
@@ -2652,7 +2713,7 @@
           let falls = false;
           for (const it of node.items) {
             if (!falls && !it.pats.some((p) => globRe(this.pattern(p), true, flags).test(word))) continue;
-            code = this.exec(it.body, io);
+            code = yield* this.exec(it.body, io);
             if (it.end === ";;") break;
             falls = it.end === ";&";
           }
@@ -2679,10 +2740,10 @@
       return 0;
     }
     /** One round of a loop: {code, leave} (break). */
-    round(body, io) {
+    *round(body, io) {
       this.loops++;
       try {
-        return { code: this.exec(body, io), leave: false };
+        return { code: yield* this.exec(body, io), leave: false };
       } catch (e) {
         if (!this.loopFlow(e)) throw e;
         return { code: 0, leave: e.kind === "break" };
@@ -2691,7 +2752,7 @@
       }
     }
     /** select x in a b; do …: a menu, and a number that is read from the input. */
-    select(node, io) {
+    *select(node, io) {
       const { sh } = this;
       const words = node.words === null ? sh.positional() : node.words.flatMap((w) => this.expand(w));
       if (!words.length) return 0;
@@ -2716,22 +2777,18 @@
       menu();
       for (;;) {
         this.step();
-        sh.writeTo(io, 2, sh.special("PS3") ?? "#? ");
-        const s = io.stdin;
-        if (!s || s.pos >= s.data.length) {
+        const reply = yield* sh.ask(io, sh.special("PS3") ?? "#? ", { to: 2 });
+        if (typeof reply !== "string") {
           sh.writeTo(io, 1, "\n");
           return 1;
         }
-        const end = s.data.indexOf("\n", s.pos);
-        const reply = s.data.slice(s.pos, end < 0 ? undefined : end);
-        s.pos = end < 0 ? s.data.length : end + 1;
         sh.setVar("REPLY", reply);
         if (!reply.trim()) {
           menu();
           continue;
         }
         sh.setVar(node.name, (/^\s*\d+\s*$/.test(reply) && words[Number(reply) - 1]) || "");
-        const r = this.round(node.body, io);
+        const r = yield* this.round(node.body, io);
         code = r.code;
         if (r.leave) return code;
       }
@@ -2755,13 +2812,20 @@
       const sh = this.sh;
       const sub = sh.subshell();
       const job = sh.addJob(item.text, procOf(item.node));
-      sub.job = job;
+      Object.assign(sub, { job, limits: [] });
+      const { node } = item;
+      job.free = node.type === "simple" && !!node.words.length && !(node.words[0] in sh.funcs);
+      // the files that it has as well: sleep 9 9>&- & leaves this one out
+      const shut = item.node.type === "simple" ? item.node.redirs.filter((r) => r.target === "-").map((r) => r.fd) : [];
+      const has = Object.entries(io.fd).filter(([n]) => !shut.includes(Number(n)));
+      job.fds = opened({ stdin: null, fd: Object.fromEntries(has) });
+      const stdin = Object.assign(mkIn(""), { back: sh.interactive && !!(io.stdin && io.stdin.tty) });
       if (sh.interactive) sh.writeTo(io, 2, `[${job.n}] ${job.pid}\n`);
       // what it writes into a pipe comes there when its time has passed
       const late = (to) => (to && to.buf ? { buf: to.buf, late: job } : to);
       const fd = Object.fromEntries(Object.entries(io.fd).map(([n, to]) => [n, late(to)]));
       try {
-        job.code = sub.interp.whole(item.node, { stdin: mkIn(""), fd });
+        job.code = through(sub.interp.whole(item.node, { stdin, fd }));
       } catch (e) {
         if (!(e instanceof Flow)) throw e;
         if (e.kind === "exit") job.code = e.code;
@@ -2770,14 +2834,14 @@
       return 0;
     }
     /** a | b | c: each of them is a shell of its own, so `… | read x` leaves no x behind (but shopt -s lastpipe). */
-    pipe(node, io) {
+    *pipe(node, io) {
       const sh = this.sh;
       let input = io.stdin;
       let code = 0;
       let endless = null;
       const codes = [];
       const alone = node.cmds.length === 1;
-      node.cmds.forEach((c, k) => {
+      for (const [k, c] of node.cmds.entries()) {
         const last = k === node.cmds.length - 1;
         const buf = { text: "" };
         const fd = last ? io.fd : Object.assign({}, io.fd, { 1: { buf } }, node.errPipe[k] ? { 2: { buf } } : {});
@@ -2786,7 +2850,7 @@
         const was = it.inCond;
         try {
           it.inCond = true; // the pipeline as a whole counts for set -e
-          code = here ? it.exec(c, { stdin: input, fd }) : it.whole(c, { stdin: input, fd });
+          code = yield* here ? it.exec(c, { stdin: input, fd }) : it.whole(c, { stdin: input, fd });
           if (readsSome(c)) endless = null;
         } catch (e) {
           if (here && !(e instanceof Flow && STOPS.has(e.kind))) throw e;
@@ -2801,7 +2865,7 @@
         }
         codes.push(code);
         input = mkIn(buf.text);
-      });
+      }
       if (endless) throw endless;
       const all = codes.map(String);
       if (sh.opts.pipefail) code = codes.reverse().find((c) => c !== 0) || 0;
@@ -2821,20 +2885,31 @@
       const { sh } = this;
       if (it.sh.pendingEditor) sh.pendingEditor = it.sh.pendingEditor;
       if (it.sh.pendingClear) sh.pendingClear = it.sh.pendingClear;
-      if (it.sh.repl && !sh.repl) sh.repl = it.sh.repl;
       this.steps = Math.max(this.steps, it.steps);
     }
     // apply redirections for compound commands
-    withRedirs(node, io, fn) {
-      if (!node.redirs || !node.redirs.length) return fn(io);
-      return this.withProcSubs(io, () => {
-        const rio = this.redirect(node.redirs, io);
-        if (rio.error) {
-          this.sh.writeTo(io, 2, this.sh.inWords(rio.error));
-          return 1;
-        }
-        return fn(rio);
+    *withRedirs(node, io, fn) {
+      if (!node.redirs || !node.redirs.length) return yield* fn(io);
+      const it = this;
+      return yield* this.withProcSubs(io, function* () {
+        const rio = it.redirect(node.redirs, io);
+        if (!rio.error) return yield* it.closing(rio, io, fn(rio));
+        it.sh.writeTo(io, 2, it.sh.inWords(rio.error));
+        return 1;
       });
+    }
+    /** Goes on with `talk`, and closes the files behind it that rio has and io does not (see letGo). */
+    *closing(rio, io, talk) {
+      const { sh } = this;
+      let open = false;
+      try {
+        return yield* talk;
+      } catch (e) {
+        open = !!sh.job && e instanceof Flow && e.kind === "endless"; // a job without an end keeps them
+        throw e;
+      } finally {
+        if (!open && sh.vfs().locks.length) sh.letGo(opened(rio), opened(io));
+      }
     }
     redirect(redirs, io) {
       const sh = this.sh;
@@ -2879,7 +2954,7 @@
         if (r.op === ">&" || r.op === "<&") {
           if (target === "-") {
             fd[n] = undefined;
-            if (!n) stdin = mkIn("");
+            if (!n) stdin = Object.assign(mkIn(""), { shut: true });
             continue;
           }
           const from = /^(\d+)(-?)$/.exec(target);
@@ -2906,7 +2981,7 @@
           const fs = sh.vfs();
           if (!fs.exists(p)) return { error: `bash: ${target}: No such file or directory\n` };
           if (!sh.canRead(p)) return { error: `bash: ${target}: Permission denied\n` };
-          read(n, mkIn(fs.isDir(p) ? "" : fs.read(p) || IG.util.device(p)));
+          read(n, Object.assign(mkIn(fs.isDir(p) ? "" : fs.read(p) || IG.util.device(p)), { file: p }));
           if (fs.isDir(p)) return { error: `bash: ${target}: Is a directory\n` };
           continue;
         }
@@ -2978,7 +3053,7 @@
       if (end) end.redirs = [...(end.redirs || []), ...node.redirs];
       return ast;
     }
-    simple(node, io) {
+    *simple(node, io) {
       const sh = this.sh;
       const { arrays } = node;
       const before = this.subs;
@@ -3034,12 +3109,17 @@
       if (Object.keys(lists).length) rio = { ...rio, lists };
       if (words[0] === "exec" && words.length === 1) {
         // exec > log 2>&1, exec 3< list: for all that follows
+        const had = opened(io);
         for (const k of Object.keys(io.fd)) if (!(k in rio.fd)) delete io.fd[k];
         Object.assign(io.fd, rio.fd);
         io.stdin = rio.stdin;
+        sh.letGo(had, opened(io));
         return 0;
       }
-      if (!assigns.length) return sh.invoke(words, rio);
+      if (!assigns.length) {
+        const talk = sh.invoking(words, rio);
+        return yield* rio === io ? talk : this.closing(rio, io, talk);
+      }
       // x=1 command: the variable is there for this command only
       const saved = [];
       for (const a of assigns) {
@@ -3052,7 +3132,7 @@
         sh.exported.add(a.name);
       }
       try {
-        return sh.invoke(words, rio);
+        return yield* this.closing(rio, io, sh.invoking(words, rio));
       } finally {
         for (const [name, kept] of saved.reverse()) sh.restore(name, kept);
       }
@@ -3219,6 +3299,11 @@
     keysOf,
     valuesOf,
     mkIn,
+    opened,
+    lastOf,
     readAll,
+    nextLine,
+    isTalk,
+    through,
   };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

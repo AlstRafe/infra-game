@@ -477,11 +477,11 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
     }
   }
   function saveRepos(ctx, list) {
-    ctx.vfs.mkdirp(helmHome(ctx), { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+    ctx.vfs.mkdirp(helmHome(ctx), { owner: ctx.user, group: ctx.group });
     ctx.vfs.write(
       helmHome(ctx) + "/repositories.yaml",
       Y.stringify({ apiVersion: "", generated: "0001-01-01T00:00:00Z", repositories: list }),
-      { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), mode: 0o600 },
+      { owner: ctx.user, group: ctx.group, mode: 0o600 },
     );
   }
   // CHART = ./dir | repo/chart (after helm repo add)
@@ -733,7 +733,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
       const why = IG.cannotWrite(ctx, dir + "/Chart.yaml".slice(0, 0) || dir);
       if (why && why !== "Is a directory") return fail(`Error: mkdir ${name}: ${why.toLowerCase()}`);
       const files = chartFiles(VFS.base(dir), "0.1.0", "1.27", "nginx", 80, "A Helm chart for Kubernetes");
-      const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) };
+      const own = { owner: ctx.user, group: ctx.group };
       for (const [f, t] of Object.entries(files)) {
         ctx.vfs.mkdirp(VFS.parent(dir + "/" + f), own);
         ctx.vfs.write(dir + "/" + f, t, own);
@@ -767,7 +767,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
         return fail(e.message);
       }
       const dest = ctx.resolve(U.first(a.flags.untardir || a.flags.d || a.flags.destination) || ".");
-      const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) };
+      const own = { owner: ctx.user, group: ctx.group };
       if (a.flags.untar) {
         const dir = dest + "/" + ch.name;
         if (ctx.vfs.exists(dir))

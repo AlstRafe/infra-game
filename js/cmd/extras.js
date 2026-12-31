@@ -252,77 +252,6 @@
   };
 
   /* ================================================================ checksums */
-  // SHA-512 / SHA-384; the round constants are derived (cube / square roots of primes) rather than tabled
-  const SHA2 = (() => {
-    const M = (1n << 64n) - 1n;
-    const iroot = (n, k) => {
-      let x = 1n << BigInt(Math.ceil(n.toString(2).length / k));
-      for (;;) {
-        const y = ((BigInt(k) - 1n) * x + n / x ** BigInt(k - 1)) / BigInt(k);
-        if (y >= x) return x;
-        x = y;
-      }
-    };
-    const primes = [];
-    for (let n = 2; primes.length < 80; n++) if (primes.every((p) => n % p)) primes.push(n);
-    const K = primes.map((p) => iroot(BigInt(p) << 192n, 3) & M);
-    const IV = (ps) => ps.map((p) => iroot(BigInt(p) << 128n, 2) & M);
-    /** @type {(x: bigint, n: number) => bigint} */
-    const rotr = (x, n) => ((x >> BigInt(n)) | (x << BigInt(64 - n))) & M;
-    function run(str, H0, words) {
-      const b = bytesOf(str);
-      const len = b.length;
-      const total = Math.ceil((len + 17) / 128) * 128;
-      const m = new Uint8Array(total);
-      m.set(b);
-      m[len] = 0x80;
-      let bits = BigInt(len) * 8n;
-      for (let i = total - 1; bits > 0n; i--) {
-        m[i] = Number(bits & 255n);
-        bits >>= 8n;
-      }
-      /** @type {bigint[]} */
-      const H = H0.slice();
-      /** @type {bigint[]} */
-      const W = new Array(80);
-      for (let o = 0; o < total; o += 128) {
-        for (let i = 0; i < 16; i++) {
-          let v = 0n;
-          for (let k = 0; k < 8; k++) v = (v << 8n) | BigInt(m[o + i * 8 + k]);
-          W[i] = v;
-        }
-        for (let i = 16; i < 80; i++) {
-          const s0 = rotr(W[i - 15], 1) ^ rotr(W[i - 15], 8) ^ (W[i - 15] >> 7n);
-          const s1 = rotr(W[i - 2], 19) ^ rotr(W[i - 2], 61) ^ (W[i - 2] >> 6n);
-          W[i] = (W[i - 16] + s0 + W[i - 7] + s1) & M;
-        }
-        let [a, bb, c, d, e, f, g, h] = H;
-        for (let i = 0; i < 80; i++) {
-          const t1 = (h + (rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41)) + ((e & f) ^ (~e & M & g)) + K[i] + W[i]) & M;
-          const t2 = ((rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39)) + ((a & bb) ^ (a & c) ^ (bb & c))) & M;
-          h = g;
-          g = f;
-          f = e;
-          e = (d + t1) & M;
-          d = c;
-          c = bb;
-          bb = a;
-          a = (t1 + t2) & M;
-        }
-        [a, bb, c, d, e, f, g, h].forEach((v, i) => {
-          H[i] = (H[i] + v) & M;
-        });
-      }
-      return H.slice(0, words)
-        .map((x) => x.toString(16).padStart(16, "0"))
-        .join("");
-    }
-    const H512 = IV(primes.slice(0, 8)),
-      H384 = IV(primes.slice(8, 16));
-    return { sha512: (s) => run(s, H512, 8), sha384: (s) => run(s, H384, 6) };
-  })();
-  IG.hash.sha512 = SHA2.sha512;
-  IG.hash.sha384 = SHA2.sha384;
   C.sha512sum = IG.sumCmd("sha512");
   C.sha384sum = IG.sumCmd("sha384");
   const CRC = (() => {
@@ -432,7 +361,7 @@
     for (let i = 0; i < parts.length; i++) {
       const p = ctx.resolve(prefix + sfx(i) + (f["additional-suffix"] || ""));
       if (!ctx.shell.canWrite(p)) return fail(`split: cannot open '${prefix + sfx(i)}' for writing: Permission denied`);
-      ctx.vfs.write(p, parts[i], { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+      ctx.vfs.write(p, parts[i], { owner: ctx.user, group: ctx.group });
     }
     return "";
   };
@@ -572,8 +501,8 @@
       }
       const n = ctx.vfs.write(p, "", {
         owner: ctx.user,
-        group: ctx.host.primaryGroup(ctx.user),
-        mode: f.m || f.mode ? parseInt(f.m || f.mode, 8) : 0o664 & ~(ctx.shell.umask ?? 0o002),
+        group: ctx.group,
+        mode: f.m || f.mode ? parseInt(f.m || f.mode, 8) : 0o666 & ~ctx.shell.mask(),
       });
       n.fifo = true;
     }
@@ -626,7 +555,7 @@
     }
     const meta = {
       owner: owner || ctx.user,
-      group: group || (owner ? ctx.host.primaryGroup(owner) : ctx.host.primaryGroup(ctx.user)),
+      group: group || (owner ? ctx.host.primaryGroup(owner) : ctx.group),
       mode,
     };
     if (f.d || f.directory) {
@@ -739,10 +668,6 @@
   C.tty = (argv, ctx) => {
     const s = ctx.io && ctx.io.stdin;
     return !s || s.tty ? "/dev/pts/0\n" : { stdout: "not a tty\n", stderr: "", code: 1 };
-  };
-  C.logname = (argv, ctx) => {
-    const fr = ctx.shell.stack.find((x) => x.host === ctx.host.name);
-    return (fr ? fr.user : ctx.host.user) + "\n";
   };
   C.hostid = (argv, ctx) => U.hex(ctx.host.ip, 8) + "\n";
   const GETCONF = {
@@ -953,7 +878,7 @@
       const dest = ctx.resolve(f.o || f.output);
       const why = IG.cannotWrite(ctx, dest);
       if (why) return { stdout: "", stderr: `iconv: cannot open output file: ${why}\n`, code: 1 };
-      ctx.vfs.write(dest, t, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+      ctx.vfs.write(dest, t, { owner: ctx.user, group: ctx.group });
       return "";
     }
     return t;
@@ -1183,56 +1108,6 @@
   };
 
   /* ================================================================ accounts */
-  C.chsh = (argv, ctx) => {
-    const h = ctx.host;
-    if (argv.includes("-l") || argv.includes("--list-shells"))
-      return (
-        ctx.vfs
-          .read("/etc/shells")
-          .split("\n")
-          .filter((l) => l.startsWith("/"))
-          .join("\n") + "\n"
-      );
-    const { f, pos } = opts(argv, "s", ["shell"]);
-    const user = pos[0] || ctx.user;
-    if (!h.users[user]) return fail(`chsh: user '${user}' does not exist`);
-    const sh = f.s || f.shell;
-    if (!sh)
-      return hint(IG.t("chsh の対話入力は再現できません。chsh -s /bin/bash のように -s でシェルを指定してください。"));
-    if (!root(ctx))
-      return user !== ctx.user
-        ? fail(`chsh: you may not change the shell for '${user}'.`)
-        : hint(
-            IG.t(
-              "一般ユーザーの chsh はパスワード入力が必要なため再現できません。sudo chsh -s <シェル> <ユーザー> を使ってください。",
-            ),
-          );
-    const shells = (ctx.vfs.read("/etc/shells") || "").split("\n");
-    if (!ctx.vfs.exists(sh)) return fail(`chsh: ${sh} does not exist`);
-    if (!shells.includes(sh)) return fail(`chsh: ${sh} is an invalid shell`);
-    h.users[user].shell = sh;
-    h.syncAccounts();
-    return "";
-  };
-  C.chfn = (argv, ctx) => {
-    const h = ctx.host;
-    const { f, pos } = opts(argv, "frwh", ["full-name"]);
-    const user = pos[0] || ctx.user;
-    if (!h.users[user]) return fail(`chfn: user '${user}' does not exist`);
-    if (!root(ctx))
-      return hint(
-        IG.t(
-          '一般ユーザーの chfn はパスワード入力が必要なため再現できません。sudo chfn -f "氏名" <ユーザー> を使ってください。',
-        ),
-      );
-    const name = f.f || f["full-name"];
-    if (name === undefined) return hint(IG.t('chfn の対話入力は再現できません。-f "氏名" で指定してください。'));
-    const g = (h.users[user].gecos || "").split(",");
-    g[0] = name;
-    h.users[user].gecos = g.join(",").replace(/,+$/, "") + (g.length > 1 ? "" : ",,,");
-    h.syncAccounts();
-    return "";
-  };
   C.lastb = (argv, ctx) =>
     root(ctx)
       ? `${(ctx.host.failedLogins || []).map((l) => l + "\n").join("")}\nbtmp begins ${IG.strftime("%a %b %e %T %Y", ctx.host.bootAt)}\n`
@@ -1369,52 +1244,6 @@
     const total = r.reduce((a, x) => a + x[1], 0) + Math.round((p.vsz || 0) / 2);
     return `${pid}:   ${p.cmd}\n${r.map(([a, k, m, n]) => `${a.toString(16).padStart(16, "0")} ${String(k + "K").padStart(6)} ${m} ${n}`).join("\n")}\n total ${String(total + "K").padStart(16)}\n`;
   };
-  // ionice [-c CLASS] [-n LEVEL] [-t] COMMAND… runs the command (I/O priority has no effect here);
-  // ionice -p PID and a bare ionice show a class
-  C.ionice = (argv, ctx) => {
-    if (!argv.length) return "none: prio 0\n";
-    let i = 0;
-    for (; i < argv.length; i++) {
-      const a = argv[i];
-      if (a === "-p" || a === "--pid") {
-        const p = procOf(ctx, argv[i + 1]);
-        return p ? "none: prio 0\n" : fail(`ionice: ioprio_get failed: No such process`);
-      }
-      if (a === "-c" || a === "-n" || a === "--class" || a === "--classdata") i++;
-      else if (!/^-[cn]\w+$|^--(class|classdata)=|^-t$|^--ignore$/.test(a)) break;
-    }
-    if (i >= argv.length) return "";
-    return { stdout: "", stderr: "", code: ctx.shell.invoke(argv.slice(i), ctx.io) };
-  };
-  C.taskset = (argv, ctx) => {
-    if (argv.includes("-p") || argv.includes("-cp")) {
-      const pid = argv[argv.length - 1];
-      const p = procOf(ctx, pid);
-      if (!p) return fail(`taskset: failed to get pid ${pid}'s affinity: No such process`);
-      return argv.includes("-cp")
-        ? `pid ${pid}'s current affinity list: 0-${ctx.host.cpus - 1}\n`
-        : `pid ${pid}'s current affinity mask: ${((1 << ctx.host.cpus) - 1).toString(16)}\n`;
-    }
-    return hint(
-      IG.t(
-        "taskset によるコマンドの起動は、このシミュレータでは CPU 割り当てを反映せずにそのまま実行した扱いになります。taskset -p <PID> で確認できます。",
-      ),
-    );
-  };
-  C.chrt = (argv, ctx) => {
-    if (argv.includes("-p")) {
-      const pid = argv[argv.length - 1];
-      const p = procOf(ctx, pid);
-      if (!p) return fail(`chrt: failed to get pid ${pid}'s policy: No such process`);
-      return `pid ${pid}'s current scheduling policy: SCHED_OTHER\npid ${pid}'s current scheduling priority: 0\n`;
-    }
-    if (argv.includes("-m"))
-      return "SCHED_OTHER min/max priority\t: 0/0\nSCHED_FIFO min/max priority\t: 1/99\nSCHED_RR min/max priority\t: 1/99\nSCHED_BATCH min/max priority\t: 0/0\nSCHED_IDLE min/max priority\t: 0/0\nSCHED_DEADLINE min/max priority\t: 0/0\n";
-    return root(ctx)
-      ? hint(IG.t("chrt によるリアルタイム優先度での起動は再現していません（chrt -p <PID> で確認できます）。"))
-      : fail("chrt: failed to set pid 0's policy: Operation not permitted");
-  };
-
   /* ================================================================ terminal */
   C.tput = (argv, ctx) => {
     const [cap, n] = argv;
@@ -1954,7 +1783,7 @@
     const writeOut = (file, text, mode) => {
       const p = ctx.resolve(file);
       if (!ctx.shell.canWrite(p)) return false;
-      ctx.vfs.write(p, text, { owner: ctx.user, group: h.primaryGroup(ctx.user), mode: mode ?? 0o644 });
+      ctx.vfs.write(p, text, { owner: ctx.user, group: ctx.group, mode: mode ?? 0o644 });
       return true;
     };
     if (!sub || sub === "version")

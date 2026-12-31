@@ -191,6 +191,8 @@
   }
 
   /* ------------------------------------------------------------ session */
+  /** Of the inputs of a session: a whole command, no answer to one. */
+  const isCommand = (x) => !!x.complete && !x.answer && !!x.line.trim();
   class Session {
     constructor(mission) {
       this.m = mission;
@@ -222,10 +224,10 @@
       this.hintsShown = mission.objectives.map(() => 0);
       this.hintsUsed = 0;
       this.answersShown = mission.objectives.map(() => false);
-      // everything typed (with its time) and every file saved in the editor, so the session can be
-      // played again up to any point (巻き戻し)
+      // everything that was done, with its time, so the session can be played again up to any point (巻き戻し): lines
+      // typed ({line}), files saved in the editor ({save}), the editor closed ({close}), a question left without an
+      // answer until its time was over ({late})
       this.inputs = [];
-      this.edits = [];
       this.rewinds = 0;
       this.startedAt = IG.clock.now();
       this.completed = false;
@@ -254,22 +256,38 @@
       };
     }
     run(line) {
-      return inOneMoment((at) => this.runAt(line, at));
+      return this.go(() => {
+        const { repl } = this.shell;
+        const words = String(line);
+        const input = { line: words, answer: !!(repl && repl.question), secret: !!(repl && repl.hidden) };
+        const res = this.shell.exec(line);
+        const complete = !res.incomplete;
+        if (complete && words.trim() && !input.answer && !IG.keyName(line)) this.lines.push(words.trim());
+        return [res, { ...input, complete }];
+      });
     }
-    runAt(line, at) {
-      // what the clusters have done by themselves since the last command comes before this one
-      for (const c of Object.values(this.world.clusters)) c.catchUp();
-      const secret = !!(this.shell.repl && this.shell.repl.hidden); // a password
-      const res = this.shell.exec(line);
-      this.inputs.push({ line: String(line), at, complete: !res.incomplete, secret });
-      if (res.editor) res.editor.input = this.inputs.length - 1;
-      if (res.incomplete) return { res, newly: [], completed: false };
-      // ANSI colour codes are for the terminal view only; checks and tests see plain text
-      if (res.out) res.out = res.out.replace(/\x1b\[[\d;]*m(\x1b\[K)?/g, "");
-      if (String(line).trim() && !secret && !IG.keyName(line)) this.lines.push(String(line).trim());
-      this.world.reconcile();
-      const newly = this.evaluate();
-      return { res, newly, completed: this.completed && newly.includes("complete") };
+    /** The editor that a command has opened is closed: the command goes on. Returns the same as run. */
+    closeEditor() {
+      return this.go(() => [this.shell.closeEditor(), { close: true }]);
+    }
+    /** Nobody has answered the question on the screen in time (read -t, timeout). Returns the same as run. */
+    timeUp() {
+      return this.go(() => [this.shell.late(), { late: true }]);
+    }
+    /** what() gives the shell something to do: returns [what it answered, what to remember of it]. */
+    go(what) {
+      return inOneMoment((at) => {
+        // what the clusters have done by themselves since the last command comes before this one
+        for (const c of Object.values(this.world.clusters)) c.catchUp();
+        const [res, input] = what();
+        this.inputs.push({ ...input, at });
+        if (res.incomplete) return { res, newly: [], completed: false };
+        // ANSI colour codes are for the terminal view only; checks and tests see plain text
+        if (res.out) res.out = res.out.replace(/\x1b\[[\d;]*m(\x1b\[K)?/g, "");
+        this.world.reconcile();
+        const newly = this.evaluate();
+        return { res, newly, completed: this.completed && newly.includes("complete") };
+      });
     }
     evaluate() {
       const newly = [];
@@ -297,8 +315,8 @@
       }
       return newly;
     }
-    /* A file saved in the editor opened by a command (vi, crontab -e, kubectl edit...): written, then
-     * the command's own onSave (it applies a manifest, installs a crontab). Throws when it cannot write. */
+    /* A file saved in the editor that a command has opened (vi, crontab -e, kubectl edit...). The command goes on when
+     * the editor is closed. Throws when the file cannot be written. */
     saveFile(req, text) {
       const host = req.on || this.world.hosts[req.host || this.shell.host.name];
       const exists = host.vfs.exists(req.path);
@@ -307,28 +325,22 @@
         text,
         exists || !req.owner ? {} : { owner: req.owner, group: req.group, mode: 0o666 & ~(req.umask ?? 0o002) },
       );
-      if (req.input !== undefined) this.edits.push({ input: req.input, text, at: IG.clock.now() });
-      const r = req.onSave ? req.onSave(text) : null;
+      req.written = true;
+      this.inputs.push({ save: text, at: IG.clock.now() });
       this.world.reconcile();
-      return r;
     }
     // How many commands can be taken back: none once the mission is over
     canRewind() {
-      return !this.completed && this.inputs.some((x) => x.complete && x.line.trim());
+      return !this.completed && this.inputs.some(isCommand);
     }
     /* 巻き戻し: a new session in which everything up to the last command is played again at the times it
-     * was first run (names and ages come out the same), files saved in the editor included. Hints seen
-     * and the time spent stay as they were. Returns { session, undone } or null. */
+     * was first run (names and ages come out the same), files saved in the editor included. What was answered to a
+     * command goes with it. Hints seen and the time spent stay as they were. Returns { session, undone } or null. */
     rewind() {
       if (!this.canRewind()) return null;
-      let end = this.inputs.length;
-      while (end > 0 && !(this.inputs[end - 1].complete && this.inputs[end - 1].line.trim())) end--;
-      let start = end - 1;
-      while (start > 0 && !this.inputs[start - 1].complete) start--;
-      const undone = this.inputs
-        .slice(start, end)
-        .map((x) => (x.secret ? "****" : x.line.replace("\x04", "Ctrl+D").replace("\x03", "Ctrl+C")))
-        .join("\n");
+      let start = this.inputs.findLastIndex(isCommand);
+      const undone = this.inputs[start].line.replace("\x04", "Ctrl+D").replace("\x03", "Ctrl+C");
+      while (start > 0 && this.inputs[start - 1].complete === false) start--;
       const clock = IG.clock;
       const { now: realNow, offset } = clock;
       let fake = this.createdAt;
@@ -340,16 +352,10 @@
         for (let k = 0; k < start; k++) {
           const x = this.inputs[k];
           fake = x.at;
-          const r = next.run(x.line);
-          if (r.res.editor)
-            for (const e of this.edits.filter((ed) => ed.input === k)) {
-              fake = e.at;
-              try {
-                next.saveFile(r.res.editor, e.text);
-              } catch (err) {
-                /* it could not be written the first time either */
-              }
-            }
+          if (x.close) next.closeEditor();
+          else if (x.late) next.timeUp();
+          else if (x.save === undefined) next.run(x.line);
+          else next.saveFile(next.shell.editing.req, x.save);
         }
       } finally {
         Object.assign(clock, { now: realNow, offset });

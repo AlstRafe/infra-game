@@ -73,6 +73,7 @@
     const why = what + (list.length > 1 ? `[${list.join(", ")}]` : list[0]);
     return Object.assign(new ApiError(`The ${kind} "${name}" is invalid: ${words}`, "Invalid", why), {
       many: refusal("Invalid", why, file, doing).message,
+      causes: list,
     });
   };
 

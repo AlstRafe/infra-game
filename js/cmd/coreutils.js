@@ -69,14 +69,13 @@
     return { f, pos };
   }
   IG.cliOpts = opts;
-  const umask = (ctx) => ctx.shell.umask ?? (ctx.user === "root" ? 0o022 : 0o002);
+  const umask = (ctx) => ctx.shell.mask();
   const owner = (ctx, dir) => ({
     owner: ctx.user,
-    group: ctx.host.primaryGroup(ctx.user),
+    group: ctx.group,
     mode: (dir ? 0o777 : 0o666) & ~umask(ctx),
   });
   const tty = (ctx) => !!(ctx.io && ctx.io.fd && ctx.io.fd[1] && ctx.io.fd[1].term);
-  const color = (ctx, f) => f.color === "always" || ((f.color === "auto" || f.color === true) && tty(ctx));
   function modeStr(n) {
     const t = n.type === "d" ? "d" : n.type === "l" ? "l" : n.dev ? "c" : n.fifo ? "p" : "-";
     const m = n.mode;
@@ -98,15 +97,6 @@
     return s;
   }
   IG.modeStr = modeStr;
-  /** ls -l's time: the clock for the last half year, else the year; or in the way --time-style asks for. */
-  function lsTime(t, now, zone, style) {
-    if (style === "full-iso") return IG.strftime("%F %T.%N %z", t, zone);
-    if (style === "long-iso") return IG.strftime("%F %R", t, zone);
-    if (style && style.startsWith("+")) return IG.strftime(style.slice(1), t, zone);
-    const recent = now - t < 182 * 86400e3 && t <= now + 3600e3;
-    if (style === "iso") return IG.strftime(recent ? "%m-%d %R" : "%F ", t, zone);
-    return IG.strftime(recent ? "%b %e %R" : "%b %e  %Y", t, zone);
-  }
   function human(n, si) {
     const u = ["", "K", "M", "G", "T"];
     let i = 0;
@@ -120,11 +110,18 @@
     return (v < 10 ? (Math.ceil(v * 10) / 10).toFixed(1) : String(Math.ceil(v))) + u[i];
   }
   IG.humanSize = human;
-  function inode(path) {
-    return 100000 + (U.hash(path) % 900000);
+  const INODES = new WeakMap(); // the number belongs to the file: it stays when the name changes
+  function inode(node, path) {
+    if (!INODES.has(node)) INODES.set(node, 100000 + (U.hash(path) % 900000));
+    return INODES.get(node);
   }
+  IG.inode = inode;
+  /** A name in a message: the coreutils put it in quotes when a shell would need them, BusyBox and others do not. */
+  const plainly = (ctx, name) => (ctx.inside && ctx.inside.system.applets ? name : IG.quotef(name));
+  const BARE = new Set(["sed", "awk", "grep", "diff", "cmp", "jq", "strings", "column", "rev"]);
   // read files (or stdin) for text filters. returns {texts:[{name,text}], errs}
   function inputs(ctx, files, cmd, want) {
+    const shown = (f) => (BARE.has(cmd) ? f : plainly(ctx, f));
     const res = { texts: [], errs: [] };
     if (!files.length) {
       res.texts.push({ name: "-", text: ctx.stdin });
@@ -138,15 +135,15 @@
       const p = ctx.resolve(f);
       const fs = ctx.vfs;
       if (!fs.exists(p)) {
-        res.errs.push(`${cmd}: ${f}: No such file or directory`);
+        res.errs.push(`${cmd}: ${shown(f)}: ${IG.whyLost(ctx, f)}`);
         continue;
       }
       if (fs.isDir(p)) {
-        res.errs.push(`${cmd}: ${f}: Is a directory`);
+        res.errs.push(`${cmd}: ${shown(f)}: Is a directory`);
         continue;
       }
       if (!ctx.shell.canRead(p)) {
-        res.errs.push(`${cmd}: ${f}: Permission denied`);
+        res.errs.push(`${cmd}: ${shown(f)}: Permission denied`);
         continue;
       }
       const n = fs.node(p);
@@ -169,821 +166,12 @@
   function cannotWrite(ctx, p) {
     if (ctx.vfs.isDir(p)) return "Is a directory";
     if (!ctx.vfs.isDir(VFS.parent(p))) return "No such file or directory";
-    if (!ctx.shell.canWrite(p)) return "Permission denied";
+    if (!ctx.shell.canWrite(p)) return ctx.shell.refusal(p);
     return null;
   }
   IG.cannotWrite = cannotWrite;
 
-  /* ================================================================ ls */
-  const LS_COLORS = { d: "01;34", l: "01;36", x: "01;32", arc: "01;31", stk: "30;42", dev: "40;33;01" };
-  function lsName(ctx, e, f, useColor) {
-    const n = e.node;
-    let name = e.name;
-    if (/[\s'"$]/.test(name) && tty(ctx)) name = `'${name}'`;
-    let cls = "";
-    if (n.type === "d") cls = n.mode & 0o1002 ? LS_COLORS.stk : LS_COLORS.d;
-    else if (n.type === "l") cls = LS_COLORS.l;
-    else if (n.dev) cls = LS_COLORS.dev;
-    else if (n.mode & 0o111) cls = LS_COLORS.x;
-    else if (/\.(tar|tgz|gz|zip|xz|bz2|deb|rpm)$/.test(e.name)) cls = LS_COLORS.arc;
-    let s = useColor && cls ? `\x1b[${cls}m${name}\x1b[0m` : name;
-    if (f.F || f.classify) s += n.type === "d" ? "/" : n.type === "l" ? "@" : n.mode & 0o111 ? "*" : "";
-    else if (f.p && n.type === "d") s += "/";
-    return s;
-  }
-  // the cells that a text takes on the terminal: letters of Japanese, Chinese and Korean take two
-  const cells = (s) =>
-    [...s.replace(/\x1b\[[\d;]*m/g, "")].reduce(
-      (n, c) =>
-        n +
-        (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c)
-          ? 2
-          : 1),
-      0,
-    );
-  /** The names in as many columns as fit. even: every column as wide as the longest name (busybox). */
-  function columns(names, width, even) {
-    if (!names.length) return "";
-    const size = names.map(cells);
-    const widest = Math.max(...size) + 2;
-    let cols = even ? Math.max(1, Math.floor(width / widest)) : Math.min(names.length, Math.floor(width / 3) || 1);
-    let rows;
-    let w;
-    for (; ; cols--) {
-      rows = Math.ceil(names.length / cols);
-      const of = Math.ceil(names.length / rows);
-      w = Array.from({ length: of }, (_, c) =>
-        even ? widest : Math.max(...size.slice(c * rows, (c + 1) * rows)) + (c < of - 1 ? 2 : 0),
-      );
-      if (even || cols <= 1 || w.reduce((a, b) => a + b, 0) < width) break;
-    }
-    return join(
-      Array.from({ length: rows }, (_, r) =>
-        w
-          .map((x, c) => {
-            const i = c * rows + r;
-            if (i >= names.length) return "";
-            return i + rows < names.length ? names[i] + " ".repeat(Math.max(0, x - size[i])) : names[i];
-          })
-          .join(""),
-      ),
-    );
-  }
-  C.ls = (argv, ctx) => {
-    const { f, pos } = opts(argv, "w", ["color", "sort", "time-style", "width"]);
-    const o = out();
-    const fs = ctx.vfs;
-    const useColor = color(ctx, f);
-    const all = f.a || f.all,
-      almost = f.A || f["almost-all"];
-    const long = f.l || f.n || f.g || f.o || f["full-time"];
-    const now = ctx.world.now(),
-      zone = IG.zoneFor(ctx, now);
-    const style = f["full-time"] ? "full-iso" : f["time-style"];
-    if (style && !/^(\+|(full-|long-)?iso$|locale$)/.test(style))
-      return {
-        stdout: "",
-        stderr: `ls: invalid argument ‘${style}’ for ‘time style’\nValid arguments are:\n  - [posix-]full-iso\n  - [posix-]long-iso\n  - [posix-]iso\n  - [posix-]locale\n  - +FORMAT (e.g., +%H:%M) for a 'date'-style format\nTry 'ls --help' for more information.\n`,
-        code: 2,
-      };
-    const targets = pos.length ? pos : ["."];
-    const files = [],
-      dirs = [];
-    for (const t of targets) {
-      const p = ctx.resolve(t);
-      if (!fs.lexists(p)) {
-        o.e(`ls: cannot access '${t}': No such file or directory`, 2);
-        continue;
-      }
-      const ln = fs.lnode(p);
-      const isDir = fs.isDir(p) && !(ln.type === "l" && (long || f.d) && !t.endsWith("/"));
-      if (f.d || f.directory || !isDir)
-        files.push({ name: t, path: p, node: f.L ? fs.node(p) || ln : ln, dir: ln.type === "d" });
-      else dirs.push({ name: t, path: p });
-    }
-    const sortEntries = (arr) => {
-      const s = arr.slice();
-      if (f.S || f.sort === "size")
-        s.sort((a, b) => fs.fileSize(b.node) - fs.fileSize(a.node) || a.name.localeCompare(b.name));
-      else if (f.t || f.sort === "time") s.sort((a, b) => b.node.mtime - a.node.mtime || a.name.localeCompare(b.name));
-      else if (f.U || f.sort === "none") {
-        /* directory order */
-      } else if (f.v || f.sort === "version")
-        s.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-      else
-        s.sort((a, b) => {
-          const x = a.name.replace(/^\./, "").toLowerCase(),
-            y = b.name.replace(/^\./, "").toLowerCase();
-          return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : 1;
-        });
-      if (f.r || f.reverse) s.reverse();
-      return s;
-    };
-    // -Z: the SELinux label (RHEL hosts); "?" where there is no policy
-    const seOn = !!(f.Z || f.context) && IG.selinux && IG.selinux.on(ctx.host);
-    const secon = (e) => (seOn ? IG.selinux.label(ctx.host, e.path) : "?");
-    const longLine = (e, cols) => {
-      const n = e.node;
-      const user = f.n ? String((ctx.host.users[n.owner] || { uid: n.owner }).uid) : n.owner;
-      const grp = f.n ? String((ctx.host.groups[n.group] || { gid: n.group }).gid) : n.group;
-      const size = n.type === "d" ? 4096 : fs.fileSize(n);
-      const sz = f.h || f["human-readable"] ? human(size) : String(size);
-      const links = n.type === "d" ? 2 + fs.children(e.path).filter((c) => c.dir).length : 1;
-      let name = lsName(ctx, e, f, useColor);
-      if (n.type === "l") name += " -> " + n.target;
-      const parts = [];
-      if (f.i) parts.push(String(inode(e.path)).padStart(cols.ino));
-      if (f.s) parts.push(String(Math.ceil(size / 4096) * 4).padStart(cols.blk));
-      parts.push(modeStr(n) + (n.acl || n.dacl ? "+" : cols.acl ? " " : ""), String(links).padStart(cols.links));
-      if (!f.g) parts.push(user.padEnd(cols.user));
-      if (!f.o) parts.push(grp.padEnd(cols.group));
-      if (f.Z || f.context) parts.push(secon(e));
-      parts.push((n.rdev || sz).padStart(cols.size), lsTime(n.mtime, now, zone, style), name);
-      return parts.join(" ");
-    };
-    const colsFor = (list) => ({
-      acl: list.some((e) => e.node.acl || e.node.dacl),
-      links: Math.max(
-        1,
-        ...list.map(
-          (e) => String(e.node.type === "d" ? 2 + fs.children(e.path).filter((c) => c.dir).length : 1).length,
-        ),
-      ),
-      user: Math.max(
-        ...list.map((e) => (f.n ? String((ctx.host.users[e.node.owner] || { uid: 0 }).uid) : e.node.owner).length),
-      ),
-      group: Math.max(
-        ...list.map((e) => (f.n ? String((ctx.host.groups[e.node.group] || { gid: 0 }).gid) : e.node.group).length),
-      ),
-      size: Math.max(
-        ...list.map((e) => {
-          const s = e.node.type === "d" ? 4096 : fs.fileSize(e.node);
-          return (e.node.rdev || (f.h ? human(s) : String(s))).length;
-        }),
-      ),
-      ino: 6,
-      blk: 4,
-    });
-    const render = (list) => {
-      if (!list.length) return "";
-      if (long) {
-        const cols = colsFor(list);
-        return join(list.map((e) => longLine(e, cols)));
-      }
-      const names = list.map(
-        (e) =>
-          (f.i ? inode(e.path) + " " : "") + (f.Z || f.context ? secon(e) + " " : "") + lsName(ctx, e, f, useColor),
-      );
-      if (f["1"] || !tty(ctx)) return join(names);
-      if (f.m) return names.join(", ") + "\n";
-      return columns(names, ctx.shell.columns, !!(ctx.inside && ctx.inside.system.applets));
-    };
-    o.o(render(sortEntries(files)));
-    const showHeader = targets.length > 1 || f.R;
-    const doDir = (d, label, first) => {
-      const node = fs.node(d.path);
-      if (!ctx.host.allowed(ctx.user, node, "r") || !ctx.host.traversable(ctx.user, d.path + "/x")) {
-        o.e(`ls: cannot open directory '${label}': Permission denied`, 2);
-        return;
-      }
-      let kids = fs.children(d.path).filter((c) => all || almost || !c.name.startsWith("."));
-      if (all)
-        kids = [
-          { name: ".", path: d.path, node, dir: true },
-          { name: "..", path: VFS.parent(d.path), node: fs.node(VFS.parent(d.path)), dir: true },
-        ].concat(kids);
-      kids = sortEntries(kids);
-      if (showHeader) o.o((first && !files.length ? "" : "\n") + label + ":\n");
-      if (long) {
-        const total = kids.reduce(
-          (n, k) => n + Math.ceil((k.node.type === "d" ? 4096 : fs.fileSize(k.node)) / 4096) * 4,
-          0,
-        );
-        o.o(`total ${f.h ? human(total * 1024) : total}\n`);
-      }
-      o.o(render(kids));
-      if (f.R)
-        for (const k of kids)
-          if (k.dir && k.name !== "." && k.name !== "..")
-            doDir({ path: k.path }, (label === "." ? "." : label.replace(/\/$/, "")) + "/" + k.name, false);
-    };
-    sortEntries(dirs.map((d) => Object.assign(d, { node: fs.node(d.path) }))).forEach((d, i) =>
-      doDir(d, d.name, i === 0),
-    );
-    return o.r();
-  };
-  C.dir = C.ls;
-
   /* ================================================================ file ops */
-  C.mkdir = (argv, ctx) => {
-    const { f, pos } = opts(argv, "m", ["mode"]);
-    const o = out();
-    if (!pos.length) {
-      o.e("mkdir: missing operand\nTry 'mkdir --help' for more information.");
-      return o.r();
-    }
-    const mode = f.m || f.mode ? parseInt(f.m || f.mode, 8) : null;
-    for (const d of pos) {
-      const p = ctx.resolve(d);
-      const fs = ctx.vfs;
-      if (fs.lexists(p)) {
-        if (!f.p && !f.parents) o.e(`mkdir: cannot create directory ‘${d}’: File exists`);
-        continue;
-      }
-      const parent = VFS.parent(p);
-      if (!fs.isDir(parent) && !(f.p || f.parents)) {
-        o.e(`mkdir: cannot create directory ‘${d}’: No such file or directory`);
-        continue;
-      }
-      // find first missing ancestor to check permission
-      let anc = parent;
-      while (!fs.exists(anc)) anc = VFS.parent(anc);
-      if (!ctx.shell.canWrite(anc + "/.probe")) {
-        o.e(`mkdir: cannot create directory ‘${d}’: Permission denied`);
-        continue;
-      }
-      const own = Object.assign(owner(ctx, true), { ownParents: true });
-      own.parentMode = own.mode;
-      if (mode !== null) own.mode = mode;
-      fs.mkdirp(p, own);
-      if (f.v || f.verbose) o.o(`mkdir: created directory '${d}'\n`);
-    }
-    return o.r();
-  };
-  C.rmdir = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    for (const d of pos) {
-      const p = ctx.resolve(d);
-      const fs = ctx.vfs;
-      if (!fs.exists(p)) {
-        o.e(`rmdir: failed to remove '${d}': No such file or directory`);
-        continue;
-      }
-      if (!fs.isDir(p)) {
-        o.e(`rmdir: failed to remove '${d}': Not a directory`);
-        continue;
-      }
-      if (fs.children(p).length) {
-        o.e(`rmdir: failed to remove '${d}': Directory not empty`);
-        continue;
-      }
-      if (!ctx.shell.canDelete(p)) {
-        o.e(`rmdir: failed to remove '${d}': Permission denied`);
-        continue;
-      }
-      fs.remove(p);
-      if (f.p) {
-        let q = VFS.parent(p);
-        while (q !== "/" && q !== ctx.cwd && !fs.children(q).length) {
-          fs.remove(q);
-          q = VFS.parent(q);
-        }
-      }
-    }
-    return o.r();
-  };
-  C.touch = (argv, ctx) => {
-    const { f, pos } = opts(argv, "dtr", ["date", "reference"]);
-    const o = out();
-    if (!pos.length) {
-      o.e("touch: missing file operand\nTry 'touch --help' for more information.");
-      return o.r();
-    }
-    const now = ctx.world.now(),
-      zone = IG.zoneFor(ctx, now);
-    let when = now;
-    if (f.t !== undefined) {
-      // touch -t [[CC]YY]MMDDhhmm[.ss]
-      const m = /^(\d\d)?(\d\d)?(\d\d)(\d\d)(\d\d)(\d\d)(?:\.(\d\d))?$/.exec(String(f.t));
-      const year = !m || !m[1] ? new Date(now).getUTCFullYear() : m[2] ? +(m[1] + m[2]) : 2000 + +m[1];
-      when = m ? IG.parseDate(`${year}-${m[3]}-${m[4]} ${m[5]}:${m[6]}:${m[7] || "00"}`, now, zone) : NaN;
-      if (isNaN(when)) return { stdout: "", stderr: `touch: invalid date format ‘${f.t}’\n`, code: 1 };
-    } else if (f.r || f.reference) {
-      const n = ctx.vfs.node(ctx.resolve(f.r || f.reference));
-      if (!n)
-        return {
-          stdout: "",
-          stderr: `touch: failed to get attributes of '${f.r || f.reference}': No such file or directory\n`,
-          code: 1,
-        };
-      when = n.mtime;
-    } else if (f.d || f.date) {
-      when = IG.parseDate(f.d || f.date, now, zone);
-      if (isNaN(when)) return { stdout: "", stderr: `touch: invalid date format ‘${f.d || f.date}’\n`, code: 1 };
-    }
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      const fs = ctx.vfs;
-      if (fs.exists(p)) {
-        if (ctx.user !== "root" && fs.node(p).owner !== ctx.user && !ctx.host.allowed(ctx.user, fs.node(p), "w")) {
-          o.e(`touch: cannot touch '${t}': Permission denied`);
-          continue;
-        }
-        fs.touch(p, when);
-        continue;
-      }
-      if (f.c || f["no-create"]) continue;
-      if (!fs.isDir(VFS.parent(p))) {
-        o.e(`touch: cannot touch '${t}': No such file or directory`);
-        continue;
-      }
-      if (!ctx.shell.canWrite(p)) {
-        o.e(`touch: cannot touch '${t}': Permission denied`);
-        continue;
-      }
-      fs.write(p, "", Object.assign(owner(ctx), { mtime: when }));
-    }
-    return o.r();
-  };
-  function copyNode(ctx, fs, src, dst, preserve) {
-    const n = fs.node(src);
-    const opt = preserve
-      ? { owner: n.owner, group: n.group, mode: n.mode, mtime: n.mtime }
-      : Object.assign(owner(ctx), { mode: n.mode & ~umask(ctx) });
-    if (n.type === "d") {
-      fs.mkdirp(dst, opt);
-      for (const c of fs.children(src)) copyNode(ctx, fs, c.path, dst + "/" + c.name, preserve);
-      return;
-    }
-    if (fs.exists(dst)) {
-      const d = fs.node(dst);
-      d.content = n.content;
-      d.size = n.size;
-      d.mtime = preserve ? n.mtime : ctx.world.now();
-      return;
-    }
-    fs.write(dst, n.content, Object.assign(opt, { size: n.size }));
-  }
-  C.cp = (argv, ctx) => {
-    const { f, pos } = opts(argv, "t", ["target-directory"]);
-    const o = out();
-    const fs = ctx.vfs;
-    const recursive = f.r || f.R || f.a || f.recursive || f.archive;
-    const preserve = f.a || f.p || f.archive || f.preserve;
-    const targetDir = f.t || f["target-directory"];
-    if (pos.length < (targetDir ? 1 : 2)) {
-      o.e(
-        pos.length
-          ? `cp: missing destination file operand after '${pos[0]}'\nTry 'cp --help' for more information.`
-          : "cp: missing file operand\nTry 'cp --help' for more information.",
-      );
-      return o.r();
-    }
-    const dstArg = targetDir || pos.pop();
-    const dst = ctx.resolve(dstArg);
-    if (pos.length > 1 && !fs.isDir(dst)) {
-      o.e(`cp: target '${dstArg}' is not a directory`);
-      return o.r();
-    }
-    for (const s of pos) {
-      const sp = ctx.resolve(s);
-      if (!fs.exists(sp)) {
-        o.e(`cp: cannot stat '${s}': No such file or directory`);
-        continue;
-      }
-      if (fs.isDir(sp) && !recursive) {
-        o.e(`cp: -r not specified; omitting directory '${s}'`);
-        continue;
-      }
-      if (!ctx.shell.canRead(sp)) {
-        o.e(`cp: cannot open '${s}' for reading: Permission denied`);
-        continue;
-      }
-      const target = fs.isDir(dst) ? dst + "/" + VFS.base(sp) : dst;
-      if (target === sp || target.startsWith(sp + "/")) {
-        o.e(`cp: cannot copy a directory, '${s}', into itself, '${dstArg}'`);
-        continue;
-      }
-      if (fs.exists(target) && (f.n || f["no-clobber"])) continue;
-      if (!ctx.shell.canWrite(target)) {
-        o.e(
-          `cp: cannot create ${fs.isDir(sp) ? "directory" : "regular file"} '${fs.isDir(dst) ? dstArg.replace(/\/$/, "") + "/" + VFS.base(sp) : dstArg}': ${fs.isDir(VFS.parent(target)) ? "Permission denied" : "No such file or directory"}`,
-        );
-        continue;
-      }
-      if (!fs.isDir(VFS.parent(target))) {
-        o.e(`cp: cannot create regular file '${dstArg}': No such file or directory`);
-        continue;
-      }
-      copyNode(ctx, fs, sp, target, preserve);
-      if (f.v || f.verbose)
-        o.o(`'${s}' -> '${fs.isDir(dst) ? dstArg.replace(/\/$/, "") + "/" + VFS.base(sp) : dstArg}'\n`);
-    }
-    return o.r();
-  };
-  C.mv = (argv, ctx) => {
-    const { f, pos } = opts(argv, "t", ["target-directory"]);
-    const o = out();
-    const fs = ctx.vfs;
-    if (pos.length < 2) {
-      o.e(
-        pos.length
-          ? `mv: missing destination file operand after '${pos[0]}'\nTry 'mv --help' for more information.`
-          : "mv: missing file operand\nTry 'mv --help' for more information.",
-      );
-      return o.r();
-    }
-    const dstArg = pos.pop();
-    const dst = ctx.resolve(dstArg);
-    if (pos.length > 1 && !fs.isDir(dst)) {
-      o.e(`mv: target '${dstArg}' is not a directory`);
-      return o.r();
-    }
-    for (const s of pos) {
-      const sp = ctx.resolve(s);
-      if (!fs.lexists(sp)) {
-        o.e(`mv: cannot stat '${s}': No such file or directory`);
-        continue;
-      }
-      const target = fs.isDir(dst) ? dst + "/" + VFS.base(sp) : dst;
-      if (target === sp) {
-        o.e(`mv: '${s}' and '${dstArg}' are the same file`);
-        continue;
-      }
-      if (target.startsWith(sp + "/")) {
-        o.e(`mv: cannot move '${s}' to a subdirectory of itself, '${dstArg}/${VFS.base(sp)}'`);
-        continue;
-      }
-      if (!ctx.shell.canDelete(sp) || !ctx.shell.canWrite(target)) {
-        o.e(`mv: cannot move '${s}' to '${dstArg}': Permission denied`);
-        continue;
-      }
-      if (!fs.isDir(VFS.parent(target))) {
-        o.e(`mv: cannot move '${s}' to '${dstArg}': No such file or directory`);
-        continue;
-      }
-      if (fs.exists(target) && (f.n || f["no-clobber"])) continue;
-      if (fs.lexists(target)) {
-        if (fs.isDir(target) && !fs.isDir(sp)) {
-          o.e(`mv: cannot overwrite directory '${dstArg}' with non-directory`);
-          continue;
-        }
-        fs.remove(target, true);
-      }
-      fs.rename(sp, target);
-      if (f.v || f.verbose)
-        o.o(
-          `renamed '${s}' -> '${fs.isDir(dst) && target !== dst ? dstArg.replace(/\/$/, "") + "/" + VFS.base(sp) : dstArg}'\n`,
-        );
-    }
-    ctx.world.reconcile();
-    return o.r();
-  };
-  C.rm = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    const fs = ctx.vfs;
-    const rec = f.r || f.R || f.recursive;
-    if (!pos.length) {
-      if (!f.f) o.e("rm: missing operand\nTry 'rm --help' for more information.");
-      return o.r();
-    }
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      if (p === "/" && !f["no-preserve-root"]) {
-        o.e(`rm: it is dangerous to operate recursively on '/'\nrm: use --no-preserve-root to override this failsafe`);
-        continue;
-      }
-      if (t === "." || t === ".." || /\/\.\.?$/.test(t)) {
-        o.e(`rm: refusing to remove '.' or '..' directory: skipping '${t}'`);
-        continue;
-      }
-      if (!fs.lexists(p)) {
-        if (!f.f && !f.force) o.e(`rm: cannot remove '${t}': No such file or directory`);
-        continue;
-      }
-      const isDir = fs.lnode(p).type === "d";
-      if (isDir && !rec && !f.d) {
-        o.e(`rm: cannot remove '${t}': Is a directory`);
-        continue;
-      }
-      if (isDir && !rec && fs.children(p).length) {
-        o.e(`rm: cannot remove '${t}': Directory not empty`);
-        continue;
-      }
-      if (!ctx.shell.canDelete(p)) {
-        o.e(`rm: cannot remove '${t}': Permission denied`);
-        continue;
-      }
-      if (isDir && ctx.user !== "root") {
-        const blocked = fs
-          .walk(p)
-          .find((k) => fs.lnode(k).type === "d" && !ctx.host.allowed(ctx.user, fs.lnode(k), "w"));
-        if (blocked) {
-          o.e(`rm: cannot remove '${blocked.replace(ctx.cwd + "/", "")}': Permission denied`);
-          continue;
-        }
-      }
-      if (f.v || f.verbose) {
-        for (const k of fs.walk(p).reverse()) o.o(`removed '${k}'\n`);
-        o.o(isDir ? `removed directory '${t}'\n` : `removed '${t}'\n`);
-      }
-      fs.remove(p, true);
-    }
-    ctx.world.reconcile();
-    return o.r();
-  };
-  C.ln = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    const fs = ctx.vfs;
-    if (!pos.length) {
-      o.e("ln: missing file operand\nTry 'ln --help' for more information.");
-      return o.r();
-    }
-    const target = pos[0];
-    const link = pos[1] || VFS.base(target);
-    let lp = ctx.resolve(link);
-    if (fs.isDir(lp) && !(f.n || f.T)) lp = lp + "/" + VFS.base(target);
-    if (fs.lexists(lp)) {
-      if (f.f || f.force) fs.remove(lp);
-      else {
-        o.e(`ln: failed to create ${f.s ? "symbolic " : "hard "}link '${link}': File exists`);
-        return o.r();
-      }
-    }
-    if (!ctx.shell.canWrite(lp)) {
-      o.e(`ln: failed to create ${f.s ? "symbolic " : "hard "}link '${link}': Permission denied`);
-      return o.r();
-    }
-    if (f.s || f.symbolic) {
-      fs.symlink(target, lp, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
-    } else {
-      const tp = ctx.resolve(target);
-      if (!fs.exists(tp)) {
-        o.e(`ln: failed to access '${target}': No such file or directory`);
-        return o.r();
-      }
-      if (fs.isDir(tp)) {
-        o.e(`ln: ${target}: hard link not allowed for directory`);
-        return o.r();
-      }
-      fs.nodes.set(lp, fs.node(tp)); // shared node = hard link
-    }
-    if (f.v) o.o(`'${link}' -> '${target}'\n`);
-    return o.r();
-  };
-  C.readlink = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      if (f.f || f.e || f.m || f.canonicalize) {
-        const r = ctx.vfs.real(p);
-        if (!r || (f.e && !ctx.vfs.exists(p))) {
-          o.code = 1;
-          continue;
-        }
-        o.o(r + "\n");
-        continue;
-      }
-      const n = ctx.vfs.lnode(p);
-      if (!n || n.type !== "l") {
-        o.code = 1;
-        continue;
-      }
-      o.o(n.target + "\n");
-    }
-    return o.r();
-  };
-  C.realpath = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      const r = ctx.vfs.real(p);
-      if (!ctx.vfs.exists(p) && !f.m) {
-        o.e(`realpath: ${t}: No such file or directory`);
-        continue;
-      }
-      o.o(r + "\n");
-    }
-    return o.r();
-  };
-  C.basename = (argv) => {
-    const { f, pos } = opts(argv, "s", ["suffix"]);
-    const names = f.a || f.s ? pos : [pos[0]];
-    const suf = f.s || f.suffix || (!f.a && pos[1]) || "";
-    if (!pos.length)
-      return {
-        stdout: "",
-        stderr: "basename: missing operand\nTry 'basename --help' for more information.\n",
-        code: 1,
-      };
-    return join(
-      names.map((n) => {
-        let b = n.replace(/\/+$/, "").split("/").pop() || "/";
-        if (suf && b.endsWith(suf) && b !== suf) b = b.slice(0, -suf.length);
-        return b;
-      }),
-    );
-  };
-  C.dirname = (argv) =>
-    join(
-      argv
-        .filter((a) => !a.startsWith("-"))
-        .map((n) => {
-          const s = n.replace(/\/+$/, "");
-          const i = s.lastIndexOf("/");
-          return i < 0 ? "." : i === 0 ? "/" : s.slice(0, i);
-        }),
-    );
-  C.mktemp = (argv, ctx) => {
-    const { f, pos } = opts(argv, "p", ["tmpdir"]);
-    const tmpl = pos[0] || "tmp.XXXXXXXXXX";
-    if (!/X{3,}$/.test(tmpl)) return { stdout: "", stderr: `mktemp: too few X's in template '${tmpl}'\n`, code: 1 };
-    const name = tmpl.replace(/X{3,}$/, (m) =>
-      U.hex(String(ctx.world.now() + U.random()), m.length).replace(/[0-9]/g, (d) => "aBcDeFgHiJ"[d]),
-    );
-    const p = tmpl.includes("/") ? ctx.resolve(name) : (f.p || f.tmpdir || "/tmp").replace(/\/$/, "") + "/" + name;
-    const why = cannotWrite(ctx, p);
-    if (why)
-      return {
-        stdout: "",
-        stderr: `mktemp: failed to create ${f.d ? "directory" : "file"} via template '${tmpl}': ${why}\n`,
-        code: 1,
-      };
-    if (f.d) ctx.vfs.mkdirp(p, Object.assign(owner(ctx, true), { mode: 0o700 }));
-    else ctx.vfs.write(p, "", Object.assign(owner(ctx), { mode: 0o600 }));
-    return p + "\n";
-  };
-  function chmodApply(mode, spec, isDir) {
-    if (/^[0-7]{1,4}$/.test(spec)) return parseInt(spec, 8);
-    for (const clause of spec.split(",")) {
-      const m = clause.match(/^([ugoa]*)([-+=])([rwxXst]*|[ugo])$/);
-      if (!m) return null;
-      const who = m[1] || "a";
-      let bits = 0;
-      for (const p of m[3]) {
-        const b = { r: 0o444, w: 0o222, x: 0o111, X: isDir || mode & 0o111 ? 0o111 : 0, s: 0o6000, t: 0o1000 }[p] || 0;
-        bits |= b;
-      }
-      let mask = 0;
-      if (who.includes("u") || who.includes("a")) mask |= 0o4700;
-      if (who.includes("g") || who.includes("a")) mask |= 0o2070;
-      if (who.includes("o") || who.includes("a")) mask |= 0o1007;
-      if (!m[1]) mask &= ~0o022 | 0o7000; // plain "+w" honours umask in GNU; approximate
-      bits &= mask;
-      if (m[2] === "+") mode |= bits;
-      else if (m[2] === "-") mode &= ~bits;
-      else mode = (mode & ~mask) | bits;
-    }
-    return mode;
-  }
-  C.chmod = (argv, ctx) => {
-    const args = argv.slice();
-    const rec = args.includes("-R") || args.includes("--recursive");
-    const verbose = args.includes("-v") || args.includes("-c");
-    const rest = args.filter((a) => !["-R", "--recursive", "-v", "-c", "-f"].includes(a));
-    const o = out();
-    if (rest.length < 2) {
-      o.e(
-        rest.length
-          ? `chmod: missing operand after '${rest[0]}'\nTry 'chmod --help' for more information.`
-          : "chmod: missing operand\nTry 'chmod --help' for more information.",
-      );
-      return o.r();
-    }
-    const spec = rest[0];
-    const fs = ctx.vfs;
-    for (const t of rest.slice(1)) {
-      const p = ctx.resolve(t);
-      if (!fs.exists(p)) {
-        o.e(`chmod: cannot access '${t}': No such file or directory`);
-        continue;
-      }
-      const targets = [p].concat(rec && fs.isDir(p) ? fs.walk(p) : []);
-      for (const q of targets) {
-        const n = fs.lnode(q);
-        if (n.type === "l") continue;
-        if (ctx.user !== "root" && n.owner !== ctx.user) {
-          o.e(`chmod: changing permissions of '${q === p ? t : q}': Operation not permitted`);
-          continue;
-        }
-        const m = chmodApply(n.mode & 0o7777, spec, n.type === "d");
-        if (m === null) {
-          o.e(`chmod: invalid mode: ‘${spec}’\nTry 'chmod --help' for more information.`);
-          return o.r();
-        }
-        const old = n.mode & 0o7777;
-        n.mode = m;
-        if (verbose && (args.includes("-v") || old !== m))
-          o.o(
-            `mode of '${q === p ? t : q}' changed from ${old.toString(8).padStart(4, "0")} (${modeStr(Object.assign({}, n, { mode: old })).slice(1)}) to ${m.toString(8).padStart(4, "0")} (${modeStr(n).slice(1)})\n`,
-          );
-      }
-    }
-    return o.r();
-  };
-  function chownCmd(argv, ctx, grpOnly) {
-    const rec = argv.includes("-R");
-    const rest = argv.filter((a) => !/^-[Rvhcf]+$/.test(a) && a !== "--recursive");
-    const o = out();
-    const cmd = grpOnly ? "chgrp" : "chown";
-    if (rest.length < 2) {
-      o.e(`${cmd}: missing operand\nTry '${cmd} --help' for more information.`);
-      return o.r();
-    }
-    let [usr, grp] = grpOnly ? [null, rest[0]] : rest[0].split(/[:.]/);
-    const h = ctx.host;
-    if (usr && !h.users[usr] && !/^\d+$/.test(usr)) {
-      o.e(`${cmd}: invalid user: ‘${rest[0]}’`);
-      return o.r();
-    }
-    if (grp && !h.groups[grp] && !/^\d+$/.test(grp)) {
-      o.e(`${cmd}: invalid group: ‘${rest[0]}’`);
-      return o.r();
-    }
-    if (usr && !grp && rest[0].includes(":")) grp = h.primaryGroup(usr);
-    const fs = ctx.vfs;
-    for (const t of rest.slice(1)) {
-      const p = ctx.resolve(t);
-      if (!fs.exists(p)) {
-        o.e(`${cmd}: cannot access '${t}': No such file or directory`);
-        continue;
-      }
-      for (const q of [p].concat(rec && fs.isDir(p) ? fs.walk(p) : [])) {
-        const n = fs.lnode(q);
-        const allowed = ctx.user === "root" || (!usr && n.owner === ctx.user && h.inGroup(ctx.user, grp));
-        if (!allowed) {
-          o.e(`${cmd}: changing ${usr ? "ownership" : "group"} of '${q === p ? t : q}': Operation not permitted`);
-          continue;
-        }
-        if (usr) n.owner = usr;
-        if (grp) n.group = grp;
-      }
-    }
-    return o.r();
-  }
-  C.chown = (a, ctx) => chownCmd(a, ctx, false);
-  C.chgrp = (a, ctx) => chownCmd(a, ctx, true);
-  C.stat = (argv, ctx) => {
-    const { f, pos } = opts(argv, "c", ["format", "printf"]);
-    const o = out();
-    const fs = ctx.vfs;
-    const fmt = f.c || f.format || f.printf;
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      const n = f.L ? fs.node(p) : fs.lnode(p);
-      if (!n) {
-        o.e(`stat: cannot statx '${t}': No such file or directory`);
-        continue;
-      }
-      const size = n.type === "d" ? 4096 : fs.fileSize(n);
-      const uid = (ctx.host.users[n.owner] || { uid: 0 }).uid,
-        gid = (ctx.host.groups[n.group] || { gid: 0 }).gid;
-      const time = (t) => IG.strftime("%F %T.%N %z", t, IG.zoneFor(ctx, t));
-      const ts = time(n.mtime);
-      const kind =
-        n.type === "d"
-          ? "directory"
-          : n.type === "l"
-            ? "symbolic link"
-            : n.dev
-              ? "character special file"
-              : size
-                ? "regular file"
-                : "regular empty file";
-      if (fmt) {
-        o.o(
-          fmt
-            .replace(
-              /%([aAUGugsnFxXyYzZiNhb%])/g,
-              (m, k) =>
-                ({
-                  "a": (n.mode & 0o7777).toString(8),
-                  "A": modeStr(n),
-                  "U": n.owner,
-                  "G": n.group,
-                  "u": uid,
-                  "g": gid,
-                  "s": size,
-                  "n": t,
-                  "F": kind,
-                  "x": ts,
-                  "X": Math.floor(n.mtime / 1000),
-                  "y": ts,
-                  "Y": Math.floor(n.mtime / 1000),
-                  "z": time(n.ctime || n.mtime),
-                  "Z": Math.floor((n.ctime || n.mtime) / 1000),
-                  "i": inode(p),
-                  "N": n.type === "l" ? `'${t}' -> '${n.target}'` : `'${t}'`,
-                  "h": 1,
-                  "b": Math.ceil(size / 512),
-                  "%": "%",
-                })[k],
-            )
-            .replace(/\\n/g, "\n") + (f.printf ? "" : "\n"),
-        );
-        continue;
-      }
-      o.o(
-        `  File: ${t}${n.type === "l" ? " -> " + n.target : ""}\n  Size: ${String(size).padEnd(10)}\tBlocks: ${String(Math.ceil(size / 4096) * 8).padEnd(10)} IO Block: 4096   ${kind}\nDevice: 10301h/66305d\tInode: ${String(inode(p)).padEnd(11)} Links: ${n.type === "d" ? 2 : 1}\nAccess: (${(n.mode & 0o7777).toString(8).padStart(4, "0")}/${modeStr(n)})  Uid: (${String(uid).padStart(5)}/${n.owner.padStart(8)})   Gid: (${String(gid).padStart(5)}/${n.group.padStart(8)})\nAccess: ${ts}\nModify: ${ts}\nChange: ${time(n.ctime || n.mtime)}\n Birth: -\n`,
-      );
-    }
-    return o.r();
-  };
   C.file = (argv, ctx) => {
     const { pos } = opts(argv);
     const o = out();
@@ -1045,50 +233,6 @@
       else kind = "ASCII text" + (c.split("\n").some((l) => l.length > 300) ? ", with very long lines" : "");
       o.o(`${t}: ${kind}\n`);
     }
-    return o.r();
-  };
-  C.truncate = (argv, ctx) => {
-    const { f, pos } = opts(argv, "s", ["size"]);
-    const o = out();
-    const spec = String(f.s || f.size || "");
-    if (!spec) {
-      o.e("truncate: you must specify either '--size' or '--reference'\nTry 'truncate --help' for more information.");
-      return o.r();
-    }
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      const fs = ctx.vfs;
-      if (!fs.exists(p)) {
-        if (f.c) continue;
-        if (!ctx.shell.canWrite(p)) {
-          o.e(`truncate: cannot open '${t}' for writing: Permission denied`);
-          continue;
-        }
-        fs.write(p, "", owner(ctx));
-      }
-      if (!ctx.shell.canWrite(p)) {
-        o.e(`truncate: cannot open '${t}' for writing: Permission denied`);
-        continue;
-      }
-      const n = fs.node(p);
-      const cur = fs.fileSize(n);
-      const m = spec.match(/^([+-]?)(\d+)([KMGT]?)(i?B?)$/i);
-      if (!m) {
-        o.e(`truncate: Invalid number: ‘${spec}’`);
-        return o.r();
-      }
-      const v = Number(m[2]) * { "": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4 }[m[3].toUpperCase()];
-      const size = m[1] === "+" ? cur + v : m[1] === "-" ? Math.max(0, cur - v) : v;
-      if (size === 0) {
-        n.content = "";
-        n.size = undefined;
-      } else if (size < n.content.length) {
-        n.content = n.content.slice(0, size);
-        n.size = undefined;
-      } else n.size = size;
-      n.mtime = ctx.world.now();
-    }
-    ctx.world.reconcile();
     return o.r();
   };
   C.fallocate = (argv, ctx) => {
@@ -1226,7 +370,8 @@
         }
         kids.forEach((k, i) => {
           const last = i === kids.length - 1;
-          const nm = lsName(ctx, k, {}, tty(ctx)) + (k.link ? " -> " + k.node.target : "");
+          const c = !tty(ctx) ? "" : k.dir ? "01;34" : k.link ? "01;36" : k.node.mode & 0o111 ? "01;32" : "";
+          const nm = (c ? `\x1b[${c}m${k.name}\x1b[0m` : k.name) + (k.link ? " -> " + k.node.target : "");
           o.o(pre + (last ? "└── " : "├── ") + (f.h ? `[${human(k.size).padStart(4)}]  ` : "") + nm + "\n");
           if (k.dir) {
             nd++;
@@ -1239,90 +384,199 @@
     o.o(`\n${nd} director${nd === 1 ? "y" : "ies"}${f.d ? "" : `, ${nf} file${nf === 1 ? "" : "s"}`}\n`);
     return o.r();
   };
+  const DU = { "all": "a", "apparent-size": "", "block-size": "B", "bytes": "b", "count-links": "l", "dereference": "L", "dereference-args": "D", "exclude": ":", "exclude-from": "X", "files0-from": ":", "human-readable": "h", "inodes": "", "max-depth": "d", "no-dereference": "P", "null": "0", "one-file-system": "x", "separate-dirs": "S", "si": "", "summarize": "s", "threshold": "t", "time": "?", "time-style": ":", "total": "c" }; // prettier-ignore
   C.du = (argv, ctx) => {
-    const { f, pos } = opts(argv, "d", ["max-depth", "exclude"]);
-    const o = out();
-    const fs = ctx.vfs;
-    const targets = pos.length ? pos : ["."];
-    const depthMax =
-      f.s || f.summarize
-        ? 0
-        : f.d !== undefined
-          ? Number(f.d)
-          : f["max-depth"] !== undefined
-            ? Number(f["max-depth"])
-            : Infinity;
-    const fmt = (n) =>
-      f.h || f["human-readable"] ? human(n) : f.m ? String(Math.ceil(n / 1048576)) : String(Math.ceil(n / 1024));
-    const blocks = (n) => Math.ceil(n / 4096) * 4096;
-    let grand = 0;
-    for (const t of targets) {
-      const p = ctx.resolve(t);
-      if (!fs.exists(p)) {
-        o.e(`du: cannot access '${t}': No such file or directory`);
-        continue;
+    const { f, pos, said, bad } = IG.getopt(argv, "0abcd:hHklmst:xB:DLPSX:", DU);
+    const { vfs: fs } = ctx;
+    let code = 0;
+    const no = (text) => {
+      ctx.err(`du: ${text}\n`);
+      code = 1;
+      return { stdout: "", stderr: "", code };
+    };
+    const TRY = "\nTry 'du --help' for more information.";
+    if (bad) return no(bad + TRY);
+    /** @type {[number, string]} */
+    let unit = [1024, ""];
+    let base = 0; // -h: 1024, --si: 1000
+    let real = f["apparent-size"] !== undefined;
+    for (const [k, v] of said) {
+      if (k === "h" || k === "si") base = k === "h" ? 1024 : 1000;
+      else if (k === "b" || k === "k" || k === "m")
+        [unit, base, real] = [[{ b: 1, k: 1024, m: 1048576 }[k], ""], 0, real || k === "b"]; // prettier-ignore
+      else if (k === "B") {
+        if (v === "human-readable" || v === "si") base = v === "si" ? 1000 : 1024;
+        else if (IG.blockSize(v)) [unit, base] = [IG.blockSize(v), 0];
+        else return no(`invalid -B argument '${v}'`);
       }
-      const sizeOf = (q) => {
-        const n = fs.lnode(q);
-        if (n.type !== "d") return blocks(fs.fileSize(n));
-        return 4096 + fs.children(q).reduce((s, k) => s + sizeOf(k.path), 0);
-      };
-      const denied = [];
-      const visit = (q, label, depth) => {
-        const n = fs.lnode(q);
-        if (n.type === "d" && !ctx.host.allowed(ctx.user, n, "r")) {
-          denied.push(label);
-          return 4096;
-        }
-        if (n.type !== "d") {
-          const s = blocks(fs.fileSize(n));
-          if (f.a && depth <= depthMax) o.o(`${fmt(s)}\t${label}\n`);
-          return s;
-        }
-        let total = 4096;
-        for (const k of fs.children(q)) total += visit(k.path, label.replace(/\/$/, "") + "/" + k.name, depth + 1);
-        if (depth <= depthMax) o.o(`${fmt(total)}\t${label}\n`);
-        return total;
-      };
-      const total = visit(p, t, 0);
-      void sizeOf;
-      for (const d of denied) o.e(`du: cannot read directory '${d}': Permission denied`);
-      grand += total;
     }
-    if (f.c || f.total) o.o(`${fmt(grand)}\ttotal\n`);
-    return o.r();
+    let least = -Infinity;
+    if (f.t !== undefined) {
+      const size = IG.blockSize(f.t.replace(/^[-+]/, ""));
+      if (!size) return no(`invalid -t argument '${f.t}'`);
+      least = (f.t.startsWith("-") ? -1 : 1) * Number(size[0]);
+    }
+    let deep = Infinity;
+    if (f.d !== undefined) {
+      if (!/^\d+$/.test(f.d)) return no(`invalid maximum depth ‘${f.d}’${TRY}`);
+      deep = Number(f.d);
+    }
+    if (f.s) {
+      if (f.a) return no(`cannot both summarize and show all entries${TRY}`);
+      if (f.d !== undefined && deep) return no(`warning: summarizing conflicts with --max-depth=${deep}${TRY}`);
+      if (f.d !== undefined) ctx.err("du: warning: summarizing is the same as using --max-depth=0\n");
+      deep = 0;
+    }
+    const skip = said.filter(([k]) => k === "exclude").map(([, v]) => IG.bash.globRe(v));
+    const links = (said.filter(([k]) => /^[LPDH]$/.test(k)).pop() || [""])[0];
+    const line = (sum, name) => {
+      if (!f.inodes && (least < 0 ? sum.bytes > -least : sum.bytes < least)) return;
+      const n = f.inodes ? sum.files : sum.bytes;
+      const size = f.inodes ? String(n) : base ? IG.ceilSize(n, base) : `${Math.ceil(n / unit[0])}${n ? unit[1] : ""}`; // prettier-ignore
+      const when = f.time === undefined ? "" : `\t${IG.strftime({ "full-iso": "%F %T.%N %z", "iso": "%F" }[f["time-style"]] || (/^\+/.test(f["time-style"] || "") ? f["time-style"].slice(1) : "%F %R"), sum.time, IG.zoneFor(ctx, sum.time))}`; // prettier-ignore
+      ctx.out(`${size}${when}\t${name}${f[0] ? "\0" : "\n"}`);
+    };
+    const seen = new Set(); // what has several names, or is asked for twice, counts once
+    const add = (a, b) => {
+      a.bytes += b.bytes;
+      a.files += b.files;
+      a.time = Math.max(a.time, b.time);
+    };
+    /** The size of an entry with all that is in it; null when it does not count. */
+    const visit = (path, name, depth) => {
+      const n = links === "L" || (depth === 0 && (/^[DH]$/.test(links) || /.\/$/.test(name))) ? fs.node(path) || fs.lnode(path) : fs.lnode(path); // prettier-ignore
+      if (skip.some((re) => re.test(name) || re.test(VFS.base(path)))) return null;
+      if (n.type === "d" || (n.hard && !f.l) || depth === 0) {
+        if (seen.has(n) && !(f.l && n.type !== "d")) return null;
+        seen.add(n);
+      }
+      const own = { bytes: real ? (n.type === "d" ? 4096 : fs.fileSize(n)) : fs.blocks(n) * 1024, files: 1, time: n.mtime }; // prettier-ignore
+      if (n.type !== "d") {
+        if ((f.a && depth <= deep) || !depth) line(own, name);
+        return own;
+      }
+      const all = Object.assign({}, own); // for the folders above
+      if (!ctx.host.allowed(ctx.user, n, "r")) no(`cannot read directory '${name}': Permission denied`);
+      else
+        for (const k of fs.children(path)) {
+          const sum = visit(k.path, `${name.replace(/(.)\/+$/, "$1").replace(/^\/$/, "")}/${k.name}`, depth + 1);
+          if (!sum) continue;
+          add(all, sum);
+          if (!f.S || !k.dir) add(own, sum);
+        }
+      if (depth <= deep) line(f.S ? own : all, name);
+      return all;
+    };
+    const grand = { bytes: 0, files: 0, time: 0 };
+    for (const name of pos.length ? pos : ["."]) {
+      const path = ctx.resolve(name);
+      const why = !fs.lexists(path) || (/.\/$/.test(name) && !fs.isDir(path)) ? IG.whyLost(ctx, name) : "";
+      if (why) no(`cannot access ${IG.quoteaf(name)}: ${why}`);
+      else {
+        const sum = visit(fs.real(path, /.\/$/.test(name)) || path, name, 0);
+        if (sum) add(grand, sum);
+      }
+    }
+    if (f.c) line(grand, "total");
+    return { stdout: "", stderr: "", code };
   };
 
   /* ================================================================ viewing */
-  C.cat = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    const r = inputs(ctx, pos, "cat");
-    let n = 0;
-    for (const t of r.texts) {
-      let text = t.text;
-      if (f.s || f["squeeze-blank"]) text = text.replace(/\n{3,}/g, "\n\n");
-      if (f.n || f.b || f.number)
-        text =
-          lines(text)
-            .map((l) => (f.b && !l ? l : String(++n).padStart(6) + "\t" + l))
-            .join("\n") + (text.endsWith("\n") ? "\n" : "");
-      if (f.A || f.E || f["show-ends"]) text = text.replace(/\t/g, f.A ? "^I" : "\t").replace(/\n/g, "$\n");
-      o.o(text);
+  /** The text of a file (or of the input for "-") as {text}, or {why}: the reason why it cannot be read. */
+  function textOf(ctx, name, want) {
+    if (name === "-" && ctx.io.stdin && ctx.io.stdin.shut) return { why: "Bad file descriptor" };
+    if (name === "-") return { text: ctx.stdin };
+    const { vfs: fs } = ctx;
+    const p = ctx.resolve(name);
+    if (!fs.exists(p) || (/.\/$/.test(name) && !fs.isDir(p))) return { why: IG.whyLost(ctx, name) };
+    if (fs.isDir(p)) return { why: ctx.shell.canRead(p) ? "Is a directory" : "Permission denied", dir: true };
+    if (!ctx.shell.canRead(p)) return { why: "Permission denied" };
+    return { text: inputs(ctx, [name], ctx.name, want).texts[0].text };
+  }
+  /** How `cat -v` shows a character: ^M, ^[, and M-C M-) for the bytes of what is not ASCII. */
+  const visible = (c) => {
+    const byte = (b) => {
+      if (b >= 128) return `M-${byte(b - 128)}`;
+      return b < 32 ? `^${String.fromCharCode(b + 64)}` : b === 127 ? "^?" : String.fromCharCode(b);
+    };
+    return [...new TextEncoder().encode(c)].map(byte).join("");
+  };
+  const CAT = { "number": "n", "number-nonblank": "b", "show-all": "A", "show-ends": "E", "show-nonprinting": "v", "show-tabs": "T", "squeeze-blank": "s" }; // prettier-ignore
+  C.cat = function* (argv, ctx) {
+    const { f, pos, bad } = IG.getopt(argv, "benstuvAET", CAT);
+    if (bad) {
+      ctx.err(`cat: ${bad}\nTry 'cat --help' for more information.\n`);
+      return { stdout: "", stderr: "", code: 1 };
     }
-    r.errs.forEach((e) => o.e(e));
-    return o.r();
+    const [ends, tabs, plain] = [f.E || f.A || f.e, f.T || f.A || f.t, !(f.v || f.A || f.e || f.t)];
+    let code = 0;
+    let number = 0;
+    let blank = 0; // empty lines so far, one after the other
+    let begun = true; // at the start of a line: a file may go on with the last line of the one before
+    const sink = ctx.io.fd && ctx.io.fd[1];
+    const typed = !!(ctx.io.stdin && ctx.io.stdin.tty);
+    let told = false;
+    const show = (text) => {
+      if (!f.n && !f.b && !f.s && !ends && !tabs && plain) return ctx.out(text);
+      let shown = "";
+      for (const [line] of text.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+        const end = line.endsWith("\n");
+        const body = end ? line.slice(0, -1) : line;
+        if (begun) {
+          blank = end && !body ? blank + 1 : 0;
+          if (f.s && blank > 1) continue;
+          if (f.b ? body || !end : f.n) shown += `${String(++number).padStart(6)}\t`;
+        }
+        const seen = plain ? body : body.replace(/[^\t\x20-\x7e]/gu, visible);
+        shown += (tabs ? seen.replace(/\t/g, "^I") : seen) + (end ? (ends ? "$\n" : "\n") : "");
+        begun = end;
+      }
+      return ctx.out(shown);
+    };
+    for (const name of pos.length ? pos : ["-"]) {
+      if (name === "-" && typed) {
+        // the terminal: a line is shown as soon as it has been typed
+        if (!told) ctx.shell.tellWaiting();
+        told = true;
+        for (let line; typeof (line = yield* ctx.ask("", { name: "cat" })) === "string";) show(`${line}\n`);
+        continue;
+      }
+      const { text, why } = textOf(ctx, name);
+      if (text === undefined) {
+        ctx.err(`cat: ${plainly(ctx, name)}: ${why}\n`);
+        code = 1;
+        continue;
+      }
+      if (sink && sink.file && text && name !== "-" && ctx.vfs.real(ctx.resolve(name)) === sink.file && !ctx.inside) {
+        ctx.err(`cat: ${IG.quotef(name)}: input file is output file\n`);
+        code = 1;
+        continue;
+      }
+      show(text);
+    }
+    return { stdout: "", stderr: "", code };
   };
   C.tac = (argv, ctx) => {
-    const r = inputs(
-      ctx,
-      argv.filter((a) => !a.startsWith("-")),
-      "tac",
-    );
-    const o = out();
-    for (const t of r.texts) o.o(join(lines(t.text).reverse()));
-    r.errs.forEach((e) => o.e(e));
-    return o.r();
+    const { f, pos } = opts(argv, "s", ["separator"]);
+    const by = f.s || f.separator || "\n";
+    let code = 0;
+    for (const name of pos.length ? pos : ["-"]) {
+      const { text, why, dir } = textOf(ctx, name);
+      if (text === undefined) {
+        ctx.err(dir ? `tac: ${plainly(ctx, name)}: read error: ${why}\n` : `tac: failed to open ${IG.quoteaf(name)} for reading: ${why}\n`); // prettier-ignore
+        code = 1;
+        continue;
+      }
+      // each part keeps the separator that ends it
+      const parts = [];
+      for (let at = 0; at < text.length;) {
+        const end = text.indexOf(by, at);
+        parts.push(text.slice(at, end < 0 ? undefined : end + by.length));
+        at = end < 0 ? text.length : end + by.length;
+      }
+      ctx.out(parts.reverse().join(""));
+    }
+    return { stdout: "", stderr: "", code };
   };
   function headTail(argv, ctx, cmd) {
     const o = out();
@@ -1394,34 +648,35 @@
         else n = many;
       }
     }
-    const r = inputs(ctx, files, cmd, cmd === "head" && c > 0 ? c : undefined);
-    r.texts.forEach((t, k) => {
-      if ((r.texts.length > 1 && !quiet) || verbose)
-        o.o(`${k ? "\n" : ""}==> ${t.name === "-" ? "standard input" : t.name} <==\n`);
-      if (c !== null) {
-        if (cmd === "head") o.o(t.text.slice(0, c));
-        else o.o(plus ? t.text.slice(Math.max(0, c - 1)) : c ? t.text.slice(-Math.abs(c)) : "");
-        return;
+    const all = files.length ? files : ["-"];
+    let begun = false;
+    for (const name of all) {
+      const { text, why, dir } = textOf(ctx, name, cmd === "head" && c > 0 ? c : undefined);
+      const shown = name === "-" ? "standard input" : name;
+      if (text === undefined && !dir) {
+        ctx.err(`${cmd}: cannot open ${IG.quoteaf(shown)} for reading: ${why}\n`);
+        o.code = 1;
+        continue;
       }
-      const l = lines(t.text);
+      if ((all.length > 1 && !quiet) || verbose) ctx.out(`${begun ? "\n" : ""}==> ${shown} <==\n`);
+      begun = true;
+      if (text === undefined) {
+        ctx.err(`${cmd}: error reading ${IG.quoteaf(shown)}: ${why}\n`);
+        o.code = 1;
+        continue;
+      }
+      if (c !== null) {
+        if (cmd === "head") ctx.out(U.byteSlice(text, 0, c));
+        else ctx.out(plus ? U.byteSlice(text, Math.max(0, c - 1)) : c ? U.byteSlice(text, -Math.abs(c)) : "");
+        continue;
+      }
+      // a last line without its end stays without it
+      const l = text.match(/[^\n]*\n|[^\n]+$/g) || [];
       let sel;
       if (cmd === "head") sel = n < 0 ? l.slice(0, Math.max(0, l.length + n)) : l.slice(0, n);
       else sel = plus ? l.slice(Math.max(0, n - 1)) : l.slice(Math.max(0, l.length - Math.abs(n)));
-      o.o(join(sel));
-    });
-    r.errs.forEach((e) =>
-      o.e(
-        cmd === "head"
-          ? e.replace(
-              /^head: (.*): (No such file or directory|Permission denied|Is a directory)$/,
-              "head: cannot open '$1' for reading: $2",
-            )
-          : e.replace(
-              /^tail: (.*): (No such file or directory|Permission denied)$/,
-              "tail: cannot open '$1' for reading: $2",
-            ),
-      ),
-    );
+      ctx.out(sel.join(""));
+    }
     if (o.followed && cmd === "tail")
       o.e(
         IG.t(
@@ -1433,65 +688,101 @@
   }
   C.head = (a, ctx) => headTail(a, ctx, "head");
   C.tail = (a, ctx) => headTail(a, ctx, "tail");
-  C.less = (argv, ctx) => {
+  C.less = function* (argv, ctx) {
     const files = argv.filter((a) => !a.startsWith("-") && !a.startsWith("+"));
-    const r = C.cat(files, ctx);
+    if (!files.length && ctx.io.stdin.tty)
+      return { stdout: "", stderr: ctx.name === "more" ? "more: bad usage\nTry 'more --help' for more information.\n" : 'Missing filename ("less --help" for help)\n', code: 1 }; // prettier-ignore
+    const r = yield* ctx.name.startsWith("z") ? C.zcat(["-f", ...files], ctx) : C.cat(files, ctx);
     if (tty(ctx) && !r.code)
       r.stderr = (r.stderr || "") + IG.t("(END) ℹ ページャ操作は再現していないため全文を表示しました\n");
     return r;
   };
   C.more = C.less;
+  C.zless = C.less;
+  C.zmore = C.less;
   C.view = (a, ctx) => editor(a, ctx, true);
+  const WC = { "bytes": "c", "chars": "m", "files0-from": ":", "lines": "l", "max-line-length": "L", "words": "w" };
   C.wc = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const o = out();
-    const r = inputs(ctx, pos, "wc");
-    const sel = ["l", "w", "m", "c", "L"].filter(
-      (k) => f[k] || f[{ l: "lines", w: "words", m: "chars", c: "bytes", L: "max-line-length" }[k]],
-    );
-    const show = sel.length ? sel : ["l", "w", "c"];
-    const rows = r.texts.map((t) => {
-      const s = t.text;
-      const v = {
-        l: (s.match(/\n/g) || []).length,
-        w: (s.match(/\S+/g) || []).length,
-        m: [...s].length,
-        c: typeof TextEncoder !== "undefined" ? new TextEncoder().encode(s).length : Buffer.byteLength(s),
-        L: Math.max(0, ...lines(s).map((x) => x.length)),
-      };
-      return { v, name: t.name === "-" ? "" : t.name };
-    });
-    if (rows.length > 1) {
-      const sum = (k) => rows.reduce((s, x) => s + x.v[k], 0);
-      rows.push({
-        v: { l: sum("l"), w: sum("w"), m: sum("m"), c: sum("c"), L: Math.max(...rows.map((x) => x.v.L)) },
-        name: "total",
-      });
+    const { f, pos, bad } = IG.getopt(argv, "clmwL", WC);
+    let code = 0;
+    const no = (text) => {
+      ctx.err(`wc: ${text}\n`);
+      code = 1;
+      return { stdout: "", stderr: "", code };
+    };
+    if (bad) return no(`${bad}\nTry 'wc --help' for more information.`);
+    let names = pos.length ? pos : ["-"];
+    if (f["files0-from"] !== undefined) {
+      if (pos.length) return no(`extra operand ${IG.quoteaf(pos[0])}\nfile operands cannot be combined with --files0-from\nTry 'wc --help' for more information.`); // prettier-ignore
+      const { text, why } = textOf(ctx, f["files0-from"]);
+      if (text === undefined) return no(`cannot open ${IG.quoteaf(f["files0-from"])} for reading: ${why}`);
+      names = text.split("\0").filter(Boolean);
     }
-    const width =
-      rows.length > 1 || show.length > 1 ? Math.max(...rows.flatMap((x) => show.map((k) => String(x.v[k]).length))) : 0;
-    for (const row of rows)
-      o.o(show.map((k) => String(row.v[k]).padStart(width)).join(" ") + (row.name ? " " + row.name : "") + "\n");
-    r.errs.forEach((e) => o.e(e));
-    return o.r();
+    const asked = ["l", "w", "m", "c", "L"].filter((k) => f[k]);
+    const show = asked.length ? asked : ["l", "w", "c"];
+    const { vfs: fs } = ctx;
+    const node = (name) => (name === "-" ? null : fs.node(ctx.resolve(name)));
+    // as wide as the sizes of all files together need; what has no size takes seven places
+    let width = 1;
+    if (names.length > 1 || show.length > 1) {
+      const from = pos.length || !ctx.io.stdin ? null : ctx.io.stdin.file;
+      const nodes = names.map((x) => (x === "-" ? (from && fs.node(from)) || { type: "p" } : node(x))).filter(Boolean);
+      const sizes = nodes.map((n) => (n.type === "f" && !n.dev ? fs.fileSize(n) : 0));
+      width = Math.max(String(sizes.reduce((a, b) => a + b, 0)).length, nodes.some((n) => n.type !== "f" || n.dev) ? 7 : 1); // prettier-ignore
+    }
+    const total = { l: 0, w: 0, m: 0, c: 0, L: 0 };
+    /** How many places a line takes on the screen: a tab goes on to the next multiple of eight. */
+    const across = (line) => {
+      const parts = line.split("\t").map((x) => IG.cells(x.replace(/[\x00-\x1f\x7f]/g, "")));
+      return parts.reduce((n, wide, i) => (i ? (Math.floor(n / 8) + 1) * 8 : 0) + wide, 0);
+    };
+    const row = (v, name) => ctx.out(show.map((k) => String(v[k]).padStart(width)).join(" ") + (name ? ` ${name}` : "") + "\n"); // prettier-ignore
+    for (const name of names) {
+      const { text, why, dir } = textOf(ctx, name);
+      if (text === undefined) {
+        no(`${plainly(ctx, name)}: ${why}`);
+        if (dir) row({ l: 0, w: 0, m: 0, c: 0, L: 0 }, plainly(ctx, name));
+        continue;
+      }
+      const n = node(name);
+      const v = {
+        l: (text.match(/\n/g) || []).length,
+        w: (text.match(/\S+/g) || []).filter((x) => /[^\x00-\x1f\x7f]/.test(x)).length,
+        m: [...text].length,
+        c: n && n.size !== undefined ? n.size : U.byteLength(text),
+        L: lines(text).reduce((most, l) => Math.max(most, across(l)), 0),
+      };
+      row(v, pos.length || f["files0-from"] !== undefined ? (name.includes("\n") ? plainly(ctx, name) : name) : "");
+      for (const k of ["l", "w", "m", "c"]) total[k] += v[k];
+      total.L = Math.max(total.L, v.L);
+    }
+    if (names.length > 1) row(total, "total");
+    return { stdout: "", stderr: "", code };
   };
   C.tee = (argv, ctx) => {
     const { f, pos } = opts(argv);
-    const o = out();
-    const data = ctx.stdin;
+    const said = f["output-error"];
+    if (typeof said === "string" && !/^(warn|exit)(-nopipe)?$/.test(said)) {
+      ctx.err(`tee: invalid argument ‘${said}’ for ‘--output-error’\nValid arguments are:\n  - ‘warn’\n  - ‘warn-nopipe’\n  - ‘exit’\n  - ‘exit-nopipe’\nTry 'tee --help' for more information.\n`); // prettier-ignore
+      return { stdout: "", stderr: "", code: 1 };
+    }
+    let code = 0;
+    const files = [];
     for (const t of pos) {
       if (t === "/dev/null") continue;
       const p = ctx.resolve(t);
       const why = cannotWrite(ctx, p);
       if (why) {
-        o.e(`tee: ${t}: ${why}`);
-        continue;
-      }
-      ctx.vfs.write(p, data, Object.assign(ctx.vfs.exists(p) ? {} : owner(ctx), { append: !!(f.a || f.append) }));
+        ctx.err(`tee: ${IG.quotef(t)}: ${why}\n`);
+        code = 1;
+      } else files.push(p);
     }
-    o.o(data);
+    const data = ctx.stdin;
+    if (!ctx.io.echoed) ctx.out(data);
+    for (const p of files)
+      ctx.vfs.write(p, data, Object.assign(ctx.vfs.exists(p) ? {} : owner(ctx), { append: !!(f.a || f.append) }));
     ctx.world.reconcile();
-    return o.r();
+    return { stdout: "", stderr: "", code };
   };
 
   /* ================================================================ checksums / encoding */
@@ -1626,50 +917,110 @@
 
   /* ================================================================ identity & system info */
   // docker run -u 1000, OpenShift: a number without an account
+  const done = (code = 0) => ({ stdout: "", stderr: "", code });
   const nameless = (h, u) => !!(h.users[u] && h.users[u].nameless);
-  C.whoami = (argv, ctx) =>
-    nameless(ctx.host, ctx.user)
-      ? {
-          stdout: "",
-          stderr: ctx.host.system.applets
-            ? `whoami: unknown uid ${ctx.user}\n`
-            : `whoami: cannot find name for user ID ${ctx.user}\n`,
-          code: 1,
-        }
-      : ctx.user;
+  /** A command that takes no words behind its name (whoami, logname): what is wrong, or null. */
+  const lonely = (argv, ctx) => {
+    const { pos, bad } = IG.getopt(argv, "");
+    const why = bad || (pos.length ? `extra operand ${IG.quote(pos[0])}` : "");
+    return (
+      why && ctx.err(`${ctx.name}: ${why}\nTry '${ctx.name} --help' for more information.\n`),
+      why ? done(1) : null
+    );
+  };
+  C.whoami = (argv, ctx) => {
+    const { host: h, user } = ctx;
+    const wrong = lonely(argv, ctx);
+    if (wrong) return wrong;
+    if (!nameless(h, user)) return h.users[user] ? h.userName(h.users[user].uid) : user;
+    ctx.err(h.system.applets ? `whoami: unknown uid ${user}\n` : `whoami: cannot find name for user ID ${user}\n`);
+    return done(1);
+  };
+  C.logname = (argv, ctx) => {
+    const wrong = lonely(argv, ctx);
+    if (wrong) return wrong;
+    const frame = ctx.shell.stack.find((x) => x.host === ctx.host.name);
+    return frame ? frame.user : ctx.host.user;
+  };
+  /** The groups of somebody, the first one first. The system knows numbers: of two names for one it shows the first. */
+  const ofUser = (h, u, first = h.primaryGroup(u)) => {
+    const number = (g) => (h.groups[g] ? h.groups[g].gid : g);
+    const all = [first, h.primaryGroup(u), ...h.groupsOf(u)].filter(Boolean);
+    return all.filter((g, i) => all.findIndex((x) => number(x) === number(g)) === i);
+  };
+  const ID = { "context": "Z", "zero": "z", "user": "u", "group": "g", "groups": "G", "name": "n", "real": "r" }; // prettier-ignore
   C.id = (argv, ctx) => {
-    const { f, pos } = opts(argv);
-    const h = ctx.host;
-    if (f.Z || f.context) {
-      if (!(IG.selinux && IG.selinux.active(h)))
-        return { stdout: "", stderr: "id: --context (-Z) works only on an SELinux-enabled kernel\n", code: 1 };
-      if (pos.length) return { stdout: "", stderr: "id: cannot print security context when user specified\n", code: 1 };
-      return "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023";
-    }
-    const u = pos[0] || ctx.user;
-    const x = h.users[u];
-    if (!x) return { stdout: "", stderr: `id: ‘${u}’: no such user\n`, code: 1 };
-    const pg = h.primaryGroup(u);
-    const gs = h.groupsOf(u);
-    if (f.u) return f.n ? u : String(x.uid);
-    if (f.g) return f.n ? pg : String(x.gid);
-    const ordered = [pg].concat(gs.filter((g) => g !== pg));
-    if (f.G) return f.n ? ordered.join(" ") : ordered.map((g) => h.groups[g].gid).join(" ");
+    const { host: h } = ctx;
+    const { f, pos, bad } = IG.getopt(argv, "agnruzGZ", ID);
+    const no = (text) => ctx.err(`id: ${text}\n`) || done(1);
+    if (bad) return no(`${bad}\nTry 'id --help' for more information.`);
+    const labels = !!IG.selinux && IG.selinux.active(h);
+    if (f.Z && !labels) return no("--context (-Z) works only on an SELinux-enabled kernel");
+    if (f.Z && pos.length) return no("cannot print security context when user specified");
+    if ([f.u, f.g, f.G, f.Z].filter(Boolean).length > 1) return no('cannot print "only" of more than one choice');
+    const one = f.u || f.g || f.G || f.Z;
+    if (!one && (f.n || f.r)) return no("cannot print only names or real IDs in default format");
+    if (!one && f.z) return no("option --zero not permitted in default format");
+    if (f.Z) return "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023";
+    let code = 0;
+    const end = f.z ? "\0" : "\n";
     // a number has no name to show
-    const say = (n, name) => (String(n) === name ? name : `${n}(${name})`);
-    return `uid=${nameless(h, u) ? x.uid : `${x.uid}(${u})`} gid=${say(x.gid, pg)} groups=${ordered.map((g) => say(h.groups[g].gid, g)).join(",")}`;
+    const gid = (g) => (h.groups[g] ? h.groups[g].gid : Number(g));
+    const group = (g) => (h.groups[g] && String(gid(g)) !== g ? `${gid(g)}(${g})` : String(gid(g)));
+    const named = (kind, known, name, number) => {
+      if (f.n && !known) {
+        code = 1;
+        ctx.err(h.system.applets ? `id: unknown ID ${number}\n` : `id: cannot find name for ${kind} ID ${number}\n`);
+      }
+      return f.n && known ? name : String(number);
+    };
+    const show = (u, first) => {
+      const { uid } = h.users[u];
+      const known = !nameless(h, u);
+      const name = known ? h.userName(uid) : u;
+      const groups = ofUser(h, u, first);
+      const words = (g) => named("group", h.groups[g] && String(gid(g)) !== g, g, gid(g));
+      if (f.u) ctx.out(named("user", known, name, uid) + end);
+      else if (f.g) ctx.out(words(first) + end);
+      else if (f.G) {
+        groups.forEach((g, i) => ctx.out((i ? (f.z ? "\0" : " ") : "") + words(g)));
+        ctx.out(f.z && pos.length > 1 ? "\0\0" : end);
+      } else {
+        const who = known ? `${uid}(${name})` : String(uid);
+        ctx.out(`uid=${who} gid=${group(first)} groups=${groups.map(group).join(",")}${end}`);
+      }
+    };
+    // newgrp and sudo -g: another group comes first for what runs now
+    if (!pos.length) show(ctx.user, h.groups[ctx.group] ? ctx.group : h.primaryGroup(ctx.user));
+    for (const word of pos) {
+      const number = h.users[word] ? h.users[word].uid : /^\+?\d+$/.test(word) ? Number(word) : -1;
+      const u = nameless(h, word) ? word : h.userName(number);
+      if (h.users[u]) show(u, h.primaryGroup(u));
+      else no(`${IG.quote(word)}: no such user${word ? "" : ": No such file or directory"}`);
+      if (!h.users[u]) code = 1;
+    }
+    return done(code);
   };
   C.groups = (argv, ctx) => {
-    const h = ctx.host;
-    const us = argv.length ? argv : [ctx.user];
-    return us
-      .map((u) =>
-        h.users[u]
-          ? (argv.length ? `${u} : ` : "") +
-            [h.primaryGroup(u)].concat(h.groupsOf(u).filter((g) => g !== h.primaryGroup(u))).join(" ")
-          : `groups: ‘${u}’: no such user`,
-      )
-      .join("\n");
+    const { host: h } = ctx;
+    const { pos, bad } = IG.getopt(argv, "");
+    if (bad) return ctx.err(`groups: ${bad}\nTry 'groups --help' for more information.\n`) || done(1);
+    let code = 0;
+    const say = (list) =>
+      list
+        .map((g) => {
+          if (h.groups[g] && String(h.groups[g].gid) !== g) return g;
+          code = 1;
+          ctx.err(`groups: cannot find name for group ID ${g}\n`);
+          return g;
+        })
+        .join(" ");
+    if (!pos.length) ctx.out(`${say(ofUser(h, ctx.user, ctx.group))}\n`);
+    for (const u of pos) {
+      if (h.users[u]) ctx.out(`${u} : ${say(ofUser(h, u))}\n`);
+      else code = ctx.err(`groups: ${IG.quote(u)}: no such user\n`) || 1;
+    }
+    return done(code);
   };
   C.hostname = (argv, ctx) => {
     const h = ctx.host;
@@ -1732,38 +1083,61 @@
     const load = h.loadavg();
     return ` ${IG.strftime("%T", ctx.world.now(), IG.zoneFor(ctx, ctx.world.now()))} up ${days ? `${days} days, ` : ""}${String(hrs).padStart(2)}:${String(mins).padStart(2, "0")},  ${ctx.shell.stack.filter((s) => s.host === h.name).length} user,  load average: ${load.map((x) => x.toFixed(2)).join(", ")}`;
   };
-  C.env = (argv, ctx) => {
-    const e = Object.assign({}, ctx.env);
-    let i = 0;
-    if (argv[0] === "-i" || argv[0] === "-") {
-      for (const k of Object.keys(e)) delete e[k];
-      i++;
-    }
-    while (argv[i] && argv[i].startsWith("-u")) {
-      delete e[argv[i] === "-u" ? argv[++i] : argv[i].slice(2)];
-      i++;
-    }
-    while (argv[i] && /^[A-Za-z_]\w*=/.test(argv[i])) {
-      const k = argv[i].slice(0, argv[i].indexOf("="));
-      e[k] = argv[i].slice(k.length + 1);
-      i++;
-    }
-    if (argv[i]) {
-      const sh = ctx.shell;
-      const saved = Object.assign({}, sh.vars),
-        savedExp = new Set(sh.exported);
-      for (const [k, v] of Object.entries(e)) {
-        sh.vars[k] = v;
-        sh.exported.add(k);
+  /** What nice, timeout, xargs … say when there is no such program: "nice: ‘x’: No such file or directory" */
+  IG.notStarted = (ctx, words) => (why, code) => {
+    ctx.err(`${words}: ${why}\n`);
+    return code;
+  };
+  C.env = function* (argv, ctx) {
+    const small = IG.isBusybox(ctx);
+    const long = { "ignore-environment": "i", "null": "0", "unset": "u", "chdir": "C", "split-string": "S", "debug": "v", "block-signal": "?", "default-signal": "?", "ignore-signal": "?", "list-signal-handling": "" }; // prettier-ignore
+    const wrong = (why, more = true) => ({ stdout: "", stderr: `env: ${why}\n${more ? "Try 'env --help' for more information.\n" : ""}`, code: 125 }); // prettier-ignore
+    let env = { ...ctx.env };
+    let words = argv.map(String);
+    let cwd;
+    let dir = "";
+    let nul = false;
+    for (let again = true; again;) {
+      again = false;
+      const { bad, pos, said } = IG.getopt(words, small ? "iu:0" : "iu:0C:S:v", small ? {} : long, { posix: true });
+      if (bad) return wrong(bad);
+      words = pos;
+      if (words[0] === "-") {
+        env = {};
+        words = words.slice(1);
       }
-      try {
-        return { stdout: "", stderr: "", code: sh.invoke(argv.slice(i), ctx.io) };
-      } finally {
-        sh.vars = saved;
-        sh.exported = savedExp;
+      for (const [k, v] of said) {
+        if (k === "i") env = {};
+        else if (k === "u" && (!v || v.includes("="))) return wrong(`cannot unset ‘${v}’: Invalid argument`);
+        else if (k === "u") delete env[v];
+        else if (k === "C") [dir, cwd] = [v, ctx.resolve(v)];
+        else if (k === "0") nul = true;
+        else if (k === "S") {
+          const parts = v.match(/'[^']*'?|\\.|\$\{\w+\}|[^]/g) || [];
+          const odd = parts.indexOf("$");
+          if (odd >= 0) return wrong(`only \${VARNAME} expansion is supported, error at: ${parts.slice(odd).join("")}`, false); // prettier-ignore
+          const text = parts.map((x) => (/^\$\{/.test(x) ? (ctx.env[x.slice(2, -1)] ?? "") : x)).join("");
+          [words, again] = [IG.shellWords(text).concat(words), true];
+        }
       }
     }
-    return join(Object.entries(e).map(([k, v]) => `${k}=${v}`));
+    if (cwd !== undefined && !ctx.vfs.isDir(cwd)) return { stdout: "", stderr: `env: cannot change directory to ${IG.quoteaf(dir)}: No such file or directory\n`, code: 125 }; // prettier-ignore
+    for (; words.length && words[0].includes("="); words.shift()) {
+      const at = words[0].indexOf("=");
+      env[words[0].slice(0, at)] = words[0].slice(at + 1);
+    }
+    if (!words.length) {
+      if (cwd !== undefined) return wrong("must specify command with --chdir (-C)");
+      const end = nul ? "\0" : "\n";
+      return { stdout: Object.entries(env).map(([k, v]) => `${k}=${v}${end}`).join(""), stderr: "", code: 0 }; // prettier-ignore
+    }
+    if (nul) return wrong("cannot specify --null (-0) with command");
+    const [name] = words;
+    const no = IG.notStarted(ctx, small ? `env: can't execute '${name}'` : `env: ‘${name}’`);
+    const code = yield* ctx.shell.launch(words, ctx.io, no, { env, cwd });
+    if (!small && code === 127 && /^\S+\s/.test(name) && argv.length === 1)
+      ctx.err("env: use -[v]S to pass options in shebang lines\n");
+    return { stdout: "", stderr: "", code };
   };
   C.printenv = (argv, ctx) => {
     if (argv.length) {
@@ -1778,7 +1152,7 @@
   };
 
   /* ================================================================ editors */
-  function editor(argv, ctx, readonly) {
+  function* editor(argv, ctx, readonly) {
     const fname = argv.find((x) => !x.startsWith("-") && !x.startsWith("+"));
     if (!fname)
       return {
@@ -1805,16 +1179,7 @@
         code: 1,
       };
     const ro = readonly || argv.includes("-R") || !ctx.shell.canWrite(fs.real(p) || p);
-    ctx.editor({
-      path: fs.real(p) || p,
-      host: ctx.host.name,
-      on: ctx.host, // a container is not among the hosts of the world
-      readonly: ro,
-      owner: ctx.user,
-      group: ctx.host.primaryGroup(ctx.user),
-      umask: umask(ctx),
-      kind: ctx.name === "nano" ? "nano" : "vi",
-    });
+    yield* ctx.edit({ path: fs.real(p) || p, readonly: ro, kind: ctx.name === "nano" ? "nano" : "vi" });
     return "";
   }
   C.vi = (a, ctx) => editor(a, ctx, false);

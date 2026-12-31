@@ -252,7 +252,7 @@
       sh.enterInside(h, Object.assign(o, { shell: /bash$/.test(job.argv[0]) ? "bash" : "sh" }));
       return 0;
     }
-    return sh.within(h, o, () => sh.invoke(job.argv, ctx.io)) || 0;
+    return sh.hand(sh.within(h, o, job.argv, ctx.io));
   }
   /** The last words of a session: how to come back to it. */
   function resume(x, pod, name) {
@@ -493,7 +493,7 @@
       const entries = pack(vfs, real, folder ? "" : VFS.base(target));
       unpack(ctx.vfs, folder ? target : VFS.parent(target), entries, {
         owner: ctx.user,
-        group: ctx.host.primaryGroup(ctx.user),
+        group: ctx.group,
       });
       return 0;
     }

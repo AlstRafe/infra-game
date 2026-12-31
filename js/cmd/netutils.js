@@ -787,7 +787,7 @@
   C.ssh = (argv, ctx) => {
     const f = sshArgs(argv);
     if (f.flags.includes("V")) {
-      const code = ctx.shell.runCommand("ssh", C.ssh, ["--version"], ctx.io);
+      const code = IG.bash.through(ctx.shell.runCommand("ssh", C.ssh, ["--version"], ctx.io));
       return { stdout: "", stderr: "", code };
     }
     if (!f.host)
@@ -825,7 +825,7 @@
     if (remoteCmd) {
       sh.login(h, t.user);
       try {
-        const r = sh.exec(remoteCmd);
+        const r = sh.exec(remoteCmd, { alone: true, input: ctx.stdin });
         return {
           stdout: r.chunks
             .filter((c) => c.stream === "out")
@@ -1052,13 +1052,13 @@
     ctx.vfs.write(
       file,
       `-----BEGIN OPENSSH PRIVATE KEY-----\n${body.match(/.{1,70}/g).join("\n")}\n-----END OPENSSH PRIVATE KEY-----\n`,
-      { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), mode: 0o600 },
+      { owner: ctx.user, group: ctx.group, mode: 0o600 },
     );
     const pub =
       type === "rsa"
         ? `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ${U.hex(file + "rsa", 60)} ${comment}\n`
         : `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${U.hex(file + "pub" + body.slice(0, 6), 40)} ${comment}\n`;
-    ctx.vfs.write(file + ".pub", pub, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), mode: 0o644 });
+    ctx.vfs.write(file + ".pub", pub, { owner: ctx.user, group: ctx.group, mode: 0o644 });
     o.o(
       `Your identification has been saved in ${file}\nYour public key has been saved in ${file}.pub\nThe key fingerprint is:\n${fp} ${comment}\nThe key's randomart image is:\n+--[${type.toUpperCase()} ${type === "rsa" ? 3072 : 256}]--+\n|      .o+=*o.    |\n|     . +=B+o     |\n|      o.*O+ .    |\n|     . +=+.=     |\n|      +.S+o .    |\n|     . o+=..     |\n|      .Eo.o      |\n|       o.+.      |\n|       .=o.      |\n+----[SHA256]-----+\n`,
     );

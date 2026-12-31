@@ -446,7 +446,7 @@ Options:
         };
       }
     };
-    const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), ownParents: true };
+    const own = { owner: ctx.user, group: ctx.group, ownParents: true };
     const put = (p, value) =>
       v.write(
         p,

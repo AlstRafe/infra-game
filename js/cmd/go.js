@@ -611,7 +611,7 @@ Use "go help <command>" for more information about a command.
       vfs.write(
         path,
         HEAD + JSON.stringify({ files, version: V, dynamic: net && !!gcc && ctx.env.CGO_ENABLED !== "0" }),
-        { mode: 0o755, size: Math.round(size), owner: ctx.user, group: h.primaryGroup(ctx.user), mkdirs: true },
+        { mode: 0o755, size: Math.round(size), owner: ctx.user, group: ctx.group, mkdirs: true },
       );
     };
     switch (verb) {
@@ -651,7 +651,7 @@ Use "go help <command>" for more information about a command.
             );
           vfs.write(ctx.resolve("go.mod"), `module ${name}\n\ngo ${V}\n`, {
             owner: ctx.user,
-            group: h.primaryGroup(ctx.user),
+            group: ctx.group,
           });
           const any = vfs.children(ctx.cwd).some((k) => /\.go$/.test(k.name));
           return fail(

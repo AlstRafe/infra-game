@@ -2028,9 +2028,10 @@
     return 1;
   }
   /** Runs a command of kubectl (or, as flavor "oc", of oc). */
-  function kubectl(argv, ctx, flavor = "kubectl") {
+  function* kubectl(argv, ctx, flavor = "kubectl") {
     try {
-      const r = start(argv, ctx, flavor);
+      let r = start(argv, ctx, flavor);
+      if (IG.bash.isTalk(r)) r = yield* r;
       return r && typeof r === "object" ? Object.assign({ out: "" }, r, r.job ? {} : { out: "" }) : { code: r || 0 };
     } catch (e) {
       if (!(e instanceof PrintError || e instanceof ApiError || e instanceof Stop)) throw e;

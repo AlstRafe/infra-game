@@ -26,12 +26,12 @@
     toastTimer = null;
   let run = null; // the drill / mock exam being played
   let stash = null; // a mission left for a drill, so it can resume where it was
-  const term = { history: [], idx: 0, lastTab: "", pending: null, search: null };
+  const term = { history: [], idx: 0, lastTab: "", pending: null, search: null, clock: 0 };
   const editor = {
     path: null,
     host: null,
     original: "",
-    onSave: null,
+    file: "",
     readonly: false,
     req: null,
     kind: "vi",
@@ -850,6 +850,8 @@
       term.search = null;
     }
     updatePrompt();
+    waitForAnswer();
+    if (session.shell.editing) openEditor(session.shell.editing.req); // left with the editor open
     if (!missionView)
       missionView = new IG.DC.View($("dcMission"), {
         compact: true,
@@ -1204,8 +1206,8 @@
     if (!session) return;
     const shownPrompt = term.pending !== null ? ">" : session.shell.prompt();
     const key = IG.keyName(line); // Ctrl+D, Ctrl+C
-    const secret = !!(session.shell.repl && session.shell.repl.hidden);
-    const words = key ? `^${key.slice(-1)}` : secret ? "" : esc(line);
+    const { repl } = session.shell;
+    const words = key ? `^${key.slice(-1)}` : repl && repl.hidden ? "" : esc(line);
     printLine("cmd", "", `<span class="p">${esc(shownPrompt.trimEnd())}</span>${shownPrompt ? " " : ""}${words}`);
     const full = term.pending !== null ? term.pending + "\n" + line : line;
     const before = session.completed;
@@ -1217,20 +1219,44 @@
       return;
     }
     term.pending = null;
-    if (full.trim() && !key && !secret) term.history.push(full);
+    if (full.trim() && !key && !(repl && repl.question)) term.history.push(full);
     term.idx = term.history.length;
+    showAnswer(r, before);
+  }
+  /** What the shell has done: its output, the objectives that are met now, the editor that it has opened. */
+  function showAnswer(r, before) {
     if (r.res.clear) $("termOut").innerHTML = "";
     if (r.res.chunks) printChunks(r.res.chunks);
     else if (r.res.out) printLine(r.res.err ? "err" : "out", r.res.out);
     updatePrompt();
     handleProgress(r.newly, before);
     if (r.res.editor) openEditor(r.res.editor);
+    waitForAnswer();
     onTick();
+  }
+  /** read -t 5, timeout 5 cat: the question on the screen waits only so long. What was typed meanwhile stays. */
+  function waitForAnswer() {
+    clearTimeout(term.clock);
+    const { repl } = session.shell;
+    const left = (repl && repl.until ? repl.until : Infinity) - session.world.now();
+    if (left === Infinity) return;
+    const waiting = session;
+    term.clock = setTimeout(
+      () => {
+        if (session !== waiting) return;
+        if (!session.shell.overdue()) return waitForAnswer();
+        const shownPrompt = session.shell.prompt();
+        if (shownPrompt) printLine("cmd", "", `<span class="p">${esc(shownPrompt.trimEnd())}</span>`);
+        const before = session.completed;
+        showAnswer(session.timeUp(), before);
+      },
+      Math.min(Math.max(left, 0) + 1, 2 ** 31 - 1),
+    );
   }
   // on a phone the longer text would be cut off beside the prompt
   const promptHint = () => {
     const { repl } = session ? session.shell : { repl: null };
-    if (repl && repl.hidden) return T("入力した文字は表示されません");
+    if (repl && repl.hidden) return T(ONE_COLUMN.matches ? "表示されません" : "入力した文字は表示されません");
     if (repl) return "";
     return T(ONE_COLUMN.matches ? "コマンドを入力" : "コマンドを入力（help で一覧）");
   };
@@ -1293,6 +1319,7 @@
     addEvent(T("巻き戻し: {cmd}", { cmd: r.undone }), "WARN");
     renderObjectives();
     updatePrompt();
+    waitForAnswer();
     onTick();
     $("termInput").focus();
   }
@@ -1322,12 +1349,14 @@
     const host = req.on || session.world.hosts[req.host || session.shell.host.name];
     editor.path = req.path;
     editor.host = host;
-    editor.onSave = req.onSave || null;
     editor.readonly = !!req.readonly;
     editor.owner = req.owner;
     editor.group = req.group;
     editor.umask = req.umask;
-    editor.original = host.vfs.read(req.path) ?? "";
+    editor.kind = req.kind === "nano" ? "nano" : "vi";
+    // vi shows no empty line after the last line break; both end every file they write with one (saveEditor)
+    editor.file = host.vfs.read(req.path) ?? "";
+    editor.original = editor.kind === "vi" ? editor.file.replace(/\n$/, "") : editor.file;
     const ta = $("editorText");
     ta.value = editor.original;
     const home = host.home;
@@ -1335,7 +1364,6 @@
       (req.path.startsWith(home) ? "~" + req.path.slice(home.length) : req.path) +
       (host.vfs.exists(req.path) ? "" : ` [${T("新規")}]`) +
       (editor.readonly ? ` [${T("読み取り専用")}]` : "");
-    editor.kind = req.kind === "nano" ? "nano" : "vi";
     editor.vim = editor.kind === "vi" ? new IG.Vim(editor.original) : null;
     editor.cut = "";
     $("editorModal").classList.toggle("nano", editor.kind === "nano");
@@ -1372,26 +1400,30 @@
       : T("Esc → :wq で保存して終了 / :q! で破棄 / Ctrl+S で保存");
   }
   function saveEditor(close) {
-    const text = $("editorText").value;
+    const shown = $("editorText").value;
+    const open = editor.kind === "vi" ? shown || editor.file === "\n" : shown && !shown.endsWith("\n");
+    const text = open ? `${shown}\n` : shown;
     if (editor.readonly) {
       toast(T("E45: 読み取り専用です。システムファイルは sudo vi <file> で開いてください"));
       return false;
     }
-    let r;
+    const { vfs } = editor.host;
+    const fresh = vfs.exists(editor.req.path) ? "" : " [New]";
     try {
-      r = session.saveFile(editor.req, text); // kept by the session, so 巻き戻し can save it again
+      session.saveFile(editor.req, text); // kept by the session, so 巻き戻し can save it again
     } catch (e) {
       toast(T("E212: 書き込みできません（ディレクトリが存在しない）"));
       return false;
     }
-    editor.original = text;
+    editor.original = shown;
+    editor.file = text;
     gutter();
-    if (editor.onSave) {
-      if (r && r.out) printLine(r.err ? "err" : "out", r.out);
-      if (r && r.err) {
-        toast(T("適用に失敗しました（ターミナルを確認）"));
-      }
-    } else toast(`"${IG.VFS.base(editor.path)}" ${text.split("\n").length}L written`);
+    const lines = text.split("\n").length - 1;
+    toast(
+      editor.kind === "nano"
+        ? `Wrote ${lines} line${lines === 1 ? "" : "s"}`
+        : `"${IG.VFS.base(editor.path)}"${fresh} ${lines}L, ${new TextEncoder().encode(text).length}B written`,
+    );
     const before = session.completed;
     handleProgress(session.evaluate(), before);
     if (close) closeEditor(true);
@@ -1403,11 +1435,10 @@
       return;
     }
     $("editorModal").hidden = true;
-    if (editor.onSave && force !== "saved" && $("editorText").value === editor.original && !editor.savedOnce) {
-      /* kubectl edit cancelled */
-    }
-    editor.onSave = null;
     $("termInput").focus();
+    // the command that has opened it goes on (crontab -e, kubectl edit, the rest of the line)
+    const before = session.completed;
+    if (session.shell.editing) showAnswer(session.closeEditor(), before);
   }
   function runVim(cmd) {
     const c = cmd.trim().replace(/^:/, "");
@@ -1416,7 +1447,6 @@
     if (c === "q") return closeEditor(false);
     if (c === "q!") {
       $("editorText").value = editor.original;
-      if (editor.onSave) printLine("out", "Edit cancelled, no changes made.");
       return closeEditor(true);
     }
     if (/^\d+$/.test(c) && editor.vim) {
@@ -1625,7 +1655,7 @@
   }
   function closeAllModals() {
     document.querySelectorAll(".modal-backdrop").forEach((/** @type {HTMLElement} */ m) => {
-      if (m.id !== "editorModal") m.hidden = true;
+      m.hidden = true;
     });
   }
 

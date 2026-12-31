@@ -1087,7 +1087,7 @@
     else return fail(`Error: unknown command "${[op, what].filter(Boolean).join(" ")}" for "kustomize edit"`);
     const rank = (f) => (ORDER.indexOf(f) + ORDER.length + 1) % (ORDER.length + 1);
     const sorted = Object.fromEntries(Object.entries(k).sort(([a], [b]) => rank(a) - rank(b)));
-    ctx.vfs.write(kf, IG.yaml.stringify(sorted), { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+    ctx.vfs.write(kf, IG.yaml.stringify(sorted), { owner: ctx.user, group: ctx.group });
     return ok("");
   }
   IG.commands.kustomize = (argv, ctx) => {
@@ -1116,7 +1116,7 @@
     const p = ctx.resolve(to);
     const why = IG.cannotWrite(ctx, p);
     if (why) return fail(`Error: open ${to}: ${why.toLowerCase()}`);
-    ctx.vfs.write(p, text, { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+    ctx.vfs.write(p, text, { owner: ctx.user, group: ctx.group });
     return ok("");
   };
 })((globalThis.IG = globalThis.IG || /** @type {CoreLab} */ ({})));

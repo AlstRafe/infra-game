@@ -261,7 +261,7 @@
       }
       if (!dry) {
         if (dst) put(x, b, to.key, o.text);
-        else vfs.write(to.path, o.text, { mkdirs: true, mtime: o.time, owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) }); // prettier-ignore
+        else vfs.write(to.path, o.text, { mkdirs: true, mtime: o.time, owner: ctx.user, group: ctx.group }); // prettier-ignore
         if (cmd === "mv") drop(o);
       }
       say(`${says}: ${o.at} to ${to.at}`);
@@ -413,7 +413,7 @@
         const p = ctx.resolve(f.outfile);
         const no = IG.cannotWrite(ctx, p);
         if (no) throw new Stop(`\n[Errno ${no === "Permission denied" ? 13 : 2}] ${no}: '${f.outfile}'`);
-        ctx.vfs.write(p, b.objects[f.key], { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) });
+        ctx.vfs.write(p, b.objects[f.key], { owner: ctx.user, group: ctx.group });
         return about(b, f.key);
       },
       ["bucket", "key"],

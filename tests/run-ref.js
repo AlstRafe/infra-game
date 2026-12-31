@@ -74,7 +74,7 @@ check(
 
 // 4. runnable examples run as written (errors about files or permissions are fine; unknown commands and options are not)
 const BAD =
-  /command not found|invalid option|unrecognized option|unknown (?:option|flag|command|shorthand)|illegal option|未対応(?!のため JSON)|not supported|internal simulator error/i;
+  /command not found(?!\nℹ .* install)|invalid option|unrecognized option|unknown (?:option|flag|command|shorthand)|illegal option|未対応(?!のため JSON)|not supported|internal simulator error/i;
 const sandbox = IG.missions.find((m) => m.sandbox);
 const runs = [];
 let ran = 0;

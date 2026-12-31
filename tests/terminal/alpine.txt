@@ -76,7 +76,7 @@ uid=0(root) gid=0(root) groups=0(root)
 $ ps
 PID   USER     TIME  COMMAND
     1 root      0:00 sh
-   37 root      0:00 ps
+    6 root      0:00 ps
 $ df -h / | head -2
 Filesystem                Size      Used Available Use% Mounted on
 overlay                  50.0G     12.0G     38.0G  24% /

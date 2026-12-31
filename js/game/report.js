@@ -14,7 +14,7 @@
   function timeline(session) {
     const since = (at) => Math.max(0, Math.round((at - session.startedAt) / 1000));
     const rows = [{ at: 0, text: T("発生"), cmd: "" }];
-    const first = session.inputs.find((x) => String(x.line).trim());
+    const first = session.inputs.find((x) => x.line && x.line.trim());
     if (first) rows.push({ at: since(first.at), text: T("調査を開始"), cmd: String(first.line).trim() });
     session.m.objectives.forEach((o, i) => {
       if (session.doneAt[i])

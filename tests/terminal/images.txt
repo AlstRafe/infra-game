@@ -169,7 +169,7 @@ $ docker build -t a1 . 2>&1 | tail -14
 #5 ERROR: process "/bin/sh -c apt-get update" did not complete successfully: exit code: 127
 ------
  > [2/2] RUN apt-get update:
-0.200 sh: apt-get: not found
+0.200 /bin/sh: apt-get: not found
 0.200 ℹ このイメージは Alpine です。apt-get ではなく apk add <package> を使います。
 ------
 Dockerfile:2

@@ -1960,8 +1960,8 @@
   /* ================================================================ edit */
   const HEADER =
     "# Please edit the object below. Lines beginning with a '#' will be ignored,\n# and an empty file will abort the edit. If an error occurs while saving this file will be\n# reopened with the relevant failures.\n#\n";
-  COMMANDS.edit = (x) => {
-    const { f, pos, ctx, sh } = x;
+  COMMANDS.edit = function* (x) {
+    const { f, pos, ctx } = x;
     if (f.output && !/^(yaml|json|kyaml)$/.test(f.output)) P.format(f.output, undefined, "json,kyaml,yaml");
     x.connect();
     const found = objects(x, pos, { every: true });
@@ -1985,80 +1985,86 @@
     const number = String((U.hash(items[0].name + x.now()) % 9e9) + 1e8);
     const path = `/tmp/kubectl-edit-${number}.${json ? "json" : "yaml"}`;
     ctx.vfs.write(path, (json ? "" : HEADER) + original, { mkdirs: true, owner: ctx.user, mode: 0o600 });
-    const label = `${items[0].K.full} "${items[0].name}"`;
-    /** What becomes of the text that was saved: {out, err, code}. */
-    const saved = (text) => {
-      const body = text
+    /* What becomes of the text that was saved: {out, err, code}, or {told, reasons} when it cannot be used: the editor
+     * comes back then, with the reasons in the first lines. */
+    const plainly = (text) =>
+      text
         .split("\n")
-        .filter((l) => json || l[0] !== "#")
-        .join("\n");
-      const cancelled = { out: "Edit cancelled, no changes made.", code: 0 };
-      if (body.trim() === original.trim()) return cancelled;
-      const refused = (why) => ({
-        out: `error: ${label} is invalid\nA copy of your changes has been stored to "${path}"\nerror: Edit cancelled, no valid changes were saved.`,
-        why,
-        err: true,
-        code: 1,
-      });
+        .filter((l) => json || !/^\s*#/.test(l))
+        .join("\n")
+        .trim();
+    const saved = (text) => {
+      const body = plainly(text);
+      const cancelled = { out: "Edit cancelled, no changes made.", err: true, code: 0 };
+      if (body === original.trim()) return cancelled;
+      if (!body) return { out: "Edit cancelled, saved file was empty.", err: true, code: 0 };
+      const kept = `A copy of your changes has been stored to "${path}"`;
       let docs;
       try {
-        docs = [...Q.documentsOf(body, path)]
+        docs = [...Q.documentsOf(body, "edited-file")]
           .filter((d) => d !== null)
           .flatMap((d) => (U.isObj(d) && d.kind === "List" && Array.isArray(d.items) ? d.items : [d]));
       } catch (e) {
         if (!(e instanceof PrintError)) throw e;
-        return refused(e.message.replace(/^error: error parsing \S+: /, ""));
+        return { told: "", reasons: [`The edited file had a syntax error: ${e.message.replace(/^error: /, "")}`] };
       }
       const out = [];
-      try {
-        if (!docs.length) return refused("");
-        for (const doc of docs) {
-          const i = items.find((y) => y.name === (doc.metadata || {}).name && y.K.kind === doc.kind);
-          if (!i || doc.apiVersion !== i.o.apiVersion)
-            return {
-              out: `A copy of your changes has been stored to "${path}"\nerror: At least one of apiVersion, kind and name was changed`,
-              err: true,
-              code: 1,
-            };
-          if (stable(doc) === stable(shown(i.o))) continue;
+      const told = [];
+      const reasons = [];
+      for (const doc of docs) {
+        const i = items.find((y) => y.name === ((doc || {}).metadata || {}).name && y.K.kind === doc.kind);
+        if (!i || doc.apiVersion !== i.o.apiVersion)
+          return { out: `${kept}\nerror: At least one of apiVersion, kind and name was changed`, err: true, code: 1 };
+        if (stable(doc) === stable(shown(i.o))) continue;
+        const label = `${i.K.full} "${i.name}"`;
+        try {
           allow(x, "patch", i.K, i.ns, i.name);
           const r = x.cl.send(doc, i.ns || x.ns, { replace: true, quiet: true, who: x.who });
-          out.push(
-            f.output
-              ? written(r.object, { is: f.output }).trimEnd()
-              : `${i.K.display}/${i.name} ${r.changed ? "edited" : "edited"}`,
-          );
+          out.push(f.output ? written(r.object, { is: f.output }).trimEnd() : `${i.K.display}/${i.name} edited`);
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          if (e.reason !== "Invalid") {
+            told.push(`error: ${label} could not be patched: ${e.why || e.message}`, `You can run \`${x.flavor} replace -f ${path}\` to try this update again.`); // prettier-ignore
+            return { out: told.join("\n"), err: true, code: 1 };
+          }
+          told.push(`error: ${label} is invalid`);
+          reasons.push([`${label} was not valid:`, ...(e.causes || [e.why]).map((c) => `* ${c}`)].join("\n"));
         }
-      } catch (e) {
-        if (!(e instanceof ApiError)) throw e;
-        return refused(e.message);
       }
+      if (reasons.length) return { told: told.join("\n") + "\n", reasons, out: out.join("\n") };
       return out.length ? { out: out.join("\n"), code: 0 } : cancelled;
     };
-    const program = (ctx.env.KUBE_EDITOR || ctx.env.EDITOR || "vi").trim();
-    const [word] = program.split(/\s+/);
-    if (/(^|\/)(vim?|nano|view|vimdiff)$/.test(word) && ctx.io.stdin.tty) {
-      ctx.editor({
-        path,
-        host: ctx.host.name,
-        on: ctx.host,
-        readonly: false,
-        owner: ctx.user,
-        kind: /nano/.test(word) ? "nano" : "vi",
-        // kubectl opens the file again with the reason in its first lines: here the terminal says it
-        onSave(text) {
-          const r = saved(text);
-          if (r.why) r.out = `# ${r.why.replace(/\n/g, "\n# ")}\n${r.out}`;
-          return r;
-        },
-      });
-      return 0;
+    const names = ["KUBE_EDITOR", "EDITOR"];
+    for (let before = null; ;) {
+      const code = yield* ctx.editor(path, names, "vi");
+      if (code)
+        no(
+          `there was a problem with the editor ${quoted(
+            names
+              .map((n) => ctx.env[n])
+              .find(Boolean)
+              .trim(),
+          )}`,
+        );
+      const now = ctx.vfs.read(path) || "";
+      if (before !== null && plainly(before) === plainly(now)) {
+        x.err(
+          `A copy of your changes has been stored to "${path}"\nerror: Edit cancelled, no valid changes were saved.\n`,
+        );
+        return 1;
+      }
+      const r = saved(now);
+      if (!r.reasons) {
+        if (r.code === 0) ctx.vfs.remove(path);
+        (r.err ? x.err.bind(x) : x.say.bind(x))(r.out + "\n");
+        return r.code;
+      }
+      if (r.out) x.say(r.out + "\n");
+      x.err(r.told);
+      before = now;
+      const why = r.reasons.map((t) => `# ${t.replace(/\n/g, "\n# ")}\n#\n`).join("");
+      ctx.vfs.write(path, json ? now : HEADER + why + now.replace(/^(\s*#.*\n)+/, ""));
     }
-    const code = sh.invoke(["sh", "-c", `${program} "$@"`, program, path], ctx.io);
-    if (code) no(`there was a problem with the editor ${quoted(program)}`);
-    const r = saved(ctx.vfs.read(path));
-    if (r.out) (r.err || /^Edit cancelled/.test(r.out) ? x.err.bind(x) : x.say.bind(x))(r.out + "\n");
-    return r.code;
   };
 
   Object.assign(IG.kubectl, { strategic, mergePatch, jsonPatch, patchOf, overridden, create, hint, plain });

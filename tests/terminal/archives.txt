@@ -1,0 +1,912 @@
+# tar, gzip, bzip2, xz, zstd and zip: as on Ubuntu 22.04
+@ ubuntu
+
+## tar
+$ mkdir w; cd w; echo 1 > a; seq 1 300 > b; mkdir -p d/e; echo 2 > d/x; ln -s x d/l; chmod 600 d/x; touch -d '2024-02-03 04:05:06' a b d/x d/e d
+[root@web1:/w#]
+$ tar; echo "code $?"
+tar: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options
+Try 'tar --help' or 'tar --usage' for more information.
+code 2
+$ tar cf; echo "code $?"
+tar: Old option 'f' requires an argument.
+Try 'tar --help' or 'tar --usage' for more information.
+code 2
+$ tar cf t.tar; echo "code $?"
+tar: Cowardly refusing to create an empty archive
+Try 'tar --help' or 'tar --usage' for more information.
+code 2
+$ tar cvf t.tar a b d; echo "code $?"
+a
+b
+d/
+d/e/
+d/l
+d/x
+code 0
+$ ls -l t.tar | cut -c1-29; tar tf t.tar; echo "code $?"
+-rw-r--r-- 1 root root 10240
+a
+b
+d/
+d/e/
+d/l
+d/x
+code 0
+$ tar tvf t.tar | sed 's/ 2026-.*:[0-9]*/ NOW/'
+-rw-r--r-- root/root         2 2024-02-03 04:05 a
+-rw-r--r-- root/root      1092 2024-02-03 04:05 b
+drwxr-xr-x root/root         0 2024-02-03 04:05 d/
+drwxr-xr-x root/root         0 2024-02-03 04:05 d/e/
+lrwxrwxrwx root/root         0 NOW d/l -> x
+-rw------- root/root         2 2024-02-03 04:05 d/x
+$ tar czf t.tgz a d; tar cJf t.txz a; tar cjf t.tbz a; tar -c --zstd -f t.zst a; ls; echo "code $?"
+a  b  d  t.tar  t.tbz  t.tgz  t.txz  t.zst
+code 0
+$ tar -tzf t.tgz; tar tf t.tgz; tar xf t.txz -O; tar tjf t.tbz; tar tf t.zst; echo "code $?"
+a
+d/
+d/e/
+d/l
+d/x
+a
+d/
+d/e/
+d/l
+d/x
+1
+a
+a
+code 0
+$ tar xzf t.tar; echo "code $?"
+
+gzip: stdin: not in gzip format
+tar: Child returned status 1
+tar: Error is not recoverable: exiting now
+code 2
+$ tar tJf t.tgz; echo "code $?"
+xz: (stdin): File format not recognized
+tar: Child returned status 1
+tar: Error is not recoverable: exiting now
+code 2
+$ tar tf a; echo "code $?"
+tar: This does not look like a tar archive
+tar: Exiting with failure status due to previous errors
+code 2
+$ tar xf nosuch; echo "code $?"
+tar: nosuch: Cannot open: No such file or directory
+tar: Error is not recoverable: exiting now
+code 2
+$ tar cf x.tar nosuch a; echo "code $?"
+tar: nosuch: Cannot stat: No such file or directory
+tar: Exiting with failure status due to previous errors
+code 2
+$ tar cf nosuch/x.tar a; echo "code $?"
+tar: nosuch/x.tar: Cannot open: No such file or directory
+tar: Error is not recoverable: exiting now
+code 2
+$ tar cf x.tar /etc/hostname /etc/default/../hosts; tar tf x.tar; echo "code $?"
+tar: Removing leading `/' from member names
+tar: Removing leading `/etc/default/../' from member names
+etc/hostname
+hosts
+code 0
+$ tar cPf x.tar /etc/hostname; tar tf x.tar; tar tPf x.tar; echo "code $?"
+tar: Removing leading `/' from member names
+/etc/hostname
+/etc/hostname
+code 0
+$ mkdir o; tar xvf t.tar -C o; ls -R o; ls -l o/d | sed 1d | cut -c1-10; echo "code $?"
+a
+b
+d/
+d/e/
+d/l
+d/x
+o:
+a  b  d
+
+o/d:
+e  l  x
+
+o/d/e:
+drwxr-xr-x
+lrwxrwxrwx
+-rw-------
+code 0
+$ tar xf t.tar -C nosuch; echo "code $?"
+tar: nosuch: Cannot open: No such file or directory
+tar: Error is not recoverable: exiting now
+code 2
+$ tar xf t.tar nosuch; echo "code $?"
+tar: nosuch: Not found in archive
+tar: Exiting with failure status due to previous errors
+code 2
+$ rm -rf o; mkdir o; tar xvf t.tar -C o d/x; tar xvf t.tar -C o d/e/; ls -R o
+d/x
+d/e/
+o:
+d
+
+o/d:
+e  x
+
+o/d/e:
+$ tar xf t.tar -C o --strip-components=1; ls o; tar xvf t.tar -C o --strip-components 1 d
+d  e  l  x
+d/e/
+d/l
+d/x
+$ tar cvf y.tar --exclude='x' d; tar cvf y.tar --exclude=d/e d; tar cf y.tar --exclude '*.tar' --exclude='*.t*' .; tar tf y.tar
+d/
+d/e/
+d/l
+d/
+d/l
+d/x
+./
+./a
+./b
+./d/
+./d/e/
+./d/l
+./d/x
+./o/
+./o/d/
+./o/d/e/
+./o/d/x
+./o/e/
+./o/l
+./o/x
+./t.zst
+$ tar rvf t.tar /etc/hostname; tar rf t.tar a; tar tf t.tar; echo "code $?"
+tar: Removing leading `/' from member names
+/etc/hostname
+a
+b
+d/
+d/e/
+d/l
+d/x
+etc/hostname
+a
+code 0
+$ tar rf t.tgz b; echo "code $?"
+tar: Cannot update compressed archives
+tar: Error is not recoverable: exiting now
+code 2
+$ tar uvf t.tar a b; echo 9 > a; tar uvf t.tar a b; tar tvf t.tar a | cut -c1-30
+a
+-rw-r--r-- root/root         2
+-rw-r--r-- root/root         2
+-rw-r--r-- root/root         2
+$ tar --delete -f t.tar b; tar tf t.tar; echo "code $?"
+a
+d/
+d/e/
+d/l
+d/x
+etc/hostname
+a
+a
+code 0
+$ tar -xkf t.tar a; echo "code $?"; cat a
+tar: a: Cannot open: File exists
+tar: a: Cannot open: File exists
+tar: a: Cannot open: File exists
+tar: Exiting with failure status due to previous errors
+code 2
+9
+$ tar xf t.tar --keep-newer-files a; tar xf t.tar --overwrite a; cat a
+tar: Current ‘a’ is newer or same age
+tar: Current ‘a’ is newer or same age
+tar: Current ‘a’ is newer or same age
+9
+$ tar cf - a d | tar tf -; cat t.tgz | tar tz; tar cz a | gunzip | tar t; echo "code $?"
+a
+d/
+d/e/
+d/l
+d/x
+a
+d/
+d/e/
+d/l
+d/x
+a
+code 0
+$ tar tvf t.tar --full-time d/x; tar -tvf t.tar --numeric-owner d/x
+-rw------- root/root         2 2024-02-03 04:05:06 d/x
+-rw------- 0/0               2 2024-02-03 04:05 d/x
+$ tar cf o.tar --owner=bob --group=alice a; tar tvf o.tar | cut -c1-26; tar cf o.tar --owner=0 --group=0 --mode=755 a; tar tvf o.tar | cut -c1-24
+-rw-r--r-- bob/alice
+-rwxr-xr-x root/root
+$ tar cvzf - a > /dev/null; tar cvf z.tar -C d x -C .. a; tar tf z.tar; tar cf z.tar -T /dev/stdin
+a
+x
+a
+x
+a
+[]
+$ a
+$ b
+$ ^D
+[root@web1:/w#]
+$ tar tf z.tar; tar cf z.tar --transform 's/^/pre-/' a b; tar tf z.tar; tar xf z.tar --wildcards 'pre-*' -C o; ls o
+a
+b
+pre-a
+pre-b
+d  e  l  pre-a  pre-b  x
+$ tar cf z.tar --files-from=nosuch; echo "code $?"
+tar: nosuch: Cannot stat: No such file or directory
+tar: Error is not recoverable: exiting now
+code 2
+$ tar -y; echo "code $?"
+tar: invalid option -- 'y'
+Try 'tar --help' or 'tar --usage' for more information.
+code 64
+$ tar --nosuch; echo "code $?"
+tar: unrecognized option '--nosuch'
+Try 'tar --help' or 'tar --usage' for more information.
+code 64
+$ tar cf z.tar --no-recursion d; tar tf z.tar; tar chf z.tar d; tar tvf z.tar | cut -c1-10; tar cWf z.tar a; tar df z.tar; echo 5 >> a; tar df z.tar; echo "code $?"
+d/
+drwxr-xr-x
+drwxr-xr-x
+-rw-------
+-rw-------
+a: Size differs
+code 1
+$ tar --version | head -1; tar czvf q.tar.gz a 2>&1 | head -1; tar cavf q.tar.xz a; file q.tar.xz q.tar.gz t.tar 2>/dev/null
+tar (GNU tar) 1.34
+a
+a
+q.tar.xz: XZ compressed data, checksum CRC64
+q.tar.gz: gzip compressed data, from Unix, original size modulo 2^32 414
+t.tar: POSIX tar archive (GNU)
+$ tar cf a a; echo "code $?"; tar cf z.tar z.tar a; echo "code $?"
+tar: a: file is the archive; not dumped
+code 0
+tar: z.tar: file is the archive; not dumped
+code 0
+$ tar --list --file t.tar; tar --create --verbose --file=n.tar b; tar --extract --file n.tar --verbose
+a
+d/
+d/e/
+d/l
+d/x
+etc/hostname
+a
+a
+b
+b
+$ tar -cvf n.tar b -z; echo "code $?"; tar xf n.tar -v --to-stdout | tail -1
+b
+code 0
+b
+300
+$ tar czf - a
+tar: Refusing to write archive contents to terminal (missing -f option?)
+tar: Error is not recoverable: exiting now
+$ echo hi | tar xf -; echo "code $?"
+tar: This does not look like a tar archive
+tar: Exiting with failure status due to previous errors
+code 2
+$ tar x; echo "code $?"
+tar: Refusing to read archive contents from terminal (missing -f option?)
+tar: Error is not recoverable: exiting now
+code 2
+$ ^D
+logout
+Connection to web1 closed.
+[operator@bastion:~$]
+
+## bob
+$ su bob
+[bob@web1:/$]
+$ cd; mkdir w; cd w; echo 1 > a; mkdir d; echo 2 > d/x
+[bob@web1:~/w$]
+$ tar cf e.tar /etc/shadow /etc/hostname; echo "code $?"; tar tf e.tar
+tar: Removing leading `/' from member names
+tar: /etc/shadow: Cannot open: Permission denied
+tar: Exiting with failure status due to previous errors
+code 2
+etc/hostname
+$ tar cf /etc/x.tar a; echo "code $?"
+tar: /etc/x.tar: Cannot open: Permission denied
+tar: Error is not recoverable: exiting now
+code 2
+$ tar cf t.tar a d; cd /; tar xf ~/w/t.tar; echo "code $?"
+tar: a: Cannot open: Permission denied
+tar: d: Cannot mkdir: Permission denied
+tar: d: Cannot mkdir: Permission denied
+tar: d/x: Cannot open: No such file or directory
+tar: Exiting with failure status due to previous errors
+code 2
+[bob@web1:/$]
+$ tar xvf ~/w/t.tar -C /etc; echo "code $?"
+a
+tar: a: Cannot open: Permission denied
+d/
+tar: d: Cannot mkdir: Permission denied
+d/x
+tar: d: Cannot mkdir: Permission denied
+tar: d/x: Cannot open: No such file or directory
+tar: Exiting with failure status due to previous errors
+code 2
+$ cd ~/w; chmod 0 d/x; tar cf q.tar d; echo "code $?"; chmod 0 d; tar cf q.tar d; echo "code $?"
+tar: d/x: Cannot open: Permission denied
+tar: Exiting with failure status due to previous errors
+code 2
+tar: d: Cannot open: Permission denied
+tar: Exiting with failure status due to previous errors
+code 2
+[bob@web1:~/w$]
+$ chmod 700 d; tar tf /root/x.tar; echo "code $?"
+tar: /root/x.tar: Cannot open: Permission denied
+tar: Error is not recoverable: exiting now
+code 2
+
+## gzip
+$ mkdir w; cd w; seq 1 200 > a; seq 1 300 > b; mkdir d; seq 1 100 > d/x; seq 1 50 > d/y
+[root@web1:/w#]
+$ gzip; echo "code $?"
+gzip: compressed data not written to a terminal. Use -f to force compression.
+For help, type: gzip -h
+code 1
+$ gzip nosuch; echo "code $?"
+gzip: nosuch: No such file or directory
+code 1
+$ gzip d; echo "code $?"
+gzip: d is a directory -- ignored
+code 2
+$ gzip -v a; echo "code $?"
+a:	 52.2% -- replaced with a.gz
+code 0
+$ gzip -l a.gz; echo "code $?"
+         compressed        uncompressed  ratio uncompressed_name
+                351                 692  52.2% a
+code 0
+$ gzip -lv a.gz | cut -c1-19,33-
+method  crc     dat     compressed        uncompressed  ratio uncompressed_name
+defla 3428ef98 Apr             351                 692  52.2% a
+$ gzip a.gz; echo "code $?"
+gzip: a.gz already has .gz suffix -- unchanged
+code 0
+$ gzip -t a.gz; echo "code $?"
+code 0
+$ gzip -tv a.gz; echo "code $?"
+a.gz:	 OK
+code 0
+$ gzip -d b; echo "code $?"
+gzip: b: unknown suffix -- ignored
+code 2
+$ cp b b.gz; gzip -d b.gz; echo "code $?"
+
+gzip: b.gz: not in gzip format
+code 1
+$ gzip -t b.gz; echo "code $?"
+
+gzip: b.gz: not in gzip format
+code 1
+$ rm b.gz; gzip -k b; ls; echo "code $?"
+a.gz  b  b.gz  d
+code 0
+$ gzip -rv d; echo "code $?"
+d/x:	 51.4% -- replaced with d/x.gz
+d/y:	 46.8% -- replaced with d/y.gz
+code 0
+$ gunzip -r d; ls d; echo "code $?"
+x  y
+code 0
+$ gzip -c b > c.gz; zcat c.gz | tail -2; gzip -dc c.gz | wc -l
+299
+300
+300
+$ zcat b; echo "code $?"
+
+gzip: b: not in gzip format
+code 1
+$ zcat nosuch; echo "code $?"
+gzip: nosuch.gz: No such file or directory
+code 1
+$ gunzip nosuch; echo "code $?"
+gzip: nosuch.gz: No such file or directory
+code 1
+$ gzip -y b; echo "code $?"
+gzip: invalid option -- 'y'
+Try `gzip --help' for more information.
+code 1
+$ gzip --nosuch b; echo "code $?"
+gzip: unrecognized option '--nosuch'
+Try `gzip --help' for more information.
+code 1
+$ gzip b b; echo "code $?"
+[gzip: b.gz already exists; do you wish to overwrite (y or n)? ]
+$ gzip -V | head -1
+	not overwritten
+$ gzip -S .z d/x; ls d; gunzip d/x.z; echo "code $?"
+	not overwritten
+code 2
+[root@web1:/w#]
+$ gunzip -S .z d/x.z; ls d
+gzip: d/x.z: No such file or directory
+x  y
+$ gzip -h | head -20
+Usage: gzip [OPTION]... [FILE]...
+Compress or uncompress FILEs (by default, compress FILES in-place).
+
+Mandatory arguments to long options are mandatory for short options too.
+
+  -c, --stdout      write on standard output, keep original files unchanged
+  -d, --decompress  decompress
+  -f, --force       force overwrite of output file and compress links
+  -h, --help        give this help
+  -k, --keep        keep (don't delete) input files
+  -l, --list        list compressed file contents
+  -L, --license     display software license
+  -n, --no-name     do not save or restore the original name and timestamp
+  -N, --name        save or restore the original name and timestamp
+  -q, --quiet       suppress all warnings
+  -r, --recursive   operate recursively on directories
+      --rsyncable   make rsync-friendly archive
+  -S, --suffix=SUF  use suffix SUF on compressed files
+      --synchronous synchronous output (safer if system crashes, but slower)
+  -t, --test        test compressed file integrity
+$ ln -s d/x l; gzip l; echo "code $?"
+gzip: l: Too many levels of symbolic links
+code 1
+$ gzip -9 d/x; gzip -l d/x.gz a.gz
+         compressed        uncompressed  ratio uncompressed_name
+                162                 292  51.4% d/x
+                351                 692  52.2% a
+                513                 984  49.9% (totals)
+$ echo hi | gzip | gunzip
+hi
+$ echo hi | gzip | zcat -; echo hi | zcat; echo "code $?"
+hi
+
+gzip: stdin: not in gzip format
+code 1
+$ gunzip < a.gz | tail -1
+200
+$ zgrep 199 a.gz; zgrep -c 9 a.gz d/x.gz; zless --help | head -2; zcat a.gz | head -1
+199
+a.gz:38
+d/x.gz:19
+Usage: less [options] file...
+Opposite of more.
+1
+$ chmod 400 a.gz; gunzip a.gz; ls -l a | cut -c1-10
+-r--------
+
+## zip
+$ mkdir w; cd w; seq 1 200 > a; seq 1 300 > b; mkdir d; seq 1 100 > d/x; echo hi > d/y; mkdir d/e
+[root@web1:/w#]
+$ zip; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip z; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip z nosuch; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip z a b; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ ls
+a  b  d
+$ zip z a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip z a nosuch; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip z d; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -r z d; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -r y.zip . ; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -rq x.zip d -x 'd/y'; unzip -l x.zip
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+$ zip -d x.zip d/x; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -j j.zip d/x d/y; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -u z b; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -y l.zip a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -T z.zip; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ zip -9 -r nine d
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+$ zip -m m.zip b; ls; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+a  b  d
+code 0
+$ zip -Z z.zip; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ echo hello | zip p.zip -; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ unzip -l p.zip
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+$ zip --nosuch z a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ unzip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip nosuch; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip a; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -l z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -l z d/x; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -l z nosuch; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -v z.zip | cut -c1-28; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 0
+$ unzip -t z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip z.zip -d out; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -d out2/deep z.zip; ls -R out2; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+ls: cannot access 'out2': No such file or directory
+code 2
+$ unzip -q z.zip -d out3; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -n z.zip -d out; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -o z.zip 'd/*' -d out; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -j z.zip -d flat; ls flat; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+ls: cannot access 'flat': No such file or directory
+code 2
+$ unzip z.zip nosuch -d out; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -o z.zip -x 'd/*' -d out; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -p z.zip d/y; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -c z.zip d/y; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -Z1 z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -Z z.zip | cut -c1-9,23-
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+$ unzip -u z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -y z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -o z.zip < /dev/null; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip z.zip < /dev/null; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+
+## bob again
+$ su bob
+[bob@web1:/$]
+$ cd; mkdir w; cd w; echo 1 > a; echo 2 > b; zip -q z a b
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+[bob@web1:~/w$]
+$ unzip /root/x.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ cd /; zip ~/z.zip /etc/shadow; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+[bob@web1:/$]
+$ zip z.zip ~/w/a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ unzip ~/w/z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip -o ~/w/z.zip -d /etc; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ unzip ~/w/z.zip -d /etc/new; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ gzip /etc/hostname; echo "code $?"
+gzip: /etc/hostname.gz: Permission denied
+code 1
+$ gzip /etc/shadow; echo "code $?"
+gzip: /etc/shadow: Permission denied
+code 1
+$ gzip -c /etc/hostname | gunzip | wc -l
+1
+$ cd ~/w; chmod 500 .; gzip a; echo "code $?"
+gzip: a.gz: Permission denied
+code 1
+[bob@web1:~/w$]
+$ unzip -o z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ zip q.zip a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ chmod 700 .; chmod 400 a; unzip z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ y
+y: command not found
+$ y
+y: command not found
+$ unzip ~/w/z.zip a; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ r
+Command 'r' not found, did you mean:
+  command 'rm' from deb coreutils
+  command 'tr' from deb coreutils
+Try: sudo apt install <deb name>
+$ /etc/q
+bash: /etc/q: No such file or directory
+
+## xz
+$ mkdir w; cd w; seq 1 200 > a; seq 1 300 > b; mkdir d; seq 1 100 > d/x; seq 1 50 > d/y
+[root@web1:/w#]
+$ xz nosuch; echo "code $?"
+xz: nosuch: No such file or directory
+code 1
+$ xz d; echo "code $?"
+xz: d: Is a directory, skipping
+code 2
+$ xz a; ls; echo "code $?"
+a.xz  b  d
+code 0
+$ xz a.xz; echo "code $?"
+xz: a.xz: File already has `.xz' suffix, skipping
+code 2
+$ xz -l a.xz; echo "code $?"
+Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename
+    1       1        368 B        692 B  0.532  CRC64   a.xz
+code 0
+$ xz -t a.xz; echo "code $?"
+code 0
+$ xz -d b; echo "code $?"
+xz: b: File format not recognized
+code 1
+$ cp b b.xz; xz -d b.xz; echo "code $?"
+xz: b.xz: File format not recognized
+code 1
+$ rm b.xz; xz -k b; xz b; echo "code $?"
+xz: b.xz: File exists
+code 1
+$ unxz a.xz; ls; xz -v a; echo "code $?"
+a  b  b.xz  d
+a (1/1)
+  100 %        368 B /        692 B = 0.532
+code 0
+$ xzcat a.xz | tail -1; xzcat b; echo "code $?"
+200
+xzcat: b: File format not recognized
+code 1
+$ xz -y a; echo "code $?"
+xz: invalid option -- 'y'
+xz: Try `xz --help' for more information.
+code 1
+$ xz; echo "code $?"
+xz: Compressed data cannot be written to a terminal
+xz: Try `xz --help' for more information.
+code 1
+
+## bzip2
+$ mkdir w; cd w; seq 1 200 > a; seq 1 300 > b; mkdir d; seq 1 100 > d/x; seq 1 50 > d/y
+[root@web1:/w#]
+$ bzip2 nosuch; echo "code $?"
+bzip2: Can't open input file nosuch: No such file or directory.
+code 1
+$ bzip2 d; echo "code $?"
+bzip2: Input file d is a directory.
+code 1
+$ bzip2 a; ls; echo "code $?"
+a.bz2  b  d
+code 0
+$ bzip2 a.bz2; echo "code $?"
+bzip2: Input file a.bz2 already has .bz2 suffix.
+code 1
+$ bzip2 -t a.bz2; echo "code $?"
+code 0
+$ bzip2 -tv a.bz2; echo "code $?"
+  a.bz2:   ok
+code 0
+$ bzip2 -d b; echo "code $?"
+bzip2: Can't guess original name for b -- using b.out
+bzip2: b is not a bzip2 file.
+code 2
+$ cp b b.bz2; bzip2 -d b.bz2; echo "code $?"
+bzip2: Output file b already exists.
+code 1
+$ rm b.bz2; bzip2 -k b; bzip2 b; echo "code $?"
+bzip2: Output file b.bz2 already exists.
+code 1
+$ bunzip2 a.bz2; ls; bzip2 -v a; echo "code $?"
+a  b  b.bz2  d
+  a:        2.017:1,  3.965 bits/byte, 50.43% saved, 692 in, 343 out.
+code 0
+$ bunzip2 b.bz2; echo "code $?"
+bunzip2: Output file b already exists.
+code 1
+$ bzcat a.bz2 | tail -1; bzcat b; echo "code $?"
+200
+bzcat: b is not a bzip2 file.
+code 2
+$ bzip2 -y a; echo "code $?"
+bzip2: Bad flag `-y'
+bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.
+
+   usage: bzip2 [flags and input files in any order]
+
+   -h --help           print this message
+   -d --decompress     force decompression
+   -z --compress       force compression
+   -k --keep           keep (don't delete) input files
+   -f --force          overwrite existing output files
+   -t --test           test compressed file integrity
+   -c --stdout         output to standard out
+   -q --quiet          suppress noncritical error messages
+   -v --verbose        be verbose (a 2nd -v gives more)
+   -L --license        display software version & license
+   -V --version        display software version & license
+   -s --small          use less memory (at most 2500k)
+   -1 .. -9            set block size to 100k .. 900k
+   --fast              alias for -1
+   --best              alias for -9
+
+   If invoked as `bzip2', default action is to compress.
+              as `bunzip2',  default action is to decompress.
+              as `bzcat', default action is to decompress to stdout.
+
+   If no file names are given, bzip2 compresses or decompresses
+   from standard input to standard output.  You can combine
+   short flags, so `-v -4' means the same as -v4 or -4v, &c.
+
+code 1
+$ bzip2; echo "code $?"
+bzip2: I won't write compressed data to a terminal.
+bzip2: For help, type: `bzip2 --help'.
+code 1
+
+## zstd
+$ mkdir w; cd w; seq 1 200 > a; seq 1 300 > b
+[root@web1:/w#]
+$ zstd a; ls; echo "code $?"
+a                    : 47.40%   (   692 =>    328 bytes, a.zst)
+a  a.zst  b
+code 0
+$ zstd a; echo "code $?"
+[zstd: a.zst already exists; overwrite (y/n) ? ]
+$ y
+a                    : 47.40%   (   692 =>    328 bytes, a.zst)
+code 0
+[root@web1:/w#]
+$ zstd a; echo "code $?"
+[zstd: a.zst already exists; overwrite (y/n) ? ]
+$ n
+Not overwritten
+code 1
+[root@web1:/w#]
+$ zstd -d a.zst; echo "code $?"
+[zstd: a already exists; overwrite (y/n) ? ]
+$ y
+a.zst               : 692 bytes
+code 0
+[root@web1:/w#]
+$ unzstd a.zst; echo "code $?"
+[zstd: a already exists; overwrite (y/n) ? ]
+$ n
+Not overwritten
+code 1
+[root@web1:/w#]
+$ zstdcat a.zst | tail -1
+200
+$ zstd nosuch; echo "code $?"
+zstd: can't stat nosuch : No such file or directory -- ignored
+code 1
+$ zstd -d b; echo "code $?"
+zstd: b: unknown suffix (.zst/.tzst/.gz/.tgz/.lzma/.xz/.txz/.lz4/.tlz4 expected). Can't derive the output file name. Specify it with -o dstFileName. Ignoring.
+code 1
+$ zstd -f --rm a; ls; echo "code $?"
+a                    : 47.40%   (   692 =>    328 bytes, a.zst)
+a.zst  b
+code 0
+$ zstd -q b; ls
+a.zst  b  b.zst
