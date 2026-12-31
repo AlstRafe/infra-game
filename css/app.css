@@ -519,8 +519,8 @@ html[data-opening="drawn"] #main::before {
 html[data-known] .draft:not(.lang) {
   visibility: hidden;
 }
-/* the way back to the list of sites, when there is one */
-html:not(.in-list) :is(.portal-link, .nav-portal) {
+/* the way back to the list of sites, when there is one (the PC app's window has it in its own bar) */
+html:is(:not(.in-list), .in-app) :is(.portal-link, .nav-portal) {
   display: none;
 }
 /* the language menu, should its words not have come (else the browser's own "Details" shows) */
@@ -627,7 +627,7 @@ input:placeholder-shown {
 .portal-link:hover {
   background: var(--mark);
 }
-.in-list .portal-link + .brand {
+.in-list:not(.in-app) .portal-link + .brand {
   padding-left: 16px;
   border-left: 1px solid var(--line);
 }
