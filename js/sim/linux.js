@@ -256,6 +256,8 @@
     "logrotate",
     "tcpdump",
     "lvm2",
+    "dmsetup",
+    "xfsprogs",
     "e2fsprogs",
     "parted",
     "cloud-guest-utils",
@@ -331,6 +333,7 @@
     "rsyslog",
     "logrotate",
     "lvm2",
+    "device-mapper",
     "xfsprogs",
     "e2fsprogs",
     "parted",
@@ -377,7 +380,7 @@
     "procps-ng": "ps top free kill pgrep pkill uptime vmstat watch sysctl w pidof pmap",
     "psmisc": "killall pstree fuser",
     "util-linux":
-      "cal uuidgen lsblk mount umount findmnt fdisk blkid dmesg su more column logger swapon swapoff mkswap wipefs partx fsck mkfs lscpu hwclock last lastb whereis ionice taskset chrt nsenter unshare wall mesg script hexdump fallocate renice runuser nologin setsid flock write",
+      "cal uuidgen lsblk mount umount findmnt fdisk sfdisk blkid dmesg su more column logger swapon swapoff mkswap swaplabel wipefs partx fsck mkfs lscpu hwclock last lastb whereis ionice taskset chrt nsenter unshare wall mesg script hexdump fallocate renice runuser nologin setsid flock write",
     "iproute2": "ip ss",
     "iproute": "ip ss",
     "iputils-ping": "ping",
@@ -432,9 +435,12 @@
     "logrotate": "logrotate",
     "tcpdump": "tcpdump",
     "lvm2":
-      "pvs vgs lvs pvdisplay vgdisplay lvdisplay pvcreate pvremove vgcreate vgextend vgreduce vgremove lvcreate lvextend lvreduce lvresize lvremove lvrename",
-    "e2fsprogs": "mkfs.ext4 mkfs.ext3 mkfs.ext2 mke2fs e2fsck fsck.ext4 resize2fs e2label chattr lsattr",
-    "xfsprogs": "mkfs.xfs xfs_info xfs_growfs xfs_repair fsck.xfs",
+      "pvs vgs lvs pvdisplay vgdisplay lvdisplay pvcreate pvremove pvresize pvmove pvchange pvscan pvck vgcreate vgextend vgreduce vgremove vgrename vgchange vgscan vgck vgsplit vgmerge vgexport vgimport vgimportclone vgcfgbackup vgcfgrestore vgmknodes vgconvert lvcreate lvextend lvreduce lvresize lvremove lvrename lvchange lvconvert lvscan lvmdiskscan lvmconfig lvm lvmdevices vgimportdevices",
+    "dmsetup": "dmsetup",
+    "device-mapper": "dmsetup",
+    "e2fsprogs":
+      "mkfs.ext4 mkfs.ext3 mkfs.ext2 mke2fs e2fsck fsck.ext4 fsck.ext3 fsck.ext2 resize2fs e2label tune2fs dumpe2fs chattr lsattr",
+    "xfsprogs": "mkfs.xfs xfs_info xfs_growfs xfs_repair xfs_admin fsck.xfs",
     "parted": "parted partprobe",
     "cloud-guest-utils": "growpart",
     "cloud-utils-growpart": "growpart",
@@ -708,18 +714,25 @@
   const elsewhere = { rhel: only("ubuntu", "rhel"), ubuntu: only("rhel", "ubuntu") };
   /** Does the package system of this machine know the package? */
   const knows = (pkg, os) => pkg in PKG && !elsewhere[os === "rhel" ? "rhel" : "ubuntu"].has(pkg);
-  const RED_HAT_UTIL = /^(cal|uuidgen)$/; // in util-linux only there: Ubuntu has them in ncal and uuid-runtime
+  const RED_HAT_UTIL = /^(cal|uuidgen|lvmdevices|vgimportdevices)$/; // only there: Ubuntu has cal and uuidgen in other packages
   /** The commands that a package brings on a system. */
   const commandsIn = (pkg, os) =>
-    (PKG[pkg] || "").split(" ").filter((c) => c && !(RED_HAT_UTIL.test(c) && pkg === "util-linux" && os !== "rhel"));
+    (PKG[pkg] || "").split(" ").filter((c) => c && !(RED_HAT_UTIL.test(c) && /^(util-linux|lvm2)$/.test(pkg) && os !== "rhel")); // prettier-ignore
   /** The package that brings a command on a system: ps is in procps, on Red Hat in procps-ng. */
   const packageOf = (c, os) =>
     (CMD_PKGS[c] || []).find(
       (p) => !elsewhere[os === "rhel" ? "rhel" : "ubuntu"].has(p) && commandsIn(p, os).includes(c),
     );
   const SBIN =
-    /^(useradd|usermod|userdel|groupadd|groupmod|groupdel|adduser|addgroup|deluser|delgroup|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|hwclock|chronyc|parted|partprobe|wipefs|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|service|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert|lsmod|modprobe|reboot|shutdown|poweroff|halt|runuser)$/;
+    /^(useradd|usermod|userdel|groupadd|groupmod|groupdel|adduser|addgroup|deluser|delgroup|chpasswd|sysctl|fdisk|blkid|mkfs\.\w+|e2fsck|ufw|iptables|logrotate|visudo|pvs|vgs|lvs|pvdisplay|vgdisplay|lvdisplay|nginx|apache2ctl|httpd|tcpdump|xfs_info|crio|kubelet|swapon|swapoff|mkswap|swaplabel|sfdisk|hwclock|chronyc|parted|partprobe|wipefs|dmsetup|tune2fs|dumpe2fs|xfs_admin|resize2fs|e2label|mke2fs|fsck(\.\w+)?|xfs_growfs|xfs_repair|pv\w+|vg\w+|lv\w+|dmidecode|ethtool|arping|locale-gen|update-locale|a2\w+|chroot|service|nologin|getenforce|setenforce|sestatus|restorecon|semanage|semodule|setsebool|getsebool|selinuxenabled|matchpathcon|ausearch|aureport|sealert|lsmod|modprobe|reboot|shutdown|poweroff|halt|runuser)$/;
   const binPath = (c) => (SBIN.test(c) ? "/usr/sbin/" : "/usr/bin/") + c;
+  /** Programs that are only another name of one program: all of LVM, the tools for ext file systems. */
+  const sameAs = (c, pkg) =>
+    pkg === "lvm2" ? c !== "lvm" && "lvm"
+    : pkg !== "e2fsprogs" ? false
+    : /^mkfs\.ext/.test(c) ? "mke2fs"
+    : /^fsck\.ext/.test(c) ? "e2fsck"
+    : c === "e2label" && "tune2fs"; // prettier-ignore
   const PKG_VER = {
     "nginx": "1.24.0-2ubuntu7.1",
     "net-tools": "2.10-0.1ubuntu4",
@@ -787,6 +800,50 @@
   };
 
   /* ------------------------------------------------------------ host */
+  /** /dev, apart from the disks (js/cmd/storage.js): name, number, rights, group; or a link */
+  const DEVICES = `
+    autofs 10,235 644
+    console 5,1 600
+    core - -> /proc/kcore
+    cpu_dma_latency 10,124 600
+    fd - -> /proc/self/fd
+    full 1,7 666
+    fuse 10,229 666
+    hwrng 10,183 600
+    kmsg 1,11 644
+    log - -> /run/systemd/journal/dev-log
+    loop-control 10,237 660 disk
+    mcelog 10,227 600
+    mem 1,1 640 kmem
+    net/tun 10,200 666
+    null 1,3 666
+    port 1,4 640 kmem
+    ppp 108,0 600
+    ptmx 5,2 666 tty
+    random 1,8 666
+    rtc - -> rtc0
+    rtc0 248,0 600
+    snapshot 10,231 600
+    stderr - -> /proc/self/fd/2
+    stdin - -> /proc/self/fd/0
+    stdout - -> /proc/self/fd/1
+    tty 5,0 666 tty
+    tty0 4,0 620 tty
+    tty1 4,1 620 tty
+    ttyS0 4,64 600 tty
+    uinput 10,223 600
+    urandom 1,9 666
+    vga_arbiter 10,63 644
+    zero 1,5 666`;
+  const UBUNTU_DEVICES = `
+    btrfs-control 10,234 600
+    ecryptfs 10,126 600
+    initctl - -> /run/initctl
+    psaux 10,1 600`;
+  const RHEL_DEVICES = `
+    initctl - -> /run/initctl
+    userfaultfd 10,126 600`;
+
   class Host {
     constructor(name, spec = {}, world = null) {
       this.world = world;
@@ -806,6 +863,12 @@
           : this.osPretty.includes("24.04")
             ? "6.8.0-1016-aws"
             : "5.15.0-1066-aws";
+      this.kernelBuild = // uname -v
+        this.os === "rhel"
+          ? "#1 SMP PREEMPT_DYNAMIC Thu Apr 11 11:46:32 EDT 2024"
+          : this.osPretty.includes("24.04")
+            ? "#17-Ubuntu SMP Mon Sep  2 13:48:07 UTC 2024"
+            : "#72-Ubuntu SMP Fri Aug 30 13:43:12 UTC 2024";
       this.user = spec.user || "operator";
       this.home = spec.home || (this.user === "root" ? "/root" : "/home/" + this.user);
       this.ip = spec.ip || "10.0.1.20";
@@ -1298,7 +1361,7 @@
           (_, i) =>
             `processor\t: ${i}\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) Platinum 8259CL CPU @ 2.50GHz\ncpu MHz\t\t: 2499.998\ncpu cores\t: ${this.cpus}\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch invpcid_single pti fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid mpx avx512f avx512dq rdseed adx smap clflushopt clwb avx512cd avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves ida arat pku ospke\n`,
         ).join("\n"),
-        "/proc/version": `Linux version ${this.kernel} (buildd@lcy02-amd64-001) (gcc (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0, GNU ld (GNU Binutils for Ubuntu) 2.38) #72-Ubuntu SMP Fri Aug 30 13:43:12 UTC 2024\n`,
+        "/proc/version": `${this.kernelVersion()}\n`,
         "/proc/filesystems": "nodev\tsysfs\nnodev\ttmpfs\nnodev\tproc\n\text4\n\txfs\n\tvfat\nnodev\toverlay\n",
         "/proc/sys/vm/swappiness": "60\n",
         "/proc/sys/net/ipv4/ip_forward": "0\n",
@@ -1326,12 +1389,18 @@
         Object.defineProperty(v.write(p, "", { size: 0, mode: 0o444, mkdirs: true }), "content", {
           get: () => text(this),
         });
-      for (const [p, minor] of Object.entries({ null: 3, zero: 5, random: 8, urandom: 9 })) {
-        const n = v.node("/dev/" + p);
-        n.mode = 0o666;
-        n.dev = true;
-        n.rdev = `1, ${minor}`;
+      for (const words of (DEVICES + (ubuntu ? UBUNTU_DEVICES : RHEL_DEVICES)).trim().split(/\n\s*/)) {
+        const [name, rdev, mode, group = "root"] = words.split(" ");
+        if (mode === "->") v.symlink(group, `/dev/${name}`, { owner: "root", group: "root" });
+        else {
+          const n = v.write(`/dev/${name}`, "", { mkdirs: true, owner: "root", group });
+          Object.assign(n, { mode: parseInt(mode, 8), group, dev: true, rdev: rdev.replace(",", ", ") });
+        }
       }
+      for (const dir of ["mqueue", "pts"]) v.mkdirp(`/dev/${dir}`, { mode: 0o755 });
+      v.mkdirp("/dev/shm", { mode: 0o1777 });
+      if (this.hasCommand("lvm")) IG.seedLvm(this);
+      IG.storageNodes(this);
       const logMode = ubuntu ? { owner: "syslog", group: "adm", mode: 0o640 } : { mode: 0o600 };
       for (const p of ubuntu
         ? ["/var/log/syslog", "/var/log/auth.log", "/var/log/kern.log"]
@@ -1519,8 +1588,10 @@
         for (const c of commandsIn(p, this.os)) {
           if (c === "[") continue;
           const path = binPath(c);
-          if (!this.vfs.lexists(path))
-            this.vfs.write(path, "\x7fELF", { mode: 0o755, size: 30000 + (U.hash(c) % 900000) });
+          const real = sameAs(c, p);
+          if (this.vfs.lexists(path)) continue;
+          if (real) this.vfs.symlink(real, path);
+          else this.vfs.write(path, "\x7fELF", { mode: 0o755, size: 30000 + (U.hash(c) % 900000) });
         }
       // which comes with debianutils; the shell of the simulator has it built in
       if (this.pkgs.has("bash") && !this.vfs.lexists("/usr/bin/which"))
@@ -1536,9 +1607,11 @@
     /* ---------------- disk */
     diskUsedBytes() {
       let n = 0;
+      const others = IG.mountPoints(this).map((at) => `${at}/`);
       for (const [p, node] of this.vfs.nodes)
         if (
           node.type === "f" &&
+          !others.some((at) => p.startsWith(at)) &&
           !p.startsWith("/proc") &&
           !p.startsWith("/dev") &&
           !p.startsWith("/usr/bin") &&
@@ -1587,12 +1660,27 @@
       const n = this.vfs.node(path);
       return this.traversable(user, path) && this.allowed(user, n, "r");
     }
+    /** /proc/version, and the first line of dmesg */
+    kernelVersion() {
+      const by =
+        this.os === "rhel"
+          ? "(mockbuild@x86-64-03.build.eng.rdu2.redhat.com) (gcc (GCC) 11.4.1 20231218 (Red Hat 11.4.1-3), GNU ld version 2.35.2-43.el9)"
+          : this.osPretty.includes("24.04")
+            ? "(buildd@lcy02-amd64-001) (x86_64-linux-gnu-gcc-13 (Ubuntu 13.2.0-23ubuntu4) 13.2.0, GNU ld (GNU Binutils for Ubuntu) 2.42)"
+            : "(buildd@lcy02-amd64-001) (gcc (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0, GNU ld (GNU Binutils for Ubuntu) 2.38)";
+      return `Linux version ${this.kernel} ${by} ${this.kernelBuild}`;
+    }
+    /** In a file system that is mounted read-only? */
+    readOnly(p) {
+      return !!IG.frozen && IG.frozen(this, this.vfs.real(p) || p);
+    }
     /** Why a path cannot be written. */
     refusal(path) {
+      if (this.readOnly(path)) return "Read-only file system";
       return /^\/proc\//.test(path) && !this.vfs.exists(path) ? "No such file or directory" : "Permission denied";
     }
     canWriteFile(user, path) {
-      if (!this.traversable(user, path)) return false;
+      if (!this.traversable(user, path) || this.readOnly(path)) return false;
       const n = this.vfs.node(path);
       if (n) return this.allowed(user, n, "w");
       if (KERNEL.test(this.vfs.real(path) || path)) return false;
@@ -1602,6 +1690,7 @@
     canDelete(user, path) {
       const self = this.vfs.lnode(path);
       if (self && /[ia]/.test(self.attrs || "")) return false; // chattr +i / +a: not even root
+      if (this.readOnly(path)) return false;
       if (user === "root") return true;
       const parent = this.vfs.node(VFS.parent(path));
       if (

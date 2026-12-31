@@ -114,15 +114,15 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 
 ## ストレージ
 
-| 機能                                                                                                                                                                     | 状態 | 備考                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ---------------------------------------------------------------------------------------------------------------- |
-| `df`（-h -T -i）・`lsblk`（-f -o -p -d）・`blkid`（-s -o value）・`findmnt`（--verify）・`mount`・`umount`（使用中は busy）                                              | ✅   |                                                                                                                  |
-| パーティション作成: `parted -s`（mklabel・mkpart・rm・resizepart・set）・`fdisk` へのパイプ入力（g/o/n/d/t/p/w）・`growpart`                                             | ✅   | `parted -l`・`fdisk -l` にも反映。fdisk の対話画面は ❌（パイプで入力）                                          |
-| ファイルシステム: `mkfs.ext4`/`mkfs.xfs`（既存署名の確認・-F/-f）・`wipefs`・`e2label`・`e2fsck`・`xfs_repair`                                                           | ✅   | ルートディスクの変更は訓練環境では禁止                                                                           |
-| LVM: `pvcreate`・`vgcreate`・`vgextend`・`vgreduce`・`lvcreate`（-L / -l 100%FREE）・`lvextend`（-r）・`lvreduce`・`lvremove`・`lvrename`・`pvs`/`vgs`/`lvs`・`*display` | ✅   | エクステント（4MiB）単位の計算、空き不足・使用中・確認プロンプト（-y）を再現。スナップショット・thin・RAID は ❌ |
-| オンライン拡張: `resize2fs`・`xfs_growfs`                                                                                                                                | ✅   | LV を広げただけでは `df` は増えない。ext4 のオフライン縮小は e2fsck 必須、XFS は縮小不可（実機どおり）           |
-| スワップ: `mkswap`（デバイス/ファイル）・`swapon`（--show -a）・`swapoff`・`free` への反映                                                                               | ✅   | スワップファイルのパーミッション警告あり                                                                         |
-| `/etc/fstab`（UUID= / LABEL= / デバイス名・nofail・noauto）・`mount -a`・daemon-reload の警告                                                                            | ✅   |                                                                                                                  |
+| 機能                                                                                                                                                      | 状態 | 備考                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `df`（-h -T -i）・`lsblk`（-f -o -p -d）・`blkid`（-s -o value）・`findmnt`（--verify）・`mount`・`umount`（使用中は busy）                               | ✅   | 読み取り専用のマウント、マウント中の元のフォルダの中身が隠れることも同じ                                                           |
+| パーティション: `fdisk`・`parted`（対話式も 1 行も）・`sfdisk`・`partx`・`partprobe`・`growpart`                                                          | ✅   | 質問の文面、既定値、書き込むまで変わらないことまで Ubuntu 22.04 と Rocky Linux 9 に合わせてあります。ディスクラベルは gpt と msdos |
+| ファイルシステム: `mkfs.ext2/3/4`・`mkfs.xfs`・`tune2fs`・`dumpe2fs`・`e2label`・`e2fsck`・`resize2fs`・`xfs_growfs`・`xfs_admin`・`xfs_repair`・`wipefs` | ✅   | LV を広げただけでは `df` は増えない。ext4 のオフライン縮小は e2fsck 必須、XFS は縮小不可。使用中のディスクは断られます             |
+| LVM: `pv*`・`vg*`・`lv*` と `lvm` の対話式。`pvs`/`vgs`/`lvs` の -o・-S・--reportformat json                                                              | ✅   | スナップショット（--merge も）、`pvmove`、`vgcfgrestore`、RHEL 9 の devices ファイルまで。ストライプ・RAID・シンは ❌              |
+| `dmsetup`・`blockdev`・`dd` と、`/dev/nvme1n1` への書き込み                                                                                               | ✅   | 先頭を消せばファイルシステムも読めなくなります                                                                                     |
+| スワップ: `mkswap`（デバイス/ファイル）・`swapon`（--show -a）・`swapoff`・`swaplabel`・`free` への反映                                                   | ✅   | スワップファイルのパーミッション警告あり                                                                                           |
+| `/etc/fstab`（UUID= / LABEL= / デバイス名・nofail・noauto）・`mount -a`・daemon-reload の警告                                                             | ✅   |                                                                                                                                    |
 
 ## システム情報・ロケール・時刻
 
@@ -134,8 +134,9 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 
 ## 再現できないもの（シミュレーションの限界）
 
-- 対話型の画面操作（top/htop のキー操作、less のページ送り、tmux/screen、fdisk・parted の対話モード）
-- apt・dnf・fdisk・mkfs などの `[y/n]` の確認と、ssh のパスワード認証。代わりに `-y`・`-F`・`echo y |` などを案内します
+- 対話型の画面操作（top/htop のキー操作、less のページ送り、tmux/screen）
+- ssh のパスワード認証
+- LVM のストライプ・RAID・シンプロビジョニング、ファイルの中のファイルシステム（ループデバイス）
 - Perl・Ruby など、bash・Python・JavaScript・Go 以外の言語（Python と JavaScript は小さな処理系、Go は手引きに出てくる形だけ）、git、コンパイル（gcc/make）
 - 本物のネットワークとカーネル機能（インターネット・SELinux・cgroups・名前空間）
 - 時間経過で動く処理（cron/at ジョブの実行、ログの継続出力）

@@ -1281,8 +1281,8 @@ A   a      d     it's  ld  n1   n9   p    x.sh
 total 32
 -rw-r--r-- 1 root root    0 Apr  1 09:00 $v
 $ ls -l /dev/null /dev/tty | cut -c1-34
-ls: cannot access '/dev/tty': No such file or directory
 crw-rw-rw- 1 root root 1, 3 Mar  2
+crw-rw-rw- 1 root tty  5, 0 Mar  2
 $ ls -ld . d /root | cut -c1-22
 drwxr-xr-x 4 root root
 drwx------ 2 root root
@@ -1546,9 +1546,9 @@ $ truncate -s 1K t; stat -c %s t; truncate -s x t; echo "code $?"
 truncate: Invalid number: ‘x’
 code 1
 $ file a d l /bin/ls 2>&1 | head -3
-a: ASCII text
-d: cannot open `d' (No such file or directory)
-l: symbolic link to a
+a:       ASCII text
+d:       cannot open `d' (No such file or directory)
+l:       symbolic link to a
 $ tee; echo "code $?"
 ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
 []
@@ -2447,13 +2447,23 @@ $ du --time a | cut -f1,3; du --files0-from=nosuch; echo "code $?"
 24	./a/b
 28	./a
 4	./boot
-4	./dev
+4	./dev/disk/by-label
+4	./dev/disk/by-uuid
+12	./dev/disk
+4	./dev/mapper
+4	./dev/mqueue
+4	./dev/net
+4	./dev/pts
+4	./dev/shm
+36	./dev
 4	./etc/apt/sources.list.d
 12	./etc/apt
 4	./etc/cron.d
 4	./etc/cron.daily
 8	./etc/default
 8	./etc/logrotate.d
+4	./etc/lvm/profile
+16	./etc/lvm
 8	./etc/netplan
 4	./etc/profile.d
 4	./etc/security
@@ -2463,7 +2473,7 @@ $ du --time a | cut -f1,3; du --files0-from=nosuch; echo "code $?"
 4	./etc/sysctl.d
 4	./etc/systemd/system
 8	./etc/systemd
-188	./etc
+204	./etc
 8	./home/alice/.ssh
 24	./home/alice
 8	./home/bob/.ssh
@@ -2494,10 +2504,10 @@ $ du --time a | cut -f1,3; du --files0-from=nosuch; echo "code $?"
 4	./usr/local/bin
 4	./usr/local/sbin
 12	./usr/local
-32748	./usr/sbin
+27108	./usr/sbin
 4	./usr/share/doc
 8	./usr/share
-154508	./usr
+148868	./usr
 4	./var/cache
 4	./var/lib
 12	./var/log
@@ -2508,7 +2518,7 @@ $ du --time a | cut -f1,3; du --files0-from=nosuch; echo "code $?"
 4	./var/tmp
 4	./var/www
 48	./var
-154968	.
+149376	.
 code 0
 
 ## cat and others

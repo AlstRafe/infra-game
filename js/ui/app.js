@@ -1135,16 +1135,17 @@
     out.scrollTop = out.scrollHeight;
   }
   function printChunks(chunks) {
-    // merge consecutive chunks of the same stream; drop the final newline of each block
+    // merge consecutive chunks of the same kind; drop the final newline of each block
     const blocks = [];
     for (const c of chunks) {
+      const cls = c.stream === "err" && c.failed !== false ? "err" : "out";
       const last = blocks[blocks.length - 1];
-      if (last && last.stream === c.stream) last.text += c.text;
-      else blocks.push({ stream: c.stream, text: c.text });
+      if (last && last.cls === cls) last.text += c.text;
+      else blocks.push({ cls, text: c.text });
     }
     for (const b of blocks) {
       const t = b.text.replace(/\n$/, "");
-      if (t || b.text) printLine(b.stream === "err" ? "err" : "out", t);
+      if (t || b.text) printLine(b.cls, t);
     }
   }
   function updatePrompt() {

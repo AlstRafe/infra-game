@@ -406,6 +406,7 @@
       }
       const prev = this.nodes.get(r);
       if (prev && prev.type === "d") throw new Error("EISDIR");
+      if (prev && prev.dev) return prev; // what goes to a device: js/cmd/blockdev.js
       const [o, g] = this.ownerFor(r);
       const text = String(content);
       const node = prev

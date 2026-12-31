@@ -77,7 +77,7 @@
   });
   const tty = (ctx) => !!(ctx.io && ctx.io.fd && ctx.io.fd[1] && ctx.io.fd[1].term);
   function modeStr(n) {
-    const t = n.type === "d" ? "d" : n.type === "l" ? "l" : n.dev ? "c" : n.fifo ? "p" : "-";
+    const t = n.type === "d" ? "d" : n.type === "l" ? "l" : n.dev ? (n.block ? "b" : "c") : n.fifo ? "p" : "-";
     const m = n.mode;
     const r = (b, ch) => (m & b ? ch : "-");
     let s =
@@ -119,6 +119,7 @@
   /** A name in a message: the coreutils put it in quotes when a shell would need them, BusyBox and others do not. */
   const plainly = (ctx, name) => (ctx.inside && ctx.inside.system.applets ? name : IG.quotef(name));
   const BARE = new Set(["sed", "awk", "grep", "diff", "cmp", "jq", "strings", "column", "rev"]);
+  const STDIN = /^\/(dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/;
   // read files (or stdin) for text filters. returns {texts:[{name,text}], errs}
   function inputs(ctx, files, cmd, want) {
     const shown = (f) => (BARE.has(cmd) ? f : plainly(ctx, f));
@@ -128,8 +129,8 @@
       return res;
     }
     for (const f of files) {
-      if (f === "-") {
-        res.texts.push({ name: "-", text: ctx.stdin });
+      if (f === "-" || STDIN.test(f)) {
+        res.texts.push({ name: f, text: ctx.stdin });
         continue;
       }
       const p = ctx.resolve(f);
@@ -149,7 +150,8 @@
       const n = fs.node(p);
       if (n.dev) {
         // what /dev/urandom shows on the screen is only noise: a few characters of it are enough
-        res.texts.push({ name: f, text: U.device(p, want ?? (tty(ctx) ? 256 : undefined)) });
+        const h = fs === ctx.host.vfs ? ctx.host : null;
+        res.texts.push({ name: f, text: IG.device.read(h, p, want ?? (tty(ctx) ? 256 : undefined)) });
         continue;
       }
       res.texts.push({ name: f, text: decode(n) });
@@ -172,69 +174,110 @@
   IG.cannotWrite = cannotWrite;
 
   /* ================================================================ file ops */
+  const FILE = { "brief": "b", "mime": "i", "mime-type": "", "mime-encoding": "", "dereference": "L", "no-dereference": "h", "special-files": "s", "files-from": "f", "separator": "F", "no-pad": "N", "print0": "0", "keep-going": "k", "raw": "r", "uncompress": "z", "version": "v", "help": "" }; // prettier-ignore
+  const MIMES = [
+    [/^(setuid|setgid|sticky|, )*directory$/, "inode/directory", 1],
+    [/^symbolic link/, "inode/symlink", 1],
+    [/^block special/, "inode/blockdevice", 1],
+    [/^character special/, "inode/chardevice", 1],
+    [/^fifo/, "inode/fifo", 1],
+    [/^socket$/, "inode/socket", 1],
+    [/^empty$/, "inode/x-empty", 1],
+    [/^ELF/, "application/x-pie-executable", 1],
+    [/^XZ/, "application/x-xz", 1],
+    [/^bzip2/, "application/x-bzip2", 1],
+    [/^Zstandard/, "application/zstd", 1],
+    [/^gzip/, "application/gzip", 1],
+    [/^POSIX tar/, "application/x-tar", 1],
+    [/^Zip/, "application/zip", 1],
+    [/^data$|filesystem|swap file|LVM2|boot sector/, "application/octet-stream", 1],
+    [/shell script/, "text/x-shellscript", 0],
+    [/^Python/, "text/x-script.python", 0],
+    [/^JSON/, "application/json", 0],
+    [/^HTML/, "text/html", 0],
+    [/./, "text/plain", 0],
+  ];
   C.file = (argv, ctx) => {
-    const { pos } = opts(argv);
-    const o = out();
-    for (const t of pos) {
-      const p = ctx.resolve(t);
-      const fs = ctx.vfs;
-      const ln = fs.lnode(p);
-      if (!ln) {
-        o.o(`${t}: cannot open \`${t}' (No such file or directory)\n`);
-        continue;
-      }
-      if (ln.type === "l") {
-        o.o(`${t}: symbolic link to ${ln.target}\n`);
-        continue;
-      }
-      if (ln.type === "d") {
-        o.o(`${t}: directory\n`);
-        continue;
-      }
-      if (ln.dev) {
-        o.o(`${t}: character special (1/3)\n`);
-        continue;
-      }
-      const c = ln.content;
-      let kind;
-      if (c === "\x7fELF")
-        kind =
-          "ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, stripped";
-      else if (c.startsWith("\xfd7zXZSIM")) kind = "XZ compressed data, checksum CRC64";
-      else if (c.startsWith("BZhSIM")) kind = "bzip2 compressed data, block size = 900k";
-      else if (c.startsWith("\x28\xb5\x2f\xfdSIM")) kind = "Zstandard compressed data (v0.8+), Dictionary ID: None";
-      else if (c.startsWith("\x1f\x8bSIMGZ"))
-        kind = "gzip compressed data, from Unix, original size modulo 2^32 " + c.length * 3;
-      else if (c.startsWith("SIMTAR\n")) kind = "POSIX tar archive (GNU)";
-      else if (c.startsWith("PK\x03\x04SIM"))
-        kind = "Zip archive data, at least v2.0 to extract, compression method=deflate";
-      else if (!c.length && !ln.size) kind = "empty";
-      else if (/^#!.*\b(ba)?sh\b/.test(c))
-        kind =
-          (/bash/.test(c.split("\n")[0]) ? "Bourne-Again shell script" : "POSIX shell script") +
-          ", ASCII text executable";
-      else if (/^#!.*python/.test(c)) kind = "Python script, ASCII text executable";
-      else if (
-        /^\s*[{[]/.test(c) &&
-        (() => {
-          try {
-            JSON.parse(c);
-            return true;
-          } catch (e) {
-            return false;
-          }
-        })()
-      )
-        kind = "JSON text data";
-      else if (/^-----BEGIN (OPENSSH|RSA|EC) PRIVATE KEY/.test(c)) kind = "OpenSSH private key";
-      else if (/^ssh-(ed25519|rsa) /.test(c)) kind = "OpenSSH ED25519 public key";
-      else if (/^<!doctype html|^<html/i.test(c)) kind = "HTML document, ASCII text";
-      else if (/[^\x00-\x7f]/.test(c)) kind = "Unicode text, UTF-8 text";
-      else kind = "ASCII text" + (c.split("\n").some((l) => l.length > 300) ? ", with very long lines" : "");
-      o.o(`${t}: ${kind}\n`);
+    const h = ctx.host;
+    const { f, pos, bad } = IG.getopt(argv, "bchiklLm:Nnprsvz0dEe:F:f:P:SZ", FILE);
+    if (bad || (!pos.length && !f.v && !f.f)) {
+      ctx.err(`${bad ? `file: ${bad}\n` : ""}Usage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--extension] [--mime-encoding]\n            [--mime-type] [-e <testname>] [-F <separator>]  [-f <namefile>]\n            [-m <magicfiles>] [-P <parameter=value>] [--exclude-quiet]\n            <file> ...\n       file -C [-m <magicfiles>]\n       file [--help]\n`); // prettier-ignore
+      return 1;
     }
-    return o.r();
+    if (f.v) {
+      const at = h.os === "rhel" ? "5.39" : /24\.04/.test(h.osPretty) ? "5.45" : "5.41";
+      return `file-${at}\nmagic file from ${h.os === "rhel" ? "/etc/magic:/usr/share/misc/magic" : "/etc/magic:/usr/share/misc/magic"}\n`;
+    }
+    const names = f.f ? lines(ctx.vfs.read(ctx.resolve(f.f)) || "").concat(pos) : pos;
+    const wide = Math.max(...names.map((x) => IG.cells(x)));
+    const follow = f.L && !f.h;
+    for (const t of names) {
+      let kind = kindOfFile(ctx, t, { special: f.s, follow });
+      if (f.i || f["mime-type"] || f["mime-encoding"]) {
+        const [, mime, binary] = MIMES.find(([re]) => /** @type {RegExp} */ (re).test(kind));
+        const set = binary ? "binary" : /UTF-8/.test(kind) ? "utf-8" : "us-ascii";
+        if (!/^cannot open/.test(kind)) kind = f.i ? `${mime}; charset=${set}` : f["mime-type"] ? String(mime) : set;
+      }
+      const gap = f.N ? "" : " ".repeat(wide - IG.cells(t));
+      ctx.out(f.b ? `${kind}\n` : `${t}${f.F || ":"}${gap} ${kind}\n`);
+    }
+    return 0;
   };
+  /** What `file` says about one path. special: -s, also what is on a device; follow: -L */
+  function kindOfFile(ctx, t, { special, follow }) {
+    const p = ctx.resolve(t);
+    const fs = ctx.vfs;
+    const ln = follow ? fs.node(p) : fs.lnode(p);
+    if (!ln) return `cannot open \`${t}' (No such file or directory)`;
+    const bits = [ln.mode & 0o4000 && "setuid", ln.mode & 0o2000 && "setgid", ln.mode & 0o1000 && "sticky"].filter(Boolean).join(", "); // prettier-ignore
+    if (ln.type === "l") return `${fs.exists(p) ? "" : "broken "}symbolic link to ${ln.target}`;
+    if (ln.type === "d") return `${bits ? `${bits}, ` : ""}directory`;
+    if (ln.fifo) return "fifo (named pipe)";
+    if (ln.socket) return "socket";
+    if (ln.dev && special) {
+      if (!ctx.shell.canRead(p)) return "no read permission";
+      return IG.deviceKind(fs === ctx.host.vfs ? ctx.host : null, p);
+    }
+    if (ln.dev) return `${ln.block ? "block" : "character"} special (${(ln.rdev || "1, 3").replace(", ", "/")})`;
+    const c = ln.content;
+    if (!ctx.shell.canRead(p)) return `${ln.mode & 0o111 ? "executable, " : ""}regular file, no read permission`;
+    if (!c.length && !ln.size) return "empty";
+    if (!c.length || /^\0+$/.test(c)) return "data";
+    if (c === "\x7fELF")
+      return "ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, stripped";
+    if (c.startsWith("\xfd7zXZSIM")) return "XZ compressed data, checksum CRC64";
+    if (c.startsWith("BZhSIM")) return "bzip2 compressed data, block size = 900k";
+    if (c.startsWith("\x28\xb5\x2f\xfdSIM")) return "Zstandard compressed data (v0.8+), Dictionary ID: None";
+    if (c.startsWith("\x1f\x8bSIMGZ"))
+      return "gzip compressed data, from Unix, original size modulo 2^32 " + c.length * 3;
+    if (c.startsWith("SIMTAR\n")) return "POSIX tar archive (GNU)";
+    if (c.startsWith("PK\x03\x04SIM")) return "Zip archive data, at least v2.0 to extract, compression method=deflate";
+    if (/^#!.*\b(ba)?sh\b/.test(c))
+      return `${/bash/.test(c.split("\n")[0]) ? "Bourne-Again shell script" : "POSIX shell script"}, ASCII text executable`;
+    if (/^#!.*python/.test(c)) return "Python script, ASCII text executable";
+    if (/^\s*[{[]/.test(c)) {
+      try {
+        JSON.parse(c);
+        return "JSON text data";
+      } catch (e) {
+        // no JSON: a text as any other
+      }
+    }
+    if (/^-----BEGIN (OPENSSH|RSA|EC) PRIVATE KEY/.test(c)) return "OpenSSH private key";
+    if (/^ssh-(ed25519|rsa) /.test(c)) return "OpenSSH ED25519 public key";
+    if (/^<!doctype html|^<html/i.test(c)) return "HTML document, ASCII text";
+    if (/[^\x00-\x7f]/.test(c)) return "Unicode text, UTF-8 text";
+    if (/\0/.test(c)) return "data";
+    const rows = c.split("\n");
+    const long = Math.max(...rows.map((l) => l.length));
+    const more = [];
+    if (/\r\n/.test(c)) more.push("with CRLF line terminators");
+    else if (!c.includes("\n")) more.push("with no line terminators");
+    if (long > 300) more.unshift(longLines(ctx, long));
+    return `ASCII text${more.length ? `, ${more.join(", ")}` : ""}`;
+  }
+  /** Ubuntu's `file` also tells how long the longest line is. */
+  const longLines = (ctx, n) => `with very long lines${ctx.host.os === "rhel" ? "" : ` (${n})`}`;
   C.fallocate = (argv, ctx) => {
     const { f, pos } = opts(argv, "l", ["length"]);
     const o = out();
@@ -256,91 +299,6 @@
       return o.r();
     }
     ctx.vfs.write(p, "", Object.assign(owner(ctx), { size }));
-    ctx.world.reconcile();
-    return o.r();
-  };
-  /* dd if= of= bs= count= skip= status=: a device gives as much as count says, a file what it has. */
-  C.dd = (argv, ctx) => {
-    const o = out();
-    const kv = {};
-    for (const a of argv) {
-      const [, k, v] = /^(\w+)=(.*)$/s.exec(a) || [];
-      if (!k) {
-        o.e(`dd: unrecognized operand ‘${a}’\nTry 'dd --help' for more information.`);
-        return o.r();
-      }
-      kv[k] = v;
-    }
-    const size = (s) => {
-      const m = /^(\d+)(c|w|b|[kKMG]i?B?)?$/.exec(s);
-      if (!m) return NaN;
-      const unit = m[2] || "c";
-      const step = /^.B$/.test(unit) ? 1000 : 1024;
-      return Number(m[1]) * ({ c: 1, w: 2, b: 512 }[unit] || step ** ("KMG".indexOf(unit[0].toUpperCase()) + 1));
-    };
-    const [bs, count, skip] = [kv.bs || kv.ibs || "512", kv.count || "", kv.skip || "0"].map((x) =>
-      x ? size(x) : Infinity,
-    );
-    for (const [k, v] of [
-      ["bs", bs],
-      ["count", count],
-      ["skip", skip],
-    ])
-      if (Number.isNaN(v) || (k === "bs" && !v)) {
-        o.e(`dd: invalid number: ‘${kv[k]}’`);
-        return o.r();
-      }
-    const device = /^\/dev\/(zero|urandom|random)$/.exec(kv.if || "");
-    let src = null;
-    if (!device && kv.if) {
-      const p = ctx.resolve(kv.if);
-      const no = !ctx.vfs.exists(p) ? "No such file or directory" : !ctx.shell.canRead(p) ? "Permission denied" : "";
-      if (no) {
-        o.e(`dd: failed to open '${kv.if}': ${no}`);
-        return o.r();
-      }
-      src = ctx.vfs.read(p) || "";
-    } else if (!device) src = ctx.stdin;
-    const whole = device ? Infinity : src === "" && kv.if ? ctx.vfs.size(ctx.resolve(kv.if)) : src.length;
-    // a device without count= never ends: Ctrl+C after about two seconds
-    const stopped = device && count === Infinity;
-    const bytes = stopped ? Math.round(2.1e9 / bs) * bs : Math.min(Math.max(0, whole - skip * bs), count * bs);
-    let text = src === null ? "" : src.slice(skip * bs, skip * bs + bytes);
-    if (kv.of && kv.of !== "/dev/null") {
-      const p = ctx.resolve(kv.of);
-      if (!ctx.shell.canWrite(p)) {
-        o.e(`dd: failed to open '${kv.of}': Permission denied`);
-        return o.r();
-      }
-      if (ctx.host && bytes > ctx.host.diskGiB * 1024 ** 3 - ctx.host.diskUsedBytes()) {
-        o.e(`dd: error writing '${kv.of}': No space left on device`);
-        return o.r();
-      }
-      ctx.vfs.write(p, text, Object.assign(owner(ctx), text ? {} : { size: bytes }));
-    } else if (!kv.of) {
-      if (device) {
-        text = U.device(device[0], Math.min(bytes, tty(ctx) ? 256 : 1 << 16)); // as much as a pipe needs here
-      }
-      ctx.out(text);
-    }
-    if (stopped) ctx.err("^C");
-    const secs = Math.max(0.0001, bytes / 1.2e9);
-    // 5.2 MB: one decimal below 10, as dd rounds it
-    const say = (n, base, units) => {
-      let i = 0;
-      for (; n >= base && i < units.length - 1; i++) n /= base;
-      return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
-    };
-    const si = ["B", "kB", "MB", "GB", "TB"];
-    const sizes = [];
-    if (bytes >= 1000) sizes.push(say(bytes, 1000, si));
-    if (bytes >= 1024) sizes.push(say(bytes, 1024, ["B", "KiB", "MiB", "GiB", "TiB"]));
-    const records = `${Math.floor(bytes / bs)}+${bytes % bs ? 1 : 0} records`;
-    if (kv.status !== "none")
-      o.e(
-        `${records} in\n${records} out${kv.status === "noxfer" ? "" : `\n${bytes} byte${bytes === 1 ? "" : "s"}${sizes.length ? ` (${sizes.join(", ")})` : ""} copied, ${Number(secs.toPrecision(secs < 1 ? 6 : 5))} s, ${say(bytes / secs, 1000, si)}/s`}`,
-        stopped ? 130 : 0,
-      );
     ctx.world.reconcile();
     return o.r();
   };
@@ -485,7 +443,7 @@
   /** The text of a file (or of the input for "-") as {text}, or {why}: the reason why it cannot be read. */
   function textOf(ctx, name, want) {
     if (name === "-" && ctx.io.stdin && ctx.io.stdin.shut) return { why: "Bad file descriptor" };
-    if (name === "-") return { text: ctx.stdin };
+    if (name === "-" || STDIN.test(name)) return { text: ctx.stdin };
     const { vfs: fs } = ctx;
     const p = ctx.resolve(name);
     if (!fs.exists(p) || (/.\/$/.test(name) && !fs.isDir(p))) return { why: IG.whyLost(ctx, name) };
@@ -722,6 +680,11 @@
     const show = asked.length ? asked : ["l", "w", "c"];
     const { vfs: fs } = ctx;
     const node = (name) => (name === "-" ? null : fs.node(ctx.resolve(name)));
+    /** The size of a disk: wc -c < /dev/nvme1n1 */
+    const disk = (name) => {
+      const path = name === "-" ? ctx.io.stdin && ctx.io.stdin.file : ctx.resolve(name);
+      return path && fs === ctx.host.vfs ? IG.device.size(ctx.host, path) : null;
+    };
     // as wide as the sizes of all files together need; what has no size takes seven places
     let width = 1;
     if (names.length > 1 || show.length > 1) {
@@ -749,7 +712,7 @@
         l: (text.match(/\n/g) || []).length,
         w: (text.match(/\S+/g) || []).filter((x) => /[^\x00-\x1f\x7f]/.test(x)).length,
         m: [...text].length,
-        c: n && n.size !== undefined ? n.size : U.byteLength(text),
+        c: disk(name) ?? (n && n.size !== undefined ? n.size : U.byteLength(text)),
         L: lines(text).reduce((most, l) => Math.max(most, across(l)), 0),
       };
       row(v, pos.length || f["files0-from"] !== undefined ? (name.includes("\n") ? plainly(ctx, name) : name) : "");
@@ -768,8 +731,13 @@
     }
     let code = 0;
     const files = [];
+    const screens = [];
     for (const t of pos) {
       if (t === "/dev/null") continue;
+      if (/^\/dev\/(std(out|err)|tty)$/.test(t)) {
+        screens.push(t);
+        continue;
+      }
       const p = ctx.resolve(t);
       const why = cannotWrite(ctx, p);
       if (why) {
@@ -779,8 +747,16 @@
     }
     const data = ctx.stdin;
     if (!ctx.io.echoed) ctx.out(data);
-    for (const p of files)
+    for (const t of screens) (t === "/dev/stderr" ? ctx.err : ctx.out)(data);
+    for (const p of files) {
+      if ((ctx.vfs.node(p) || {}).dev) {
+        const no = data && IG.device.write(ctx.vfs === ctx.host.vfs ? ctx.host : null, p, U.byteLength(data));
+        if (no) ctx.err(no.hint ? `${no.hint}\n` : `tee: ${p}: ${no.why}\n`);
+        if (no) code = 1;
+        continue;
+      }
       ctx.vfs.write(p, data, Object.assign(ctx.vfs.exists(p) ? {} : owner(ctx), { append: !!(f.a || f.append) }));
+    }
     ctx.world.reconcile();
     return { stdout: "", stderr: "", code };
   };
@@ -1048,10 +1024,7 @@
     const f = new Set(argv.join("").replace(/-/g, "").split(""));
     if (argv.includes("--all")) f.add("a");
     const { name } = h;
-    const ver =
-      h.os === "rhel"
-        ? "#1 SMP PREEMPT_DYNAMIC Thu Apr 11 11:46:32 EDT 2024"
-        : "#72-Ubuntu SMP Fri Aug 30 13:43:12 UTC 2024";
+    const ver = h.kernelBuild;
     if (f.has("a")) return `Linux ${name} ${kernel} ${ver} x86_64 x86_64 x86_64 GNU/Linux`;
     const parts = [];
     if (f.has("s") || f.size === 0) parts.push("Linux");

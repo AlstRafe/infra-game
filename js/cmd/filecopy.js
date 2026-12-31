@@ -232,6 +232,20 @@
       if (kept("mode") && n.acl) copy.acl = IG.util.clone(n.acl);
       if ((keeps.has("all") || keeps.has("context")) && n.secon) copy.secon = n.secon;
     };
+    /** A disk as the source or the target: why it does not fit, or null. */
+    const devices = (n, from, old, at, made) => {
+      const own = fs === h.vfs ? h : null;
+      const bytes = n.block ? IG.device.size(own, from) || 0 : fs.fileSize(n);
+      if (old && old.dev) {
+        const step = IG.device.write(own, at, bytes);
+        if (!step && n.block) IG.device.copy(own, from, at);
+        return step && (step.why || step.hint);
+      }
+      const place = IG.storageFor(h, at);
+      const room = Math.floor(place.avail ?? place.size - place.used);
+      fs.write(at, "", { ...(old ? {} : made()), size: Math.min(bytes, room) });
+      return bytes > room ? "No space left on device" : null;
+    };
     function* one({ from, shown, to, name }, first) {
       if (!h.traversable(user, from)) return no(`cannot stat ${q(shown)}: Permission denied`);
       const seen = fs.lnode(from);
@@ -308,7 +322,10 @@
         if (!shown.startsWith("/") && VFS.parent(at) !== ctx.cwd) return no(`${name}: can make relative symbolic links only in current directory`); // prettier-ignore
         fs.symlink(shown, at, { owner: user, group: ctx.group });
       } else if (n.type === "l") fs.symlink(n.target, at, { owner: user, group: ctx.group });
-      else if (old) {
+      else if ((old && old.dev) || n.block) {
+        const why = devices(n, from, old, at, () => like(n, false));
+        if (why) return no(`error writing ${q(name)}: ${why}`);
+      } else if (old) {
         old.content = f["attributes-only"] ? old.content : n.content;
         old.size = f["attributes-only"] ? old.size : n.size;
         old.mtime = kept("timestamps") ? n.mtime : ctx.world.now();

@@ -901,10 +901,7 @@
       return { stdout: "", stderr: "dmesg: read kernel buffer failed: Operation not permitted\n", code: 1 };
     /** @type {any[]} */
     const base = [
-      [
-        0.0,
-        `Linux version ${h.kernel} (buildd@lcy02-amd64-001) (x86_64-linux-gnu-gcc-12 (Ubuntu 12.3.0-1ubuntu1~22.04) 12.3.0) #72-Ubuntu SMP`,
-      ],
+      [0.0, h.kernelVersion()],
       [
         0.0,
         `Command line: BOOT_IMAGE=/boot/vmlinuz-${h.kernel} root=PARTUUID=8d6b5a4e-01 ro console=tty1 console=ttyS0 nvme_core.io_timeout=4294967295 panic=-1`,
@@ -2076,7 +2073,29 @@
     "nodejs": ["libc-ares2", "libnode72", "nodejs-doc"],
     "golang-go": ["golang-1.18-go", "golang-1.18-src", "golang-src"],
   };
-  function aptInstall(ctx, list, yes, rhel) {
+  /** apt asks before it takes more than it was told to: Enter means yes, the end of the input means no. */
+  function* goesOn(ctx, plan, yes) {
+    ctx.out(plan);
+    if (yes) return true;
+    const typed = yield* ctx.ask("Do you want to continue? [Y/n] ");
+    const sure = typeof typed === "string" && /^(y|$)/i.test(typed.trim());
+    if (!sure) ctx.out("Abort.\n");
+    return sure;
+  }
+  IG.aptGoesOn = goesOn;
+  /** dnf always asks, and again after anything that is neither yes nor no. */
+  function* isOk(ctx, plan, yes) {
+    ctx.out(plan);
+    for (;;) {
+      const typed = yes ? "y" : yield* ctx.ask("Is this ok [y/N]: ");
+      const said = typeof typed === "string" ? typed.trim().toLowerCase() : "n";
+      if (/^(y|yes)$/.test(said)) return true;
+      if (!/^(n|no|)$/.test(said)) continue;
+      ctx.out("Operation aborted.\n");
+      return false;
+    }
+  }
+  function* aptInstall(ctx, list, yes, rhel) {
     // npm needs the program that runs it; some names stand for others
     const names = [
       ...new Set(list.flatMap((n) => (L.BRINGS[n] && ctx.host.os !== "rhel" ? L.BRINGS[n].concat(n) : [n]))),
@@ -2106,17 +2125,8 @@
         return o.r();
       }
       const deps = fresh.flatMap((n) => DEPS[n] || []);
-      o.o(
-        `Last metadata expiration check: 0:12:44 ago on ${IG.strftime("%a %d %b %Y %T %p UTC", ctx.world.now())}.\nDependencies resolved.\n${"=".repeat(80)}\n Package          Architecture   Version              Repository                Size\n${"=".repeat(80)}\nInstalling:\n${fresh.map((n) => ` ${n.padEnd(16)} x86_64         ${L.versionOf(n, h.os).slice(0, 20).padEnd(20)} rhel-9-for-x86_64-appstream-rpms  412 k`).join("\n")}\n${deps.length ? "Installing dependencies:\n" + deps.map((n) => ` ${n.padEnd(16)} x86_64         1.0-1.el9            rhel-9-for-x86_64-appstream-rpms   88 k`).join("\n") + "\n" : ""}\nTransaction Summary\n${"=".repeat(80)}\nInstall  ${fresh.length + deps.length} Package${fresh.length + deps.length > 1 ? "s" : ""}\n\nTotal download size: 1.2 M\nInstalled size: 3.4 M\n`,
-      );
-      if (!yes) {
-        o.o("Is this ok [y/N]: ");
-        if (!/^y/i.test(ctx.stdin.trim())) {
-          o.o("Operation aborted.\n");
-          o.code = 1;
-          return o.r();
-        }
-      }
+      const plan = `Last metadata expiration check: 0:12:44 ago on ${IG.strftime("%a %d %b %Y %T %p UTC", ctx.world.now())}.\nDependencies resolved.\n${"=".repeat(80)}\n Package          Architecture   Version              Repository                Size\n${"=".repeat(80)}\nInstalling:\n${fresh.map((n) => ` ${n.padEnd(16)} x86_64         ${L.versionOf(n, h.os).slice(0, 20).padEnd(20)} rhel-9-for-x86_64-appstream-rpms  412 k`).join("\n")}\n${deps.length ? "Installing dependencies:\n" + deps.map((n) => ` ${n.padEnd(16)} x86_64         1.0-1.el9            rhel-9-for-x86_64-appstream-rpms   88 k`).join("\n") + "\n" : ""}\nTransaction Summary\n${"=".repeat(80)}\nInstall  ${fresh.length + deps.length} Package${fresh.length + deps.length > 1 ? "s" : ""}\n\nTotal download size: 1.2 M\nInstalled size: 3.4 M\n`;
+      if (!(yield* isOk(ctx, plan, yes))) return 1;
       o.o(
         `Downloading Packages:\nRunning transaction check\nTransaction check succeeded.\nRunning transaction test\nTransaction test succeeded.\nRunning transaction\n${fresh.map((n, i) => `  Installing       : ${n}  ${i + 1}/${fresh.length}`).join("\n")}\n\nInstalled:\n  ${fresh.join(" ")}\n\nComplete!\n`,
       );
@@ -2129,20 +2139,8 @@
       }
       const deps = fresh.flatMap((n) => DEPS[n] || []);
       const all = deps.concat(fresh);
-      o.o(
-        `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n${deps.length ? `The following additional packages will be installed:\n  ${deps.join(" ")}\n` : ""}The following NEW packages will be installed:\n  ${all.join(" ")}\n0 upgraded, ${all.length} newly installed, 0 to remove and 14 not upgraded.\nNeed to get ${(all.reduce((t, n) => t + 100 + (U.hash(n) % 900), 0) / 1000).toFixed(1)} MB of archives.\nAfter this operation, ${(all.length * 1.2).toFixed(1)} MB of additional disk space will be used.\n`,
-      );
-      if (deps.length && !yes) {
-        o.o("Do you want to continue? [Y/n] ");
-        const ans = ctx.stdin.trim();
-        if ((ans && !/^y/i.test(ans)) || (!ans && !ctx.hasStdin)) {
-          o.o("Abort.\n");
-          o.code = 1;
-          if (!ctx.hasStdin)
-            o.e(IG.t("ℹ 確認プロンプトに応答できないため中断しました。apt install -y で自動承認できます。"), 1);
-          return o.r();
-        }
-      }
+      const plan = `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n${deps.length ? `The following additional packages will be installed:\n  ${deps.join(" ")}\n` : ""}The following NEW packages will be installed:\n  ${all.join(" ")}\n0 upgraded, ${all.length} newly installed, 0 to remove and 14 not upgraded.\nNeed to get ${(all.reduce((t, n) => t + 100 + (U.hash(n) % 900), 0) / 1000).toFixed(1)} MB of archives.\nAfter this operation, ${(all.length * 1.2).toFixed(1)} MB of additional disk space will be used.\n`;
+      if (!(yield* goesOn(ctx, plan, yes || !deps.length))) return 1;
       o.o(
         all
           .map(
@@ -2203,7 +2201,7 @@
     ctx.world.reconcile();
     return o.r();
   }
-  function aptRemove(ctx, names, purge, rhel) {
+  function* aptRemove(ctx, names, purge, rhel, yes) {
     const h = ctx.host;
     const o = out();
     const essential = [
@@ -2248,10 +2246,26 @@
       );
       return o.r();
     }
+    const size = present.reduce((t, n) => t + 200 + (U.hash(n) % 3000), 0);
+    const line = "=".repeat(80);
+    const row = (n) =>
+      ` ${n.padEnd(16)} x86_64         ${L.versionOf(n, h.os).slice(0, 20).padEnd(20)} @rhel-9-for-x86_64-appstream-rpms ${String(200 + (U.hash(n) % 3000)).padStart(5)} k\n`;
+    const agreed = rhel
+      ? yield* isOk(
+          ctx,
+          `Dependencies resolved.\n${line}\n Package          Architecture   Version              Repository                Size\n${line}\nRemoving:\n${present.map(row).join("")}\nTransaction Summary\n${line}\nRemove  ${present.length} Package${present.length > 1 ? "s" : ""}\n\nFreed space: ${size < 1000 ? `${size} k` : `${(size / 1000).toFixed(1)} M`}\n`,
+          yes,
+        )
+      : yield* goesOn(
+          ctx,
+          `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nThe following packages will be REMOVED:\n  ${present.map((n) => n + (purge ? "*" : "")).join(" ")}\n0 upgraded, 0 newly installed, ${present.length} to remove and 14 not upgraded.\nAfter this operation, ${size < 10000 ? `${size} kB` : `${(size / 1000).toFixed(1)} MB`} disk space will be freed.\n`,
+          yes,
+        );
+    if (!agreed) return 1;
     o.o(
       rhel
-        ? `Dependencies resolved.\nRemoving:\n ${present.join("\n ")}\n\nRemoved:\n  ${present.join(" ")}\n\nComplete!\n`
-        : `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nThe following packages will be REMOVED:\n  ${present.map((n) => n + (purge ? "*" : "")).join(" ")}\n0 upgraded, 0 newly installed, ${present.length} to remove and 14 not upgraded.\n${present.map((n) => `Removing ${n} (${L.versionOf(n, h.os)}) ...`).join("\n")}\n${purge ? present.map((n) => `Purging configuration files for ${n} (${L.versionOf(n, h.os)}) ...`).join("\n") + "\n" : ""}`,
+        ? `Running transaction check\nTransaction check succeeded.\nRunning transaction test\nTransaction test succeeded.\nRunning transaction\n${present.map((n, k) => `  Erasing          : ${n}-${L.versionOf(n, h.os)}.x86_64`.padEnd(74) + `${k + 1}/${present.length}\n`).join("")}\nRemoved:\n  ${present.map((n) => `${n}-${L.versionOf(n, h.os)}.x86_64`).join(" ")}\n\nComplete!\n`
+        : `${present.map((n) => `Removing ${n} (${L.versionOf(n, h.os)}) ...`).join("\n")}\n${purge ? present.map((n) => `Purging configuration files for ${n} (${L.versionOf(n, h.os)}) ...`).join("\n") + "\n" : ""}`,
     );
     for (const n of present) {
       h.pkgs.delete(n);
@@ -2270,14 +2284,16 @@
   }
   /** apt-get -qq: only what dpkg says is left. */
   const DPKG = /^(Selecting|\(Reading|Preparing to|Unpacking|Setting up|Processing|Removing|Purging) /;
-  const quietly = (run) => (argv, ctx) => {
-    const r = run(argv, ctx);
-    if (!argv.some((a) => /^-[a-z]*qq|^-q=[2-9]/.test(a))) return r;
-    const { stdout, stderr, code } = typeof r === "string" ? { stdout: r, stderr: "", code: 0 } : r;
-    const left = stdout.split("\n").filter((l) => DPKG.test(l));
-    return { stdout: left.map((l) => l + "\n").join(""), stderr, code };
-  };
-  C.apt = quietly((argv, ctx) => {
+  const quietly = (run) =>
+    function* (argv, ctx) {
+      if (!argv.some((a) => /^-[a-z]*qq|^-q=[2-9]/.test(a))) return yield* run(argv, ctx);
+      let said = "";
+      const r = yield* run(["-y", ...argv], { ...ctx, out: (text) => (said += text) }); // -qq means -y too
+      const { stdout, stderr, code } = IG.shellNorm(r);
+      const left = (said + stdout).split("\n").filter((l) => DPKG.test(l));
+      return { stdout: left.map((l) => l + "\n").join(""), stderr, code };
+    };
+  C.apt = quietly(function* (argv, ctx) {
     const h = ctx.host;
     if (h.os === "rhel")
       return {
@@ -2293,7 +2309,7 @@
       code: 100,
     };
     const yes = f.y || f.yes || f["assume-yes"];
-    const inside = ctx.inside && IG.aptInside(ctx, verb || "", pkgs, yes);
+    const inside = ctx.inside && (yield* IG.aptInside(ctx, verb || "", pkgs, yes));
     if (inside) return inside;
     if (ctx.name === "apt" && !(ctx.io.fd[1] && ctx.io.fd[1].term) && /^(list|search|show|policy)$/.test(verb))
       ctx.err("\nWARNING: apt does not have a stable CLI interface. Use with caution in scripts.\n\n");
@@ -2312,12 +2328,20 @@
       case "full-upgrade":
       case "dist-upgrade":
         if (!root(ctx)) return lockErr;
-        return `Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nCalculating upgrade... Done\nThe following packages will be upgraded:\n  curl libcurl4 openssl libssl3 ...\n14 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n${yes ? IG.t("ℹ シミュレータではパッケージの実バージョンは変化しません。") : "Do you want to continue? [Y/n] Abort."}`;
+        if (
+          !(yield* goesOn(
+            ctx,
+            "Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nCalculating upgrade... Done\nThe following packages will be upgraded:\n  curl libcurl4 openssl libssl3 ...\n14 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nNeed to get 12.4 MB of archives.\nAfter this operation, 41.0 kB of additional disk space will be used.\n",
+            yes,
+          ))
+        )
+          return 1;
+        return IG.t("ℹ シミュレータではパッケージの実バージョンは変化しません。");
       case "install":
       case "reinstall":
         if (!pkgs.length) return "0 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.";
         if (!root(ctx)) return lockErr;
-        return aptInstall(
+        return yield* aptInstall(
           ctx,
           pkgs.map((p) => p.replace(/=.*$/, "")),
           yes,
@@ -2329,7 +2353,7 @@
         if (!root(ctx)) return lockErr;
         if (verb === "autoremove")
           return "Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n0 upgraded, 0 newly installed, 0 to remove and 14 not upgraded.";
-        return aptRemove(ctx, pkgs, verb === "purge" || f.purge, false);
+        return yield* aptRemove(ctx, pkgs, verb === "purge" || f.purge, false, yes);
       case "list": {
         if (f.upgradable)
           return "Listing... Done\ncurl/jammy-updates 7.81.0-1ubuntu1.18 amd64 [upgradable from: 7.81.0-1ubuntu1.17]\nopenssl/jammy-updates 3.0.2-0ubuntu1.18 amd64 [upgradable from: 3.0.2-0ubuntu1.17]";
@@ -2382,7 +2406,7 @@
     }
   });
   C["apt-get"] = (argv, ctx) => C.apt(argv, Object.assign({}, ctx, { name: "apt-get" }));
-  C["apt-cache"] = (argv, ctx) => {
+  C["apt-cache"] = function* (argv, ctx) {
     if (!argv.length)
       return {
         stdout: "",
@@ -2390,7 +2414,7 @@
           "apt 2.4.13 (amd64)\nUsage: apt-cache [options] command\n       apt-cache [options] show pkg1 [pkg2 ...]\n",
         code: 1,
       };
-    return C.apt(
+    return yield* C.apt(
       argv[0] === "search" || argv[0] === "show" || argv[0] === "policy" ? argv : ["show"].concat(argv),
       ctx,
     );
@@ -2456,7 +2480,7 @@
       code: 2,
     };
   };
-  C.dnf = (argv, ctx) => {
+  C.dnf = function* (argv, ctx) {
     const h = ctx.host;
     if (h.os !== "rhel")
       return {
@@ -2477,11 +2501,11 @@
       case "install":
       case "reinstall":
         if (!root(ctx)) return nonroot;
-        return aptInstall(ctx, pkgs, f.y || f.assumeyes, true);
+        return yield* aptInstall(ctx, pkgs, f.y || f.assumeyes, true);
       case "remove":
       case "erase":
         if (!root(ctx)) return nonroot;
-        return aptRemove(ctx, pkgs, false, true);
+        return yield* aptRemove(ctx, pkgs, false, true, f.y || f.assumeyes);
       case "update":
       case "upgrade":
         if (!root(ctx)) return nonroot;

@@ -1,0 +1,2170 @@
+# parted and fdisk: as on Rocky Linux 9
+@ rhel 10 10
+
+## fdisk dos
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x71b44e41.
+[Command (m for help): ]
+$ m
+
+Help:
+
+  DOS (MBR)
+   a   toggle a bootable flag
+   b   edit nested BSD disklabel
+   c   toggle the dos compatibility flag
+
+  Generic
+   d   delete a partition
+   F   list free unpartitioned space
+   l   list known partition types
+   n   add a new partition
+   p   print the partition table
+   t   change a partition type
+   v   verify the partition table
+   i   print information about a partition
+
+  Misc
+   m   print this menu
+   u   change display/entry units
+   x   extra functionality (experts only)
+
+  Script
+   I   load disk layout from sfdisk script file
+   O   dump disk layout to sfdisk script file
+
+  Save & Exit
+   w   write table to disk and exit
+   q   quit without saving changes
+
+  Create a new label
+   g   create a new empty GPT partition table
+   G   create a new empty SGI (IRIX) partition table
+   o   create a new empty DOS partition table
+   s   create a new empty Sun partition table
+
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+$ n
+Partition type
+   p   primary (0 primary, 0 extended, 4 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$
+
+Using default response p.
+[Partition number (1-4, default 1): ]
+$
+[First sector (2048-20971519, default 2048): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-20971519, default 20971519): ]
+$ +2G
+
+Created a new partition 1 of type 'Linux' and of size 2 GiB.
+[Command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot Start     End Sectors Size Id Type
+/dev/nvme1n1p1       2048 4196351 4194304   2G 83 Linux
+$ n
+Partition type
+   p   primary (1 primary, 0 extended, 3 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$ p
+[Partition number (2-4, default 2): ]
+$ 9
+Value out of range.
+$ 2
+[First sector (4196352-20971519, default 4196352): ]
+$ 9999999999
+Value out of range.
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (4196352-20971519, default 20971519): ]
+$ +1G
+
+Created a new partition 2 of type 'Linux' and of size 1 GiB.
+[Command (m for help): ]
+$ n
+Partition type
+   p   primary (2 primary, 0 extended, 2 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$ e
+[Partition number (3,4, default 3): ]
+$
+[First sector (6293504-20971519, default 6293504): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (6293504-20971519, default 20971519): ]
+$
+
+Created a new partition 3 of type 'Extended' and of size 7 GiB.
+[Command (m for help): ]
+$ n
+All space for primary partitions is in use.
+Adding logical partition 5
+[First sector (6295552-20971519, default 6295552): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (6295552-20971519, default 20971519): ]
+$ +500M
+
+Created a new partition 5 of type 'Linux' and of size 500 MiB.
+[Command (m for help): ]
+$ n
+All space for primary partitions is in use.
+Adding logical partition 6
+[First sector (7321600-20971519, default 7321600): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (7321600-20971519, default 20971519): ]
+$ +500M
+
+Created a new partition 6 of type 'Linux' and of size 500 MiB.
+[Command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot   Start      End  Sectors Size Id Type
+/dev/nvme1n1p1         2048  4196351  4194304   2G 83 Linux
+/dev/nvme1n1p2      4196352  6293503  2097152   1G 83 Linux
+/dev/nvme1n1p3      6293504 20971519 14678016   7G  5 Extended
+/dev/nvme1n1p5      6295552  7319551  1024000 500M 83 Linux
+/dev/nvme1n1p6      7321600  8345599  1024000 500M 83 Linux
+$ t
+[Partition number (1-3,5,6, default 6): ]
+$ 5
+[Hex code or alias (type L to list all): ]
+$ 82
+
+Changed type of partition 'Linux' to 'Linux swap / Solaris'.
+[Command (m for help): ]
+$ t
+[Partition number (1-3,5,6, default 6): ]
+$ 9
+Value out of range.
+$ 1
+[Hex code or alias (type L to list all): ]
+$ zz
+Type 0 means free space to many systems. Having partitions of type 0 is probably unwise.
+
+Changed type of partition 'Linux' to 'unknown'.
+[Command (m for help): ]
+$ 8e
+8: unknown command
+$ a
+[Partition number (1-3,5,6, default 6): ]
+$ 1
+
+The bootable flag on partition 1 is enabled now.
+[Command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot   Start      End  Sectors Size Id Type
+/dev/nvme1n1p1 *       2048  4196351  4194304   2G  0 Empty
+/dev/nvme1n1p2      4196352  6293503  2097152   1G 83 Linux
+/dev/nvme1n1p3      6293504 20971519 14678016   7G  5 Extended
+/dev/nvme1n1p5      6295552  7319551  1024000 500M 82 Linux swap / Solaris
+/dev/nvme1n1p6      7321600  8345599  1024000 500M 83 Linux
+$ i
+[Partition number (1-3,5,6, default 6): ]
+$ 1
+
+         Device: /dev/nvme1n1p1
+           Boot: *
+          Start: 2048
+            End: 4196351
+        Sectors: 4194304
+      Cylinders: 2049
+           Size: 2G
+             Id: 0
+           Type: Empty
+    Start-C/H/S: 1/0/1
+      End-C/H/S: 1023/63/32
+          Attrs: 80
+[Command (m for help): ]
+$ F
+Unpartitioned space /dev/nvme1n1: 6.02 GiB, 6463422464 bytes, 12623872 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+
+  Start      End  Sectors Size
+8347648 20971519 12623872   6G
+$ v
+No errors detected.
+Remaining 12630014 unallocated 512-byte sectors.
+$ d
+[Partition number (1-3,5,6, default 6): ]
+$ 9
+Value out of range.
+$ d
+Value out of range.
+$ 5
+
+Partition 5 has been deleted.
+[Command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot   Start      End  Sectors Size Id Type
+/dev/nvme1n1p1 *       2048  4196351  4194304   2G  0 Empty
+/dev/nvme1n1p2      4196352  6293503  2097152   1G 83 Linux
+/dev/nvme1n1p3      6293504 20971519 14678016   7G  5 Extended
+/dev/nvme1n1p5      7321600  8345599  1024000 500M 83 Linux
+$ u
+Changing display/entry units to cylinders (DEPRECATED!).
+$ c
+DOS Compatibility flag is set (DEPRECATED!)
+$ w
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+$ fdisk -l /dev/nvme1n1; echo "code $?"
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot   Start      End  Sectors Size Id Type
+/dev/nvme1n1p1 *       2048  4196351  4194304   2G  0 Empty
+/dev/nvme1n1p2      4196352  6293503  2097152   1G 83 Linux
+/dev/nvme1n1p3      6293504 20971519 14678016   7G  5 Extended
+/dev/nvme1n1p5      7321600  8345599  1024000 500M 83 Linux
+code 0
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+[Command (m for help): ]
+$ q
+[[root@web1 /]#]
+
+## fdisk gpt
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x71b44e41.
+[Command (m for help): ]
+$ g
+Created a new GPT disklabel (GUID: 212FCB93-0473-400E-A7EA-A91EA318129E).
+$ n
+[Partition number (1-128, default 1): ]
+$
+[First sector (2048-20971486, default 2048): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-20971486, default 20971486): ]
+$ +1G
+
+Created a new partition 1 of type 'Linux filesystem' and of size 1 GiB.
+[Command (m for help): ]
+$ n
+[Partition number (2-128, default 2): ]
+$ 5
+[First sector (2099200-20971486, default 2099200): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2099200-20971486, default 20971486): ]
+$ +100
+
+Created a new partition 5 of type 'Linux filesystem' and of size 50.5 KiB.
+[Command (m for help): ]
+$ n
+[Partition number (2-4,6-128, default 2): ]
+$
+[First sector (2099301-20971486, default 2101248): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2101248-20971486, default 20971486): ]
+$ -1G
+
+Created a new partition 2 of type 'Linux filesystem' and of size 8 GiB.
+[Command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device           Start      End  Sectors  Size Type
+/dev/nvme1n1p1    2048  2099199  2097152    1G Linux filesystem
+/dev/nvme1n1p2 2101248 18874367 16773120    8G Linux filesystem
+/dev/nvme1n1p5 2099200  2099300      101 50.5K Linux filesystem
+
+Partition table entries are not in disk order.
+$ t
+[Partition number (1,2,5, default 5): ]
+$ 1
+[Partition type or alias (type L to list all): ]
+$ swap
+
+Changed type of partition 'Linux filesystem' to 'Linux swap'.
+[Command (m for help): ]
+$ t
+[Partition number (1,2,5, default 5): ]
+$ 2
+[Partition type or alias (type L to list all): ]
+$ lvm
+
+Changed type of partition 'Linux filesystem' to 'Linux LVM'.
+[Command (m for help): ]
+$ t
+[Partition number (1,2,5, default 5): ]
+$ 2
+[Partition type or alias (type L to list all): ]
+$ zz
+
+Type of partition 2 is unchanged: Linux LVM.
+[Command (m for help): ]
+$
+
+$ p
+
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device           Start      End  Sectors  Size Type
+/dev/nvme1n1p1    2048  2099199  2097152    1G Linux swap
+/dev/nvme1n1p2 2101248 18874367 16773120    8G Linux LVM
+/dev/nvme1n1p5 2099200  2099300      101 50.5K Linux filesystem
+
+Partition table entries are not in disk order.
+$ i
+[Partition number (1,2,5, default 5): ]
+$ 2
+
+         Device: /dev/nvme1n1p2
+          Start: 2101248
+            End: 18874367
+        Sectors: 16773120
+           Size: 8G
+           Type: Linux LVM
+      Type-UUID: E6D6D379-F507-44C2-A23C-238F2A3DF928
+           UUID: 0F05C6BD-F3EC-40DE-A4A4-AC3E3EE76885
+[Command (m for help): ]
+$ v
+No errors detected.
+Header version: 1.0
+Using 3 out of 128 partitions.
+A total of 2099066 free sectors is available in 2 segments (the largest is 1024 MiB).
+$ F
+Unpartitioned space /dev/nvme1n1: 1023.98 MiB, 1073724928 bytes, 2097119 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+
+   Start      End Sectors  Size
+18874368 20971486 2097119 1024M
+$ x
+[Expert command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+First LBA: 2048
+Last LBA: 20971486
+Alternative LBA: 20971519
+Partition entries LBA: 2
+Allocated partition entries: 128
+
+Device           Start      End  Sectors Type-UUID                            UUID                                 Name Attrs
+/dev/nvme1n1p1    2048  2099199  2097152 0657FD6D-A4AB-43C4-84E5-0933C84B4F4F E9469FC9-74F9-4494-A7A2-AF3A6FA35589
+/dev/nvme1n1p2 2101248 18874367 16773120 E6D6D379-F507-44C2-A23C-238F2A3DF928 0F05C6BD-F3EC-40DE-A4A4-AC3E3EE76885
+/dev/nvme1n1p5 2099200  2099300      101 0FC63DAF-8483-4772-8E79-3D69D8477DE4 26293F15-0463-4A10-A515-0FDD7A339862
+
+Partition table entries are not in disk order.
+$ r
+[Command (m for help): ]
+$ n
+[Partition number (3,4,6-128, default 3): ]
+$
+[First sector (2099301-20971486, default 18874368): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (18874368-20971486, default 20971486): ]
+$
+
+Created a new partition 3 of type 'Linux filesystem' and of size 1024 MiB.
+[Command (m for help): ]
+$ n
+[Partition number (4,6-128, default 4): ]
+$
+[First sector (2099301-2101247, default 2099301): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2099301-2101247, default 2101247): ]
+$
+
+Created a new partition 4 of type 'Linux filesystem' and of size 973.5 KiB.
+[Command (m for help): ]
+$ d
+[Partition number (1-5, default 5): ]
+$
+
+Partition 5 has been deleted.
+[Command (m for help): ]
+$ d
+[Partition number (1-4, default 4): ]
+$ 1
+
+Partition 1 has been deleted.
+[Command (m for help): ]
+$ w
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+$ fdisk -l /dev/nvme1n1
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device            Start      End  Sectors   Size Type
+/dev/nvme1n1p2  2101248 18874367 16773120     8G Linux LVM
+/dev/nvme1n1p3 18874368 20971486  2097119  1024M Linux filesystem
+/dev/nvme1n1p4  2099301  2101247     1947 973.5K Linux filesystem
+
+Partition table entries are not in disk order.
+
+## fdisk wrong
+$ fdisk /nosuch; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+fdisk: cannot open /nosuch: No such file or directory
+code 1
+$ fdisk; echo "code $?"
+fdisk: bad usage
+Try 'fdisk --help' for more information.
+code 1
+$ fdisk /dev/nvme1n1; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x71b44e41.
+[Command (m for help): ]
+$ foo
+f: unknown command
+$ zz
+z: unknown command
+$
+
+$ ^D
+[All unwritten changes will be lost, do you really want to quit? ]
+$ fdisk /dev/nvme1n1; echo "code $?"
+
+code 0
+[[root@web1 /]#]
+$ n
+bash: n: command not found
+$ ^C
+$
+$ q
+bash: q: command not found
+$ fdisk /dev/nvme1n1; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x3104922f.
+[Command (m for help): ]
+$ ^C
+[All unwritten changes will be lost, do you really want to quit? ]
+$ y
+
+code 0
+[[root@web1 /]#]
+$ fdisk /dev/nvme1n1 < /dev/null; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0xa5be8633.
+
+Command (m for help):
+code 0
+$ printf 'n\n\n\n\n+1G\nw\n' | fdisk /dev/nvme1n1; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0xa84b6c6f.
+
+Command (m for help): Partition type
+   p   primary (0 primary, 0 extended, 4 free)
+   e   extended (container for logical partitions)
+Select (default p):
+Using default response p.
+Partition number (1-4, default 1): First sector (2048-20971519, default 2048): Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-20971519, default 20971519):
+Created a new partition 1 of type 'Linux' and of size 1 GiB.
+
+Command (m for help): The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+
+code 0
+$ printf 'n\n\n\n\n' | fdisk /dev/nvme1n1; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+
+Command (m for help): Partition type
+   p   primary (1 primary, 0 extended, 3 free)
+   e   extended (container for logical partitions)
+Select (default p):
+Using default response p.
+Partition number (2-4, default 2): First sector (2099200-20971519, default 2099200): Last sector, +/-sectors or +/-size{K,M,G,T,P} (2099200-20971519, default 20971519):
+Command (m for help):
+code 0
+$ printf 'd\nw\n' | fdisk /dev/nvme1n1; echo "code $?"
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+
+Command (m for help): Selected partition 1
+Partition 1 has been deleted.
+
+Command (m for help): The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+
+code 0
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+[Command (m for help): ]
+$ d
+No partition is defined yet!
+$ t
+No partition is defined yet!
+$ w
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+
+## fdisk signature
+$ mkfs.ext4 -q /dev/nvme1n1
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+The device contains 'ext4' signature and it will be removed by a write command. See fdisk(8) man page and --wipe option for more details.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x3104922f.
+[Command (m for help): ]
+$ o
+Created a new DOS disklabel with disk identifier 0xa5be8633.
+The device contains 'ext4' signature and it will be removed by a write command. See fdisk(8) man page and --wipe option for more details.
+$ w
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+[Command (m for help): ]
+$ n
+Partition type
+   p   primary (0 primary, 0 extended, 4 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$
+
+Using default response p.
+[Partition number (1-4, default 1): ]
+$
+[First sector (2048-20971519, default 2048): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-20971519, default 20971519): ]
+$
+
+Created a new partition 1 of type 'Linux' and of size 10 GiB.
+[Command (m for help): ]
+$ w
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+[Command (m for help): ]
+$ d
+Selected partition 1
+Partition 1 has been deleted.
+$ n
+Partition type
+   p   primary (0 primary, 0 extended, 4 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$
+
+Using default response p.
+[Partition number (1-4, default 1): ]
+$
+[First sector (2048-20971519, default 2048): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-20971519, default 20971519): ]
+$
+
+Created a new partition 1 of type 'Linux' and of size 10 GiB.
+[Command (m for help): ]
+$ y
+y: unknown command
+$ w
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+
+## parted dos2
+$ parted /dev/nvme1n1
+GNU Parted 3.5
+Using /dev/nvme1n1
+Welcome to GNU Parted! Type 'help' to view a list of commands.
+[(parted) ]
+$ mklabel msdos
+$ mkpart primary ext4 1MiB 1GiB
+$ mkpart
+[Partition type?  primary/extended? ]
+$
+$
+$ 1GiB
+parted: invalid token: 1GiB
+$ 2GiB
+parted: invalid token: 2GiB
+$ mkpart extended 2GB 100%
+parted: invalid token: mkpart
+$ mkpart logical ext4 2GB 3GB
+parted: invalid token: mkpart
+$ mkpart
+parted: invalid token: mkpart
+$ logical
+parted: invalid token: logical
+$ xfs
+parted: invalid token: xfs
+$ 3001MB
+parted: invalid token: 3001MB
+$ 4GB
+parted: invalid token: 4GB
+$ print
+parted: invalid token: print
+$ set 1 boot on
+parted: invalid token: set
+$ set 2 nosuch on
+parted: invalid token: set
+$ set 9 boot on
+parted: invalid token: set
+$ set
+parted: invalid token: set
+$ 2
+parted: invalid token: 2
+$ lvm
+parted: invalid token: lvm
+$
+$ print 1
+parted: invalid token: print
+$ print 9
+parted: invalid token: print
+$ print devices
+parted: invalid token: print
+$ print free
+parted: invalid token: print
+$ rm 9
+parted: invalid token: rm
+$ rm 5
+parted: invalid token: rm
+$ print
+parted: invalid token: print
+$ rm 2
+parted: invalid token: rm
+$ name 1 x
+parted: invalid token: name
+$ toggle 1 boot
+parted: invalid token: toggle
+$ unit s
+parted: invalid token: unit
+$ print
+parted: invalid token: print
+$ unit nosuch
+parted: invalid token: unit
+$ unit %
+parted: invalid token: unit
+$ print
+parted: invalid token: print
+$ unit GB
+parted: invalid token: unit
+$ print
+parted: invalid token: print
+$ unit B
+parted: invalid token: unit
+$ print
+parted: invalid token: print
+$ version
+parted: invalid token: version
+$ select
+parted: invalid token: select
+$
+$ help mkpart
+parted: invalid token: help
+$ help nosuch
+parted: invalid token: help
+$ help print
+parted: invalid token: help
+$ align-check
+parted: invalid token: align-check
+$ opt
+parted: invalid token: opt
+$ 1
+parted: invalid token: 1
+$ align-check minimal 1
+parted: invalid token: align-check
+$ disk_set nosuch on
+parted: invalid token: disk_set
+$ q
+parted: invalid token: q
+$ echo "code $?"
+parted: invalid token: echo
+
+## parted script
+$ parted -s /dev/nvme1n1 mkpart primary 1 2; echo "code $?"
+Error: /dev/nvme1n1: unrecognised disk label
+code 1
+$ parted -s /dev/nvme1n1 print; echo "code $?"
+Error: /dev/nvme1n1: unrecognised disk label
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 10.7GB
+Sector size (logical/physical): 512B/512B
+Partition Table: unknown
+Disk Flags:
+code 1
+$ parted -s /dev/nvme1n1 mklabel nosuch; echo "code $?"
+parted: invalid token: nosuch
+Error: Expecting a disk label type.
+code 1
+$ parted -s /dev/nvme1n1 mklabel; echo "code $?"
+Error: Expecting a disk label type.
+code 1
+$ parted -s /dev/nvme1n1 mklabel gpt; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 mkpart a ext4 0% 1GB; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 mkpart b 1GB 2GB; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 mkpart c 1.5GB 3GB; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 mkpart d 5GB 4GB; echo "code $?"
+Error: Can't have the end before the start! (start sector=9765625 length=-1953124)
+code 1
+$ parted -s /dev/nvme1n1 mkpart e 8GB 20GB; echo "code $?"
+Error: The location 20GB is outside of the device /dev/nvme1n1.
+code 1
+$ parted -s /dev/nvme1n1 mkpart f 0 1; echo "code $?"
+Warning: The resulting partition is not properly aligned for best performance: 34s % 2048s != 0s
+code 0
+$ parted -s /dev/nvme1n1 mkpart primary; echo "code $?"
+code 1
+$ parted -s /dev/nvme1n1 mkpart primary ext4; echo "code $?"
+code 1
+$ parted -s /dev/nvme1n1 mkpart primary ext4 1; echo "code $?"
+code 1
+$ parted -s /dev/nvme1n1 mkpart primary ext4 foo bar; echo "code $?"
+Error: Invalid number.
+code 1
+$ parted -s /dev/nvme1n1 mkpart linux-swap 3GB 4GB; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 mkpart x linux-swap 4GB 5GB; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 mkpart x nosuchfs 5GB 6GB; echo "code $?"
+parted: invalid token: nosuchfs
+Error: Expecting a file system type.
+code 1
+$ parted -s /dev/nvme1n1 print; echo "code $?"
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 10.7GB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start   End     Size    File system  Name        Flags
+ 4      17.4kB  1049kB  1031kB               f
+ 1      1049kB  1000MB  999MB                a
+ 2      1000MB  2000MB  999MB                b
+ 3      2000MB  3000MB  1000MB               c
+ 5      3000MB  4000MB  1000MB               linux-swap
+ 6      4000MB  5000MB  999MB                x           swap
+
+code 0
+$ parted -s /dev/nvme1n1 rm 1 rm 2 print; echo "code $?"
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 10.7GB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start   End     Size    File system  Name        Flags
+ 4      17.4kB  1049kB  1031kB               f
+ 3      2000MB  3000MB  1000MB               c
+ 5      3000MB  4000MB  1000MB               linux-swap
+ 6      4000MB  5000MB  999MB                x           swap
+
+code 0
+$ parted -s /dev/nvme1n1 rm 1; echo "code $?"
+Error: Partition doesn't exist.
+code 1
+$ parted -s /dev/nvme1n1 rm x; echo "code $?"
+Error: Partition doesn't exist.
+code 1
+$ parted -s /dev/nvme1n1 resizepart 3 3GB; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 resizepart 9 3GB; echo "code $?"
+Error: Partition doesn't exist.
+code 1
+$ parted -s /dev/nvme1n1 resizepart 3 100%; echo "code $?"
+Error: Can't have overlapping partitions.
+code 1
+$ parted -s /dev/nvme1n1 name 3 "my data"; echo "code $?"
+Usage: parted [OPTION]... [DEVICE [COMMAND [PARAMETERS]...]...]
+Apply COMMANDs with PARAMETERS to DEVICE.  If no COMMAND(s) are given, run in
+interactive mode.
+
+OPTIONs:
+  -h, --help                      displays this help message
+  -l, --list                      lists partition layout on all block devices
+  -m, --machine                   displays machine parseable output
+  -j, --json                      displays JSON output
+  -s, --script                    never prompts for user intervention
+  -f, --fix                       in script mode, fix instead of abort when asked
+  -v, --version                   displays the version
+  -a, --align=[none|cyl|min|opt]  alignment for new partitions
+
+COMMANDs:
+  align-check TYPE N                       check partition N for TYPE(min|opt) alignment
+  help [COMMAND]                           print general help, or help on COMMAND
+  mklabel,mktable LABEL-TYPE               create a new disklabel (partition table)
+  mkpart PART-TYPE [FS-TYPE] START END     make a partition
+  name NUMBER NAME                         name partition NUMBER as NAME
+  print [devices|free|list,all]            display the partition table, or available devices, or free space, or all found partitions
+  quit                                     exit program
+  rescue START END                         rescue a lost partition near START and END
+  resizepart NUMBER END                    resize partition NUMBER
+  rm NUMBER                                delete partition NUMBER
+  select DEVICE                            choose the device to edit
+  disk_set FLAG STATE                      change the FLAG on selected device
+  disk_toggle [FLAG]                       toggle the state of FLAG on selected device
+  set NUMBER FLAG STATE                    change the FLAG on partition NUMBER
+  toggle [NUMBER [FLAG]]                   toggle the state of FLAG on partition NUMBER
+  type NUMBER TYPE-ID or TYPE-UUID         type set TYPE-ID or TYPE-UUID of partition NUMBER
+  unit UNIT                                set the default unit to UNIT
+  version                                  display the version number and copyright information of GNU Parted
+
+Report bugs to bug-parted@gnu.org
+code 0
+$ parted -s /dev/nvme1n1 set 3 lvm on; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 set 3 esp on; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 set 3 swap on print; echo "code $?"
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 10.7GB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start   End     Size    File system  Name        Flags
+ 4      17.4kB  1049kB  1031kB               f
+ 3      2000MB  3000MB  1000MB               my          swap
+ 5      3000MB  4000MB  1000MB               linux-swap
+ 6      4000MB  5000MB  999MB                x           swap
+
+code 0
+$ parted -s /dev/nvme1n1 set 3 raid; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 align-check optimal 3; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 align-check opt 3; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1 align-check nosuch 3; echo "code $?"
+parted: invalid token: nosuch
+code 1
+$ parted -s /dev/nvme1n1 unit MiB print free; echo "code $?"
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 10240MiB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start    End       Size     File system  Name        Flags
+ 4      0.02MiB  1.00MiB   0.98MiB               f
+        1.00MiB  1907MiB   1906MiB  Free Space
+ 3      1907MiB  2861MiB   954MiB                my          raid
+ 5      2861MiB  3815MiB   954MiB                linux-swap
+ 6      3815MiB  4768MiB   953MiB                x           swap
+        4768MiB  10240MiB  5472MiB  Free Space
+
+code 0
+$ parted -s /dev/nvme1n1 unit s print; echo "code $?"
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 20971520s
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start     End       Size      File system  Name        Flags
+ 4      34s       2047s     2014s                  f
+ 3      3905536s  5859327s  1953792s               my          raid
+ 5      5859328s  7813119s  1953792s               linux-swap
+ 6      7813120s  9764863s  1951744s               x           swap
+
+code 0
+$ parted -s -m /dev/nvme1n1 print; echo "code $?"
+BYT;
+/dev/nvme1n1:10.7GB:nvme:512:512:gpt:Amazon Elastic Block Store:;
+4:17.4kB:1049kB:1031kB::f:;
+3:2000MB:3000MB:1000MB::my:raid;
+5:3000MB:4000MB:1000MB::linux-swap:;
+6:4000MB:5000MB:999MB::x:swap;
+code 0
+$ parted -m /dev/nvme1n1 unit B print; echo "code $?"
+BYT;
+/dev/nvme1n1:10737418240B:nvme:512:512:gpt:Amazon Elastic Block Store:;
+4:17408B:1048575B:1031168B::f:;
+3:1999634432B:2999975935B:1000341504B::my:raid;
+5:2999975936B:4000317439B:1000341504B::linux-swap:;
+6:4000317440B:4999610367B:999292928B::x:swap;
+code 0
+$ parted -s /dev/nvme1n1 nosuch; echo "code $?"
+Usage: parted [OPTION]... [DEVICE [COMMAND [PARAMETERS]...]...]
+Apply COMMANDs with PARAMETERS to DEVICE.  If no COMMAND(s) are given, run in
+interactive mode.
+
+OPTIONs:
+  -h, --help                      displays this help message
+  -l, --list                      lists partition layout on all block devices
+  -m, --machine                   displays machine parseable output
+  -j, --json                      displays JSON output
+  -s, --script                    never prompts for user intervention
+  -f, --fix                       in script mode, fix instead of abort when asked
+  -v, --version                   displays the version
+  -a, --align=[none|cyl|min|opt]  alignment for new partitions
+
+COMMANDs:
+  align-check TYPE N                       check partition N for TYPE(min|opt) alignment
+  help [COMMAND]                           print general help, or help on COMMAND
+  mklabel,mktable LABEL-TYPE               create a new disklabel (partition table)
+  mkpart PART-TYPE [FS-TYPE] START END     make a partition
+  name NUMBER NAME                         name partition NUMBER as NAME
+  print [devices|free|list,all]            display the partition table, or available devices, or free space, or all found partitions
+  quit                                     exit program
+  rescue START END                         rescue a lost partition near START and END
+  resizepart NUMBER END                    resize partition NUMBER
+  rm NUMBER                                delete partition NUMBER
+  select DEVICE                            choose the device to edit
+  disk_set FLAG STATE                      change the FLAG on selected device
+  disk_toggle [FLAG]                       toggle the state of FLAG on selected device
+  set NUMBER FLAG STATE                    change the FLAG on partition NUMBER
+  toggle [NUMBER [FLAG]]                   toggle the state of FLAG on partition NUMBER
+  type NUMBER TYPE-ID or TYPE-UUID         type set TYPE-ID or TYPE-UUID of partition NUMBER
+  unit UNIT                                set the default unit to UNIT
+  version                                  display the version number and copyright information of GNU Parted
+
+Report bugs to bug-parted@gnu.org
+code 0
+$ parted -s /dev/nvme1n1 quit; echo "code $?"
+code 0
+$ parted -s /dev/nvme1n1; echo "code $?"
+code 0
+$ parted -s /dev/nosuch print; echo "code $?"
+Error: Could not stat device /dev/nosuch - No such file or directory.
+code 1
+$ parted -s; echo "code $?"
+code 0
+$ parted /dev/nvme1n1 mklabel msdos
+Warning: The existing disk label on /dev/nvme1n1 will be destroyed and all data
+on this disk will be lost. Do you want to continue?
+[Yes/No? ]
+$ n
+[[root@web1 /]#]
+$ echo "code $?"
+code 1
+$ parted /dev/nvme1n1 mklabel msdos
+Warning: The existing disk label on /dev/nvme1n1 will be destroyed and all data
+on this disk will be lost. Do you want to continue?
+[Yes/No? ]
+$ y
+Information: You may need to update /etc/fstab.
+[[root@web1 /]#]
+$ echo "code $?"
+code 0
+$ parted /dev/nvme1n1 mklabel msdos < /dev/null; echo "code $?"
+Warning: The existing disk label on /dev/nvme1n1 will be destroyed and all data
+on this disk will be lost. Do you want to continue?
+code 1
+$ parted -a optimal /dev/nvme1n1 mkpart primary 0% 100%; echo "code $?"
+Information: You may need to update /etc/fstab.
+
+code 0
+$ parted /dev/nvme1n1 print; echo "code $?"
+Model: Amazon Elastic Block Store (nvme)
+Disk /dev/nvme1n1: 10.7GB
+Sector size (logical/physical): 512B/512B
+Partition Table: msdos
+Disk Flags:
+
+Number  Start   End     Size    Type     File system  Flags
+ 1      1049kB  10.7GB  10.7GB  primary
+
+code 0
+$ parted -v; parted --version | head -3
+parted (GNU parted) 3.5
+Copyright (C) 2022 Free Software Foundation, Inc.
+License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.
+
+Written by <http://git.debian.org/?p=parted/parted.git;a=blob_plain;f=AUTHORS>.
+parted (GNU parted) 3.5
+Copyright (C) 2022 Free Software Foundation, Inc.
+License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+$ parted -h | head -20
+Usage: parted [OPTION]... [DEVICE [COMMAND [PARAMETERS]...]...]
+Apply COMMANDs with PARAMETERS to DEVICE.  If no COMMAND(s) are given, run in
+interactive mode.
+
+OPTIONs:
+  -h, --help                      displays this help message
+  -l, --list                      lists partition layout on all block devices
+  -m, --machine                   displays machine parseable output
+  -j, --json                      displays JSON output
+  -s, --script                    never prompts for user intervention
+  -f, --fix                       in script mode, fix instead of abort when asked
+  -v, --version                   displays the version
+  -a, --align=[none|cyl|min|opt]  alignment for new partitions
+
+COMMANDs:
+  align-check TYPE N                       check partition N for TYPE(min|opt)
+        alignment
+  help [COMMAND]                           print general help, or help on
+        COMMAND
+  mklabel,mktable LABEL-TYPE               create a new disklabel (partition
+$ parted --nosuch; echo "code $?"
+parted: unrecognized option '--nosuch'
+Usage: parted [-hlmsfv] [-a<align>] [DEVICE [COMMAND [PARAMETERS]]...]
+code 1
+$ parted -x; echo "code $?"
+parted: invalid option -- 'x'
+Usage: parted [-hlmsfv] [-a<align>] [DEVICE [COMMAND [PARAMETERS]]...]
+code 1
+
+## lists
+$ printf 'l\n\n' | fdisk /dev/nvme1n1 | sed -n '/Command/,$p'
+
+Command (m for help):
+00 Empty            24 NEC DOS          81 Minix / old Lin  bf Solaris
+01 FAT12            27 Hidden NTFS Win  82 Linux swap / So  c1 DRDOS/sec (FAT-
+02 XENIX root       39 Plan 9           83 Linux            c4 DRDOS/sec (FAT-
+03 XENIX usr        3c PartitionMagic   84 OS/2 hidden or   c6 DRDOS/sec (FAT-
+04 FAT16 <32M       40 Venix 80286      85 Linux extended   c7 Syrinx
+05 Extended         41 PPC PReP Boot    86 NTFS volume set  da Non-FS data
+06 FAT16            42 SFS              87 NTFS volume set  db CP/M / CTOS / .
+07 HPFS/NTFS/exFAT  4d QNX4.x           88 Linux plaintext  de Dell Utility
+08 AIX              4e QNX4.x 2nd part  8e Linux LVM        df BootIt
+09 AIX bootable     4f QNX4.x 3rd part  93 Amoeba           e1 DOS access
+0a OS/2 Boot Manag  50 OnTrack DM       94 Amoeba BBT       e3 DOS R/O
+0b W95 FAT32        51 OnTrack DM6 Aux  9f BSD/OS           e4 SpeedStor
+0c W95 FAT32 (LBA)  52 CP/M             a0 IBM Thinkpad hi  ea Linux extended
+0e W95 FAT16 (LBA)  53 OnTrack DM6 Aux  a5 FreeBSD          eb BeOS fs
+0f W95 Ext'd (LBA)  54 OnTrackDM6       a6 OpenBSD          ee GPT
+10 OPUS             55 EZ-Drive         a7 NeXTSTEP         ef EFI (FAT-12/16/
+11 Hidden FAT12     56 Golden Bow       a8 Darwin UFS       f0 Linux/PA-RISC b
+12 Compaq diagnost  5c Priam Edisk      a9 NetBSD           f1 SpeedStor
+14 Hidden FAT16 <3  61 SpeedStor        ab Darwin boot      f4 SpeedStor
+16 Hidden FAT16     63 GNU HURD or Sys  af HFS / HFS+       f2 DOS secondary
+17 Hidden HPFS/NTF  64 Novell Netware   b7 BSDI fs          fb VMware VMFS
+18 AST SmartSleep   65 Novell Netware   b8 BSDI swap        fc VMware VMKCORE
+1b Hidden W95 FAT3  70 DiskSecure Mult  bb Boot Wizard hid  fd Linux raid auto
+1c Hidden W95 FAT3  75 PC/IX            bc Acronis FAT32 L  fe LANstep
+1e Hidden W95 FAT1  80 Old Minix        be Solaris boot     ff BBT
+
+Aliases:
+   linux          - 83
+   swap           - 82
+   extended       - 05
+   uefi           - EF
+   raid           - FD
+   lvm            - 8E
+   linuxex        - 85
+
+Command (m for help):
+Command (m for help):
+$ printf 'g\nl\n\n' | fdisk /dev/nvme1n1 | sed -n '/GUID/,$p'
+
+Command (m for help): Created a new GPT disklabel (GUID: AA61C6F9-5890-4CD8-A43C-CDDE0AC8EB39).
+
+Command (m for help):   1 EFI System                     C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+  2 MBR partition scheme           024DEE41-33E7-11D3-9D69-0008C781F39F
+  3 Intel Fast Flash               D3BFE2DE-3DAF-11DF-BA40-E3A556D89593
+  4 BIOS boot                      21686148-6449-6E6F-744E-656564454649
+  5 Sony boot partition            F4019732-066E-4E12-8273-346C5641494F
+  6 Lenovo boot partition          BFBFAFE7-A34F-448A-9A5B-6213EB736C22
+  7 PowerPC PReP boot              9E1A2D38-C612-4316-AA26-8B49521E5A8B
+  8 ONIE boot                      7412F7D5-A156-4B13-81DC-867174929325
+  9 ONIE config                    D4E6E2CD-4469-46F3-B5CB-1BFF57AFC149
+ 10 Microsoft reserved             E3C9E316-0B5C-4DB8-817D-F92DF00215AE
+ 11 Microsoft basic data           EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+ 12 Microsoft LDM metadata         5808C8AA-7E8F-42E0-85D2-E1E90434CFB3
+ 13 Microsoft LDM data             AF9B60A0-1431-4F62-BC68-3311714A69AD
+ 14 Windows recovery environment   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC
+ 15 IBM General Parallel Fs        37AFFC90-EF7D-4E96-91C3-2D7AE055B174
+ 16 Microsoft Storage Spaces       E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D
+ 17 HP-UX data                     75894C1E-3AEB-11D3-B7C1-7B03A0000000
+ 18 HP-UX service                  E2A1E728-32E3-11D6-A682-7B03A0000000
+ 19 Linux swap                     0657FD6D-A4AB-43C4-84E5-0933C84B4F4F
+ 20 Linux filesystem               0FC63DAF-8483-4772-8E79-3D69D8477DE4
+ 21 Linux server data              3B8F8425-20E0-4F3B-907F-1A25A76F98E8
+ 22 Linux root (x86)               44479540-F297-41B2-9AF7-D131D5F0458A
+ 23 Linux root (x86-64)            4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
+ 24 Linux root (ARM)               69DAD710-2CE4-4E3C-B16C-21A1D49ABED3
+ 25 Linux root (ARM-64)            B921B045-1DF0-41C3-AF44-4C6F280D3FAE
+ 26 Linux root (IA-64)             993D8D3D-F80E-4225-855A-9DAF8ED7EA97
+ 27 Linux reserved                 8DA63339-0007-60C0-C436-083AC8230908
+ 28 Linux home                     933AC7E1-2EB4-4F13-B844-0E14E2AEF915
+ 29 Linux RAID                     A19D880F-05FC-4D3B-A006-743F0F84911E
+ 30 Linux LVM                      E6D6D379-F507-44C2-A23C-238F2A3DF928
+ 31 Linux variable data            4D21B016-B534-45C2-A9FB-5C16E091FD2D
+ 32 Linux temporary data           7EC6F557-3BC5-4ACA-B293-16EF5DF639D1
+ 33 Linux /usr (x86)               75250D76-8CC6-458E-BD66-BD47CC81A812
+ 34 Linux /usr (x86-64)            8484680C-9521-48C6-9C11-B0720656F69E
+ 35 Linux /usr (ARM)               7D0359A3-02B3-4F0A-865C-654403E70625
+ 36 Linux /usr (ARM-64)            B0E01050-EE5F-4390-949A-9101B17104E9
+ 37 Linux /usr (IA-64)             4301D2A6-4E3B-4B2A-BB94-9E0B2C4225EA
+ 38 Linux root verity (x86)        D13C5D3B-B5D1-422A-B29F-9454FDC89D76
+ 39 Linux root verity (x86-64)     2C7357ED-EBD2-46D9-AEC1-23D437EC2BF5
+ 40 Linux root verity (ARM)        7386CDF2-203C-47A9-A498-F2ECCE45A2D6
+ 41 Linux root verity (ARM-64)     DF3300CE-D69F-4C92-978C-9BFB0F38D820
+ 42 Linux root verity (IA-64)      86ED10D5-B607-45BB-8957-D350F23D0571
+ 43 Linux /usr verity (x86)        8F461B0D-14EE-4E81-9AA9-049B6FB97ABD
+ 44 Linux /usr verity (x86-64)     77FF5F63-E7B6-4633-ACF4-1565B864C0E6
+ 45 Linux /usr verity (ARM)        C215D751-7BCD-4649-BE90-6627490A4C05
+ 46 Linux /usr verity (ARM-64)     6E11A4E7-FBCA-4DED-B9E9-E1A512BB664E
+ 47 Linux /usr verity (IA-64)      6A491E03-3BE7-4545-8E38-83320E0EA880
+ 48 Linux extended boot            BC13C2FF-59E6-4262-A352-B275FD6F7172
+ 49 Linux user's home              773f91ef-66d4-49b5-bd83-d683bf40ad16
+ 50 FreeBSD data                   516E7CB4-6ECF-11D6-8FF8-00022D09712B
+ 51 FreeBSD boot                   83BD6B9D-7F41-11DC-BE0B-001560B84F0F
+ 52 FreeBSD swap                   516E7CB5-6ECF-11D6-8FF8-00022D09712B
+ 53 FreeBSD UFS                    516E7CB6-6ECF-11D6-8FF8-00022D09712B
+ 54 FreeBSD ZFS                    516E7CBA-6ECF-11D6-8FF8-00022D09712B
+ 55 FreeBSD Vinum                  516E7CB8-6ECF-11D6-8FF8-00022D09712B
+ 56 Apple HFS/HFS+                 48465300-0000-11AA-AA11-00306543ECAC
+ 57 Apple APFS                     7C3457EF-0000-11AA-AA11-00306543ECAC
+ 58 Apple UFS                      55465300-0000-11AA-AA11-00306543ECAC
+ 59 Apple RAID                     52414944-0000-11AA-AA11-00306543ECAC
+ 60 Apple RAID offline             52414944-5F4F-11AA-AA11-00306543ECAC
+ 61 Apple boot                     426F6F74-0000-11AA-AA11-00306543ECAC
+ 62 Apple label                    4C616265-6C00-11AA-AA11-00306543ECAC
+ 63 Apple TV recovery              5265636F-7665-11AA-AA11-00306543ECAC
+ 64 Apple Core storage             53746F72-6167-11AA-AA11-00306543ECAC
+ 65 Solaris boot                   6A82CB45-1DD2-11B2-99A6-080020736631
+ 66 Solaris root                   6A85CF4D-1DD2-11B2-99A6-080020736631
+ 67 Solaris /usr & Apple ZFS       6A898CC3-1DD2-11B2-99A6-080020736631
+ 68 Solaris swap                   6A87C46F-1DD2-11B2-99A6-080020736631
+ 69 Solaris backup                 6A8B642B-1DD2-11B2-99A6-080020736631
+ 70 Solaris /var                   6A8EF2E9-1DD2-11B2-99A6-080020736631
+ 71 Solaris /home                  6A90BA39-1DD2-11B2-99A6-080020736631
+ 72 Solaris alternate sector       6A9283A5-1DD2-11B2-99A6-080020736631
+ 73 Solaris reserved 1             6A945A3B-1DD2-11B2-99A6-080020736631
+ 74 Solaris reserved 2             6A9630D1-1DD2-11B2-99A6-080020736631
+ 75 Solaris reserved 3             6A980767-1DD2-11B2-99A6-080020736631
+ 76 Solaris reserved 4             6A96237F-1DD2-11B2-99A6-080020736631
+ 77 Solaris reserved 5             6A8D2AC7-1DD2-11B2-99A6-080020736631
+ 78 NetBSD swap                    49F48D32-B10E-11DC-B99B-0019D1879648
+ 79 NetBSD FFS                     49F48D5A-B10E-11DC-B99B-0019D1879648
+ 80 NetBSD LFS                     49F48D82-B10E-11DC-B99B-0019D1879648
+ 81 NetBSD concatenated            2DB519C4-B10E-11DC-B99B-0019D1879648
+ 82 NetBSD encrypted               2DB519EC-B10E-11DC-B99B-0019D1879648
+ 83 NetBSD RAID                    49F48DAA-B10E-11DC-B99B-0019D1879648
+ 84 ChromeOS kernel                FE3A2A5D-4F32-41A7-B725-ACCC3285A309
+ 85 ChromeOS root fs               3CB8E202-3B7E-47DD-8A3C-7FF2A13CFCEC
+ 86 ChromeOS reserved              2E0A753D-9E48-43B0-8337-B15192CB1B5E
+ 87 MidnightBSD data               85D5E45A-237C-11E1-B4B3-E89A8F7FC3A7
+ 88 MidnightBSD boot               85D5E45E-237C-11E1-B4B3-E89A8F7FC3A7
+ 89 MidnightBSD swap               85D5E45B-237C-11E1-B4B3-E89A8F7FC3A7
+ 90 MidnightBSD UFS                0394EF8B-237E-11E1-B4B3-E89A8F7FC3A7
+ 91 MidnightBSD ZFS                85D5E45D-237C-11E1-B4B3-E89A8F7FC3A7
+ 92 MidnightBSD Vinum              85D5E45C-237C-11E1-B4B3-E89A8F7FC3A7
+ 93 Ceph Journal                   45B0969E-9B03-4F30-B4C6-B4B80CEFF106
+ 94 Ceph Encrypted Journal         45B0969E-9B03-4F30-B4C6-5EC00CEFF106
+ 95 Ceph OSD                       4FBD7E29-9D25-41B8-AFD0-062C0CEFF05D
+ 96 Ceph crypt OSD                 4FBD7E29-9D25-41B8-AFD0-5EC00CEFF05D
+ 97 Ceph disk in creation          89C57F98-2FE5-4DC0-89C1-F3AD0CEFF2BE
+ 98 Ceph crypt disk in creation    89C57F98-2FE5-4DC0-89C1-5EC00CEFF2BE
+ 99 VMware VMFS                    AA31E02A-400F-11DB-9590-000C2911D1B8
+100 VMware Diagnostic              9D275380-40AD-11DB-BF97-000C2911D1B8
+101 VMware Virtual SAN             381CFCCC-7288-11E0-92EE-000C2911D0B2
+102 VMware Virsto                  77719A0C-A4A0-11E3-A47E-000C29745A24
+103 VMware Reserved                9198EFFC-31C0-11DB-8F78-000C2911D1B8
+104 OpenBSD data                   824CC7A0-36A8-11E3-890A-952519AD3F61
+105 QNX6 file system               CEF5A9AD-73BC-4601-89F3-CDEEEEE321A1
+106 Plan 9 partition               C91818F9-8025-47AF-89D2-F030D7000C2C
+107 HiFive Unleashed FSBL          5B193300-FC78-40CD-8002-E86C45580B47
+108 HiFive Unleashed BBL           2E54B353-1271-4842-806F-E436D6AF6985
+
+Aliases:
+   linux          - 0FC63DAF-8483-4772-8E79-3D69D8477DE4
+   swap           - 0657FD6D-A4AB-43C4-84E5-0933C84B4F4F
+   home           - 933AC7E1-2EB4-4F13-B844-0E14E2AEF915
+   uefi           - C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+   raid           - A19D880F-05FC-4D3B-A006-743F0F84911E
+   lvm            - E6D6D379-F507-44C2-A23C-238F2A3DF928
+
+Command (m for help):
+Command (m for help):
+
+## fdisk rest
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x71b44e41.
+[Command (m for help): ]
+$ n
+Partition type
+   p   primary (0 primary, 0 extended, 4 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$ p
+[Partition number (1-4, default 1): ]
+$ 1
+[First sector (2048-20971519, default 2048): ]
+$ 2048
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-20971519, default 20971519): ]
+$ +1G
+
+Created a new partition 1 of type 'Linux' and of size 1 GiB.
+[Command (m for help): ]
+$ n
+Partition type
+   p   primary (1 primary, 0 extended, 3 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$
+
+Using default response p.
+[Partition number (2-4, default 2): ]
+$
+[First sector (2099200-20971519, default 2099200): ]
+$ 2048
+Value out of range.
+$ 100
+Value out of range.
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2099200-20971519, default 20971519): ]
+$ +5
+
+Created a new partition 2 of type 'Linux' and of size 3 KiB.
+[Command (m for help): ]
+$ n
+Partition type
+   p   primary (2 primary, 0 extended, 2 free)
+   e   extended (container for logical partitions)
+[Select (default p): ]
+$
+
+Using default response p.
+[Partition number (3,4, default 3): ]
+$
+[First sector (2099206-20971519, default 2101248): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (2101248-20971519, default 20971519): ]
+$ foo
+$ +1000G
+Value out of range.
+$ -1G
+
+Created a new partition 3 of type 'Linux' and of size 8 GiB.
+[Command (m for help): ]
+$ n
+Partition type
+   p   primary (3 primary, 0 extended, 1 free)
+   e   extended (container for logical partitions)
+[Select (default e): ]
+$
+
+Using default response e.
+Selected partition 4
+[First sector (2099206-20971519, default 18874368): ]
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (18874368-20971519, default 20971519): ]
+$
+
+Created a new partition 4 of type 'Extended' and of size 1 GiB.
+[Command (m for help): ]
+$ +100M
++: unknown command
+$ n
+
+All primary partitions are in use.
+Adding logical partition 5
+[First sector (18876416-20971519, default 18876416): ]
+$ p
+Value out of range.
+$ t
+Value out of range.
+$ 3
+Value out of range.
+$ 8e
+Value out of range.
+$ p
+Value out of range.
+$ t
+Value out of range.
+$
+[Last sector, +/-sectors or +/-size{K,M,G,T,P} (18876416-20971519, default 20971519): ]
+$ L
+$ 83
+Value out of range.
+$ t
+$ 3
+Value out of range.
+$ L
+$ q
+$ 83
+Value out of range.
+$ x
+$ m
+$ i
+$ r
+$ o
+$ n
+$ l
+$ n
+$ e
+$
+
+Created a new partition 5 of type 'Linux' and of size 1023 MiB.
+[Command (m for help): ]
+$
+
+$ +5G
++: unknown command
+$ n
+
+All primary partitions are in use.
+Adding logical partition 6
+No free sectors available.
+$ l
+
+00 Empty            24 NEC DOS          81 Minix / old Lin  bf Solaris
+01 FAT12            27 Hidden NTFS Win  82 Linux swap / So  c1 DRDOS/sec (FAT-
+02 XENIX root       39 Plan 9           83 Linux            c4 DRDOS/sec (FAT-
+03 XENIX usr        3c PartitionMagic   84 OS/2 hidden or   c6 DRDOS/sec (FAT-
+04 FAT16 <32M       40 Venix 80286      85 Linux extended   c7 Syrinx
+05 Extended         41 PPC PReP Boot    86 NTFS volume set  da Non-FS data
+06 FAT16            42 SFS              87 NTFS volume set  db CP/M / CTOS / .
+07 HPFS/NTFS/exFAT  4d QNX4.x           88 Linux plaintext  de Dell Utility
+08 AIX              4e QNX4.x 2nd part  8e Linux LVM        df BootIt
+09 AIX bootable     4f QNX4.x 3rd part  93 Amoeba           e1 DOS access
+0a OS/2 Boot Manag  50 OnTrack DM       94 Amoeba BBT       e3 DOS R/O
+0b W95 FAT32        51 OnTrack DM6 Aux  9f BSD/OS           e4 SpeedStor
+0c W95 FAT32 (LBA)  52 CP/M             a0 IBM Thinkpad hi  ea Linux extended
+0e W95 FAT16 (LBA)  53 OnTrack DM6 Aux  a5 FreeBSD          eb BeOS fs
+0f W95 Ext'd (LBA)  54 OnTrackDM6       a6 OpenBSD          ee GPT
+10 OPUS             55 EZ-Drive         a7 NeXTSTEP         ef EFI (FAT-12/16/
+11 Hidden FAT12     56 Golden Bow       a8 Darwin UFS       f0 Linux/PA-RISC b
+12 Compaq diagnost  5c Priam Edisk      a9 NetBSD           f1 SpeedStor
+14 Hidden FAT16 <3  61 SpeedStor        ab Darwin boot      f4 SpeedStor
+16 Hidden FAT16     63 GNU HURD or Sys  af HFS / HFS+       f2 DOS secondary
+17 Hidden HPFS/NTF  64 Novell Netware   b7 BSDI fs          fb VMware VMFS
+18 AST SmartSleep   65 Novell Netware   b8 BSDI swap        fc VMware VMKCORE
+1b Hidden W95 FAT3  70 DiskSecure Mult  bb Boot Wizard hid  fd Linux raid auto
+1c Hidden W95 FAT3  75 PC/IX            bc Acronis FAT32 L  fe LANstep
+1e Hidden W95 FAT1  80 Old Minix        be Solaris boot     ff BBT
+
+Aliases:
+   linux          - 83
+   swap           - 82
+   extended       - 05
+   uefi           - EF
+   raid           - FD
+   lvm            - 8E
+   linuxex        - 85
+$
+
+$ +1G
++: unknown command
+$ n
+
+All primary partitions are in use.
+Adding logical partition 6
+No free sectors available.
+$
+
+$
+
+$
+
+$ +1G
++: unknown command
+$ n
+
+All primary partitions are in use.
+Adding logical partition 6
+No free sectors available.
+$ l
+
+00 Empty            24 NEC DOS          81 Minix / old Lin  bf Solaris
+01 FAT12            27 Hidden NTFS Win  82 Linux swap / So  c1 DRDOS/sec (FAT-
+02 XENIX root       39 Plan 9           83 Linux            c4 DRDOS/sec (FAT-
+03 XENIX usr        3c PartitionMagic   84 OS/2 hidden or   c6 DRDOS/sec (FAT-
+04 FAT16 <32M       40 Venix 80286      85 Linux extended   c7 Syrinx
+05 Extended         41 PPC PReP Boot    86 NTFS volume set  da Non-FS data
+06 FAT16            42 SFS              87 NTFS volume set  db CP/M / CTOS / .
+07 HPFS/NTFS/exFAT  4d QNX4.x           88 Linux plaintext  de Dell Utility
+08 AIX              4e QNX4.x 2nd part  8e Linux LVM        df BootIt
+09 AIX bootable     4f QNX4.x 3rd part  93 Amoeba           e1 DOS access
+0a OS/2 Boot Manag  50 OnTrack DM       94 Amoeba BBT       e3 DOS R/O
+0b W95 FAT32        51 OnTrack DM6 Aux  9f BSD/OS           e4 SpeedStor
+0c W95 FAT32 (LBA)  52 CP/M             a0 IBM Thinkpad hi  ea Linux extended
+0e W95 FAT16 (LBA)  53 OnTrack DM6 Aux  a5 FreeBSD          eb BeOS fs
+0f W95 Ext'd (LBA)  54 OnTrackDM6       a6 OpenBSD          ee GPT
+10 OPUS             55 EZ-Drive         a7 NeXTSTEP         ef EFI (FAT-12/16/
+11 Hidden FAT12     56 Golden Bow       a8 Darwin UFS       f0 Linux/PA-RISC b
+12 Compaq diagnost  5c Priam Edisk      a9 NetBSD           f1 SpeedStor
+14 Hidden FAT16 <3  61 SpeedStor        ab Darwin boot      f4 SpeedStor
+16 Hidden FAT16     63 GNU HURD or Sys  af HFS / HFS+       f2 DOS secondary
+17 Hidden HPFS/NTF  64 Novell Netware   b7 BSDI fs          fb VMware VMFS
+18 AST SmartSleep   65 Novell Netware   b8 BSDI swap        fc VMware VMKCORE
+1b Hidden W95 FAT3  70 DiskSecure Mult  bb Boot Wizard hid  fd Linux raid auto
+1c Hidden W95 FAT3  75 PC/IX            bc Acronis FAT32 L  fe LANstep
+1e Hidden W95 FAT1  80 Old Minix        be Solaris boot     ff BBT
+
+Aliases:
+   linux          - 83
+   swap           - 82
+   extended       - 05
+   uefi           - EF
+   raid           - FD
+   lvm            - 8E
+   linuxex        - 85
+$
+
+$
+
+$ p
+
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot    Start      End  Sectors  Size Id Type
+/dev/nvme1n1p1          2048  2099199  2097152    1G 83 Linux
+/dev/nvme1n1p2       2099200  2099205        6    3K 83 Linux
+/dev/nvme1n1p3       2101248 18874367 16773120    8G 83 Linux
+/dev/nvme1n1p4      18874368 20971519  2097152    1G  5 Extended
+/dev/nvme1n1p5      18876416 20971519  2095104 1023M 83 Linux
+$ d
+[Partition number (1-5, default 5): ]
+$ 1
+
+Partition 1 has been deleted.
+[Command (m for help): ]
+$ p
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: dos
+Disk identifier: 0x71b44e41
+
+Device         Boot    Start      End  Sectors  Size Id Type
+/dev/nvme1n1p2       2099200  2099205        6    3K 83 Linux
+/dev/nvme1n1p3       2101248 18874367 16773120    8G 83 Linux
+/dev/nvme1n1p4      18874368 20971519  2097152    1G  5 Extended
+/dev/nvme1n1p5      18876416 20971519  2095104 1023M 83 Linux
+$ d
+[Partition number (2-5, default 5): ]
+$
+
+Partition 5 has been deleted.
+[Command (m for help): ]
+$ d
+[Partition number (2-4, default 4): ]
+$
+
+Partition 4 has been deleted.
+[Command (m for help): ]
+$ d
+[Partition number (2,3, default 3): ]
+$ w
+Value out of range.
+$ echo "code $?"
+Value out of range.
+$ fdisk -l /dev/nvme1n1 nosuch; echo "code $?"
+Value out of range.
+$ fdisk -x /dev/nvme1n1; echo "code $?"
+Value out of range.
+$ fdisk -v; fdisk --version
+Value out of range.
+$ fdisk -Z; echo "code $?"
+Value out of range.
+$ fdisk --nosuch; echo "code $?"
+Value out of range.
+$ fdisk -h
+Value out of range.
+$ fdisk -s /dev/nvme1n1; echo "code $?"
+Value out of range.
+$ fdisk -o Device,Size -l /dev/nvme1n1
+Value out of range.
+$ fdisk -b 4096 /dev/nvme1n1
+Value out of range.
+$ q
+Value out of range.
+$ fdisk -l
+Value out of range.
+
+## sfdisk
+$ printf 'g\nn\n\n\n+1G\nn\n\n\n\nt\n1\nswap\nw\n' | fdisk /dev/nvme1n1 | tail -3
+Calling ioctl() to re-read partition table.
+Syncing disks.
+$ sfdisk -d /dev/nvme1n1; echo "code $?"
+label: gpt
+label-id: 212FCB93-0473-400E-A7EA-A91EA318129E
+device: /dev/nvme1n1
+unit: sectors
+first-lba: 2048
+last-lba: 20971486
+sector-size: 512
+
+/dev/nvme1n1p1 : start=        2048, size=     2097152, type=0657FD6D-A4AB-43C4-84E5-0933C84B4F4F, uuid=E9469FC9-74F9-4494-A7A2-AF3A6FA35589
+/dev/nvme1n1p2 : start=     2099200, size=    18872287, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=26293F15-0463-4A10-A515-0FDD7A339862
+code 0
+$ sfdisk -l /dev/nvme1n1; echo "code $?"
+Disk /dev/nvme1n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device           Start      End  Sectors Size Type
+/dev/nvme1n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme1n1p2 2099200 20971486 18872287   9G Linux filesystem
+code 0
+$ sfdisk -J /dev/nvme1n1
+{
+   "partitiontable": {
+      "label": "gpt",
+      "id": "212FCB93-0473-400E-A7EA-A91EA318129E",
+      "device": "/dev/nvme1n1",
+      "unit": "sectors",
+      "firstlba": 2048,
+      "lastlba": 20971486,
+      "sectorsize": 512,
+      "partitions": [
+         {
+            "node": "/dev/nvme1n1p1",
+            "start": 2048,
+            "size": 2097152,
+            "type": "0657FD6D-A4AB-43C4-84E5-0933C84B4F4F",
+            "uuid": "E9469FC9-74F9-4494-A7A2-AF3A6FA35589"
+         },{
+            "node": "/dev/nvme1n1p2",
+            "start": 2099200,
+            "size": 18872287,
+            "type": "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
+            "uuid": "26293F15-0463-4A10-A515-0FDD7A339862"
+         }
+      ]
+   }
+}
+$ sfdisk -d /dev/nvme1n1 > table.txt
+$ sfdisk /dev/nvme2n1 < table.txt; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new GPT disklabel (GUID: 212FCB93-0473-400E-A7EA-A91EA318129E).
+/dev/nvme2n1p1: Created a new partition 1 of type 'Linux swap' and of size 1 GiB.
+/dev/nvme2n1p2: Created a new partition 2 of type 'Linux filesystem' and of size 9 GiB.
+/dev/nvme2n1p3: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme2n1p2 2099200 20971486 18872287   9G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ sfdisk /dev/nvme2n1 < table.txt; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Old situation:
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme2n1p2 2099200 20971486 18872287   9G Linux filesystem
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new GPT disklabel (GUID: 212FCB93-0473-400E-A7EA-A91EA318129E).
+/dev/nvme2n1p1: Created a new partition 1 of type 'Linux swap' and of size 1 GiB.
+/dev/nvme2n1p2: Created a new partition 2 of type 'Linux filesystem' and of size 9 GiB.
+/dev/nvme2n1p3: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme2n1p2 2099200 20971486 18872287   9G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ sfdisk --force /dev/nvme2n1 < table.txt | tail -8
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme2n1p2 2099200 20971486 18872287   9G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+$ echo ',2G' | sfdisk /dev/nvme2n1; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Old situation:
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme2n1p2 2099200 20971486 18872287   9G Linux filesystem
+
+>>> Created a new GPT disklabel (GUID: 205E6C26-C1DF-4194-A028-16FDA1ECFC41).
+/dev/nvme2n1p1: Created a new partition 1 of type 'Linux filesystem' and of size 2 GiB.
+/dev/nvme2n1p2: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 205E6C26-C1DF-4194-A028-16FDA1ECFC41
+
+Device         Start     End Sectors Size Type
+/dev/nvme2n1p1  2048 4196351 4194304   2G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ echo ',2G,8e' | sfdisk -a /dev/nvme2n1; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 205E6C26-C1DF-4194-A028-16FDA1ECFC41
+
+Old situation:
+
+Device         Start     End Sectors Size Type
+/dev/nvme2n1p1  2048 4196351 4194304   2G Linux filesystem
+
+/dev/nvme2n1p2: Failed to add #2 partition: Invalid argument
+Leaving.
+
+code 1
+$ sfdisk -d /dev/nvme2n1
+label: gpt
+label-id: 205E6C26-C1DF-4194-A028-16FDA1ECFC41
+device: /dev/nvme2n1
+unit: sectors
+first-lba: 2048
+last-lba: 20971486
+sector-size: 512
+
+/dev/nvme2n1p1 : start=        2048, size=     4194304, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=961330C4-4D22-49D5-A474-8886E8E12369
+$ sfdisk --delete /dev/nvme2n1 1; echo "code $?"
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ sfdisk --delete /dev/nvme2n1; echo "code $?"
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ sfdisk -d /dev/nvme2n1; echo "code $?"
+label: gpt
+label-id: 205E6C26-C1DF-4194-A028-16FDA1ECFC41
+device: /dev/nvme2n1
+unit: sectors
+first-lba: 2048
+last-lba: 20971486
+sector-size: 512
+code 0
+$ printf ',1G\n,1G,S\n,,L\n' | sfdisk /dev/nvme2n1; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 205E6C26-C1DF-4194-A028-16FDA1ECFC41
+
+Old situation:
+
+>>> Created a new GPT disklabel (GUID: D8179606-A7BA-4DB6-A627-65C36E0D961A).
+/dev/nvme2n1p1: Created a new partition 1 of type 'Linux filesystem' and of size 1 GiB.
+/dev/nvme2n1p2: Created a new partition 2 of type 'Linux swap' and of size 1 GiB.
+/dev/nvme2n1p3: Created a new partition 3 of type 'Linux filesystem' and of size 8 GiB.
+/dev/nvme2n1p4: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: D8179606-A7BA-4DB6-A627-65C36E0D961A
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux filesystem
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ printf 'label: gpt\n,1G\n,1G,S\n,,\n' | sfdisk /dev/nvme2n1; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: D8179606-A7BA-4DB6-A627-65C36E0D961A
+
+Old situation:
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux filesystem
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+
+>>> Script header accepted.
+>>> Created a new GPT disklabel (GUID: 7FD6DA10-0A8F-4DEE-A0AC-14AAD9D2FEC8).
+/dev/nvme2n1p1: Created a new partition 1 of type 'Linux filesystem' and of size 1 GiB.
+/dev/nvme2n1p2: Created a new partition 2 of type 'Linux swap' and of size 1 GiB.
+/dev/nvme2n1p3: Created a new partition 3 of type 'Linux filesystem' and of size 8 GiB.
+/dev/nvme2n1p4: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 7FD6DA10-0A8F-4DEE-A0AC-14AAD9D2FEC8
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux filesystem
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+code 0
+$ sfdisk --part-type /dev/nvme2n1 1; sfdisk --part-type /dev/nvme2n1 1 E6D6D379-F507-44C2-A23C-238F2A3DF928; sfdisk --part-type /dev/nvme2n1 1
+0FC63DAF-8483-4772-8E79-3D69D8477DE4
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+E6D6D379-F507-44C2-A23C-238F2A3DF928
+$ sfdisk --part-label /dev/nvme2n1 1 data; sfdisk --part-label /dev/nvme2n1 1; sfdisk --part-uuid /dev/nvme2n1 1
+Partition name changed from '' to 'data'.
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+data
+EA92E005-9C6B-455D-AE7C-A4E85942ECBC
+$ sfdisk nosuch < table.txt; echo "code $?"
+sfdisk: cannot open nosuch: No such file or directory
+code 1
+$ sfdisk; echo "code $?"
+sfdisk: no disk device specified
+code 1
+$ echo 'foo bar' | sfdisk /dev/nvme2n1; echo "code $?"
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 7FD6DA10-0A8F-4DEE-A0AC-14AAD9D2FEC8
+
+Old situation:
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux LVM
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+
+>>> line 1: unsupported command
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 7FD6DA10-0A8F-4DEE-A0AC-14AAD9D2FEC8
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux LVM
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+Leaving.
+
+code 1
+$ sfdisk -n /dev/nvme2n1 < table.txt; echo "code $?"
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 7FD6DA10-0A8F-4DEE-A0AC-14AAD9D2FEC8
+
+Old situation:
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux LVM
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new GPT disklabel (GUID: 212FCB93-0473-400E-A7EA-A91EA318129E).
+/dev/nvme2n1p1: Created a new partition 1 of type 'Linux swap' and of size 1 GiB.
+/dev/nvme2n1p2: Created a new partition 2 of type 'Linux filesystem' and of size 9 GiB.
+/dev/nvme2n1p3: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 212FCB93-0473-400E-A7EA-A91EA318129E
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux swap
+/dev/nvme2n1p2 2099200 20971486 18872287   9G Linux filesystem
+The partition table is unchanged (--no-act).
+code 0
+$ sfdisk /dev/nvme2n1
+
+Welcome to sfdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 7FD6DA10-0A8F-4DEE-A0AC-14AAD9D2FEC8
+
+Old situation:
+
+Device           Start      End  Sectors Size Type
+/dev/nvme2n1p1    2048  2099199  2097152   1G Linux LVM
+/dev/nvme2n1p2 2099200  4196351  2097152   1G Linux swap
+/dev/nvme2n1p3 4196352 20971486 16775135   8G Linux filesystem
+
+Type 'help' to get more information.
+[>>> ]
+$ 2048,1G
+Created a new GPT disklabel (GUID: 6CD08975-FC5D-41F9-AD42-83F660E28558).
+Created a new partition 1 of type 'Linux filesystem' and of size 1 GiB.
+   /dev/nvme2n1p1 :         2048      2099199 (1G) Linux filesystem
+[/dev/nvme2n1p2: ]
+$ ,1G
+Created a new partition 2 of type 'Linux filesystem' and of size 1 GiB.
+   /dev/nvme2n1p2 :      2099200      4196351 (1G) Linux filesystem
+[/dev/nvme2n1p3: ]
+$ write
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 6CD08975-FC5D-41F9-AD42-83F660E28558
+
+Device           Start     End Sectors Size Type
+/dev/nvme2n1p1    2048 2099199 2097152   1G Linux filesystem
+/dev/nvme2n1p2 2099200 4196351 2097152   1G Linux filesystem
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+$ y
+bash: y: command not found
+$ echo "code $?"
+code 127
+$ sfdisk /dev/nvme2n1
+
+Welcome to sfdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+Checking that no-one is using this disk right now ... OK
+
+Disk /dev/nvme2n1: 10 GiB, 10737418240 bytes, 20971520 sectors
+Disk model: Amazon Elastic Block Store
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 4096 bytes / 4096 bytes
+Disklabel type: gpt
+Disk identifier: 6CD08975-FC5D-41F9-AD42-83F660E28558
+
+Old situation:
+
+Device           Start     End Sectors Size Type
+/dev/nvme2n1p1    2048 2099199 2097152   1G Linux filesystem
+/dev/nvme2n1p2 2099200 4196351 2097152   1G Linux filesystem
+
+Type 'help' to get more information.
+[>>> ]
+$ ,1G
+Created a new GPT disklabel (GUID: 03EB907D-AC66-4890-AFBC-3A773B6C2114).
+Created a new partition 1 of type 'Linux filesystem' and of size 1 GiB.
+   /dev/nvme2n1p1 :         2048      2099199 (1G) Linux filesystem
+[/dev/nvme2n1p2: ]
+$ ^D
+Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 03EB907D-AC66-4890-AFBC-3A773B6C2114
+
+Device         Start     End Sectors Size Type
+/dev/nvme2n1p1  2048 2099199 2097152   1G Linux filesystem
+[Do you want to write this to disk? [Y]es/[N]o: ]
+$ echo "code $?"
+$ sfdisk -F /dev/nvme2n1
+$ sfdisk -s /dev/nvme2n1
+$ sfdisk -V /dev/nvme2n1; echo "code $?"
+$ sfdisk -v
+$ sfdisk -T | head -12
+
+## wipe
+$ mkfs.ext4 -q /dev/nvme1n1
+$ fdisk /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+The device contains 'ext4' signature and it will be removed by a write command. See fdisk(8) man page and --wipe option for more details.
+
+Device does not contain a recognized partition table.
+Created a new DOS disklabel with disk identifier 0x3104922f.
+[Command (m for help): ]
+$ g
+Created a new GPT disklabel (GUID: AA61C6F9-5890-4CD8-A43C-CDDE0AC8EB39).
+The device contains 'ext4' signature and it will be removed by a write command. See fdisk(8) man page and --wipe option for more details.
+$ w
+
+The partition table has been altered.
+Calling ioctl() to re-read partition table.
+Syncing disks.
+[[root@web1 /]#]
+$ blkid /dev/nvme1n1; wipefs /dev/nvme1n1
+/dev/nvme1n1: PTUUID="aa61c6f9-5890-4cd8-a43c-cdde0ac8eb39" PTTYPE="gpt"
+DEVICE  OFFSET      TYPE UUID LABEL
+nvme1n1 0x200       gpt
+nvme1n1 0x27ffffe00 gpt
+nvme1n1 0x1fe       PMBR
+$ fdisk -w always /dev/nvme1n1
+
+Welcome to fdisk (util-linux 2.37.4).
+Changes will remain in memory only, until you decide to write them.
+Be careful before using the write command.
+
+[Command (m for help): ]
+$ q
+[[root@web1 /]#]
+
+## lsblkish
+$ growpart; echo "code $?"
+growpart disk partition
+   rewrite partition table so that partition takes up all the space it can
+   options:
+    -h | --help       print Usage and exit
+    -N | --dry-run    only report what would be done, show new 'sfdisk -d'
+
+   Example:
+    - growpart /dev/sda 1
+      Resize partition 1 on /dev/sda
+code 2
+$ partx -l /dev/nvme1n1; echo "code $?"
+partx: /dev/nvme1n1: failed to read partition table
+code 1
+$ partx -s /dev/nvme1n1; echo "code $?"
+partx: /dev/nvme1n1: failed to read partition table
+code 1
+$ partprobe -h | head; partprobe nosuch; echo "code $?"
+Usage: partprobe [OPTION] [DEVICE]...
+Inform the operating system about partition table changes.
+
+  -d, --dry-run    do not actually inform the operating system
+  -s, --summary    print a summary of contents
+  -h, --help       display this help and exit
+  -v, --version    output version information and exit
+
+When no DEVICE is given, probe all partitions.
+
+Error: Could not stat device nosuch - No such file or directory.
+code 1

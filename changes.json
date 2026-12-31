@@ -1,6 +1,33 @@
 {
   "changes": [
     {
+      "day": "2027-01-01",
+      "kind": "new",
+      "pr": [63],
+      "ja": "`fdisk`・`parted`・`mkfs`・`lvreduce`・`apt`・`dnf` などの質問に、本物と同じように答えられるようにしました。`fdisk` は `n` や `p` を 1 つずつ打って進め、`w` を打つまでディスクは変わりません。文面も Ubuntu と Rocky Linux の実物と比べて合わせてあります。",
+      "ko": "`fdisk`·`parted`·`mkfs`·`lvreduce`·`apt`·`dnf` 등의 질문에 실물처럼 답할 수 있게 했습니다. `fdisk`는 `n`이나 `p`를 하나씩 입력하며 진행하고, `w`를 입력할 때까지 디스크는 바뀌지 않습니다. 문구도 실제 Ubuntu와 Rocky Linux와 비교해 맞췄습니다.",
+      "en-GB": "`fdisk`, `parted`, `mkfs`, `lvreduce`, `apt`, `dnf` and others now ask their questions and wait for your answer, as the real ones do. In `fdisk` you type `n` or `p` step by step, and nothing on the disk changes until `w`. The wording was checked against real Ubuntu and Rocky Linux machines.",
+      "zh-TW": "`fdisk`、`parted`、`mkfs`、`lvreduce`、`apt`、`dnf` 等指令的提問，現在可以像真的一樣回答。在 `fdisk` 中逐步輸入 `n` 或 `p`，直到輸入 `w` 之前磁碟都不會改變。文字也與實際的 Ubuntu 和 Rocky Linux 比對過。"
+    },
+    {
+      "day": "2027-01-01",
+      "kind": "new",
+      "pr": [63],
+      "ja": "LVM を大きく広げました。スナップショットとその時点への復元、`pvmove` でのディスク交換、消してしまったボリュームの `vgcfgrestore` での復旧などを練習できます。`sfdisk`・`tune2fs`・`dmsetup`・`blockdev` など 33 個のコマンドも辞典に加えました。",
+      "ko": "LVM을 크게 넓혔습니다. 스냅숏과 그 시점으로의 복원, `pvmove`를 이용한 디스크 교체, 삭제한 볼륨을 `vgcfgrestore`로 복구하는 것 등을 연습할 수 있습니다. `sfdisk`·`tune2fs`·`dmsetup`·`blockdev` 등 명령어 33개도 사전에 추가했습니다.",
+      "en-GB": "Much more of LVM: take a snapshot and go back to it, replace a disk with `pvmove`, bring back a removed volume with `vgcfgrestore`. 33 commands such as `sfdisk`, `tune2fs`, `dmsetup` and `blockdev` are in the reference too.",
+      "zh-TW": "大幅擴充 LVM：可以練習建立快照並還原到該時間點、用 `pvmove` 更換磁碟、用 `vgcfgrestore` 救回誤刪的磁碟區等。`sfdisk`、`tune2fs`、`dmsetup`、`blockdev` 等 33 個指令也加入了指令辭典。"
+    },
+    {
+      "day": "2027-01-01",
+      "kind": "better",
+      "pr": [63],
+      "ja": "端末の赤い文字は、失敗したコマンドの文だけになりました。`passwd` や `dd` が「できました」と言う行は、もう赤くなりません。",
+      "ko": "터미널의 빨간 글자는 이제 실패한 명령어의 메시지에만 쓰입니다. `passwd`나 `dd`가 완료를 알리는 줄은 더 이상 빨갛지 않습니다.",
+      "en-GB": "Red text in the terminal now means a command has failed. The lines in which `passwd` or `dd` report success are no longer red.",
+      "zh-TW": "終端機的紅字現在只用於失敗的指令。`passwd` 或 `dd` 回報成功的文字不再顯示為紅色。"
+    },
+    {
       "day": "2026-12-31",
       "kind": "new",
       "pr": [61],
