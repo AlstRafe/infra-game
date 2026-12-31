@@ -3176,17 +3176,18 @@ input:placeholder-shown {
   .to-term {
     display: inline-flex;
   }
-  /* while a command is typed the terminal has all that the keyboard leaves (its height: js/ui/app.js) */
-  body:has(#termInput:focus) .topbar {
+  /* while a command is typed on the screen's keyboard (html[data-keyboard]: js/ui/app.js) the terminal has all that the
+     keyboard leaves */
+  [data-keyboard] body:has(#termInput:focus) .topbar {
     position: static;
   }
-  body:has(#termInput:focus) .terminal.max {
+  [data-keyboard] body:has(#termInput:focus) .terminal.max {
     inset: 0;
   }
-  html:has(#termInput:focus) {
+  html[data-keyboard]:has(#termInput:focus) {
     scroll-padding-block: 0;
   }
-  body:has(#termInput:focus) .term-head {
+  [data-keyboard] body:has(#termInput:focus) .term-head {
     display: none;
   }
   /* a long prompt (root@web-21:/etc/nginx/conf.d#) leaves the command a line of its own */
@@ -3212,7 +3213,7 @@ input:placeholder-shown {
     height: calc(var(--window) - var(--nav) - 12px);
   }
   /* the keyboard leaves some 180px: they are for the prompt and the last lines */
-  body:has(#termInput:focus) .term-goal:not([hidden]) {
+  [data-keyboard] body:has(#termInput:focus) .term-goal:not([hidden]) {
     display: none;
   }
 }
@@ -4905,7 +4906,7 @@ code[data-ref-cmd]:hover {
     --tabs-room: calc(57px + env(safe-area-inset-bottom));
     --tabs: var(--tabs-room);
   }
-  :root:has(:is(input, textarea):focus) {
+  :root[data-keyboard] {
     --tabs: 0px; /* it steps aside while a visitor types (below) */
   }
   html:not(.fit6) .brand-text {
@@ -5005,8 +5006,8 @@ code[data-ref-cmd]:hover {
   main {
     padding-bottom: var(--tabs-room);
   }
-  /* while typing (the on-screen keyboard is up) the tab bar steps aside */
-  body:has(:is(input, textarea):focus) .topnav {
+  /* while the screen's keyboard is up the tab bar steps aside (js/ui/app.js) */
+  [data-keyboard] .topnav {
     display: none;
   }
 }

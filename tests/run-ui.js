@@ -274,6 +274,41 @@ const ODD_HASHES = [
       await go(page, h);
       if (!(await page.$("#toast.show"))) errors.push(`${h}: leads elsewhere without a word`);
     }
+    // an address that only leads to another screen is not one of the steps of the browser's Back: nobody could get past it
+    for (const h of ["#/play/no-such", "#/drill/linux/none", "#/exam/none", "#/review"]) {
+      await go(page, "#/ref/c/kubectl");
+      await page.evaluate((hash) => (location.hash = hash), h);
+      await page.waitForFunction((hash) => location.hash !== hash, h, { timeout: 3000 });
+      await page.goBack();
+      await page.waitForTimeout(50);
+      const back = await page.evaluate(() => location.hash);
+      if (back !== "#/ref/c/kubectl") errors.push(`${h}: Back leads to ${back}`);
+    }
+    // a link to another site opens a new tab: in place of the page there is no way back in the PC app's window
+    for (const h of ["#/changes", "#/roadmap/cka", "#/ref/c/kubectl"]) {
+      await go(page, h);
+      const same = await page.$$eval("a[href^='http']", (links) =>
+        links
+          .filter((/** @type {HTMLAnchorElement} */ a) => a.origin !== location.origin && a.target !== "_blank")
+          .map((a) => a.outerHTML.slice(0, 120)),
+      );
+      if (same.length) errors.push(`${h}: another site in place of the page: ${same[0]}`);
+    }
+    // a narrow window on a PC: the cursor in a field takes no button away (only a phone's own keyboard does)
+    const narrow = await newPage();
+    await narrow.setViewportSize({ width: 700, height: 700 });
+    await narrow.goto(BASE + "#/play/" + info.missions[0]);
+    await narrow.waitForSelector("#viewMission:not([hidden])");
+    const buttons = () =>
+      narrow.$$eval(
+        "#termUndo, #termMax, #termClear, .topnav a",
+        (all) => all.filter((e) => e.getClientRects().length).length,
+      );
+    const shown = await buttons();
+    await narrow.focus("#termInput");
+    if (!shown || (await buttons()) !== shown)
+      errors.push(`narrow window: ${shown} buttons, fewer while a command is typed`);
+    await narrow.context().close();
     // the skills check: every question answered, then a mission it recommends opens (nothing is locked)
     await go(page, "#/survey");
     await page.click("#surveyBody .sv-main");
@@ -528,6 +563,7 @@ const ODD_HASHES = [
 
     stamp("missions");
     // 3. every drill level and mock exam, answered (wrong as often as not)
+    let retried = false;
     for (const h of [
       ...pick(info.drills, 4).map((d) => "#/drill/" + d),
       ...pick(info.exams, 2).map((e) => "#/exam/" + e),
@@ -563,6 +599,18 @@ const ODD_HASHES = [
         await settle(page, 20);
       }
       await look(page, `${h} result`);
+      const steps = await page.evaluate(() => window.history.length);
+      const again = await page.$("#retryRun");
+      if (again && !retried) {
+        retried = true;
+        await again.click();
+        await look(page, `${h} once more`);
+        const count = await page.textContent("#drillCount");
+        if (!/^1 \//.test(count)) errors.push(`${h}: once more starts at ${count}`);
+        if ((await page.evaluate(() => window.history.length)) !== steps)
+          errors.push(`${h}: once more adds steps to the browser's Back`);
+        continue;
+      }
       const review = await page.$("#reviewRun");
       if (review) {
         await review.click();

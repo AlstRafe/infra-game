@@ -56,10 +56,13 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove("show"), 2800);
   }
+  /** Another screen in place of this one, which shows nothing itself: the browser's Back must not come here again (it
+   * would be sent on once more, and nobody could get past it). */
+  const instead = (hash) => location.replace(hash);
   /** A link to a mission, question or unit that is not here (made in another browser, or cut off): the list it belongs
    * to, saying so. */
   function lost(list) {
-    location.hash = list;
+    instead(list);
     toast(T("この項目は見つかりませんでした。"));
   }
   const trackOf = (id) => IG.tracks.find((t) => t.id === id);
@@ -353,8 +356,7 @@
     try {
       run = IG.drillRun(topic, ref);
     } catch (e) {
-      location.hash = "#/learn";
-      return;
+      return instead("#/learn");
     }
     openRunView(trackOf(topic), `#/learn/${topic}`);
     $("drillNotes").innerHTML =
@@ -370,8 +372,7 @@
     try {
       run = (timed ? IG.timedExamRun : IG.examRun)(certId, Math.min(IG.EXAM_SIZE, cov.qs));
     } catch (e) {
-      location.hash = "#/learn";
-      return;
+      return instead("#/learn");
     }
     openRunView(trackOf(c.topic), `#/learn/${c.topic}`);
     $("drillNotes").innerHTML = `<h2>${esc(c.code)}</h2>
@@ -545,13 +546,7 @@
         window.scrollTo(0, 0);
         renderQuestion();
       };
-    $("retryRun").onclick = () => {
-      const h = location.hash;
-      location.hash = "#/learn";
-      setTimeout(() => {
-        location.hash = h;
-      }, 0);
-    };
+    $("retryRun").onclick = route;
   }
 
   // Right answers per official domain, after a mock exam
@@ -655,10 +650,7 @@
       </div>`;
   }
   function startPractice(r, back) {
-    if (!r) {
-      location.hash = "#/today";
-      return;
-    }
+    if (!r) return instead("#/today");
     run = r;
     openRunView(null, back);
     $("drillNotes").innerHTML =
@@ -1806,7 +1798,7 @@
                       `<li class="note-line"><span class="note-kind note-${line.kind}">${esc(C.KIND_NAMES[line.kind][lang])}</span>` +
                       `<p>${inlineCode(line.texts[lang] || line.texts.ja, true)}</p>` +
                       (line.pr.length
-                        ? `<span class="note-prs">${line.pr.map((n) => `<a href="${REPOSITORY}/pull/${n}">#${n}</a>`).join("")}</span>`
+                        ? `<span class="note-prs">${line.pr.map((n) => `<a href="${REPOSITORY}/pull/${n}" target="_blank" rel="noopener">#${n}</a>`).join("")}</span>`
                         : "") +
                       "</li>",
                   )
@@ -2126,6 +2118,22 @@
      the goal, the last lines and the prompt are seen together (in one column only). */
   const seen = window.visualViewport;
   if (seen && matchMedia("(pointer: coarse)").matches) {
+    /* <html data-keyboard> while the screen's keyboard is up (css/app.css puts the tab bar and the terminal's head
+       aside). The cursor in a field alone is not that: in a narrow window on a PC, and on a phone whose keyboard was
+       closed again, the buttons would be gone. */
+    let whole = 0;
+    let wide = 0;
+    const keyboard = () => {
+      if (innerWidth !== wide) whole = 0; // turned
+      wide = innerWidth;
+      whole = Math.max(whole, innerHeight, seen.height);
+      const up = !!document.activeElement?.matches("input, textarea") && whole - seen.height > 120 && seen.scale < 1.01;
+      document.documentElement.toggleAttribute("data-keyboard", up);
+    };
+    keyboard();
+    seen.addEventListener("resize", keyboard);
+    document.addEventListener("focusin", keyboard);
+    document.addEventListener("focusout", () => document.documentElement.removeAttribute("data-keyboard"));
     const fitTerminal = () => {
       const box = $("terminal"),
         typing = document.activeElement === $("termInput") && ONE_COLUMN.matches;
