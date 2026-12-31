@@ -344,6 +344,18 @@ const ODD_HASHES = [
     await page.click("#rNext");
     await go(page, "#/");
     await page.click("#openSync");
+    // under the site list (js/core/first.js) its accounts do the same, and who is signed in needs no code
+    for (const [state, code] of [
+      ["accounts", true],
+      ["signed-in", false],
+    ]) {
+      await page.evaluate((name) => document.documentElement.classList.add(name), state);
+      await look(page, `sync dialog, ${state}`);
+      if ((await page.isVisible("#syncNew")) !== code) errors.push(`sync dialog, ${state}: the code's part is wrong`);
+      if ((await page.locator("#syncModal a[href='../account']:visible").count()) !== 1)
+        errors.push(`sync dialog, ${state}: not one way to the account`);
+    }
+    await page.evaluate(() => document.documentElement.classList.remove("accounts", "signed-in"));
     await look(page, "sync dialog");
     await page.click("#syncNew");
     await page.waitForFunction(() => document.querySelector("#syncCode").textContent.length > 0);

@@ -5618,9 +5618,23 @@ a.study-tile:hover {
   gap: 2px;
 }
 
-/* sync between devices, others' solutions (js/game/cloud.js) */
+/* sync between devices, others' solutions (js/game/cloud.js); an account of the site list does the same without a code
+   (js/core/first.js writes the classes) */
 .modal.sync > :not(header) {
   margin-inline: 20px;
+}
+.modal.sync h3 {
+  margin: 22px 0 6px;
+  font-size: 1rem;
+}
+.modal.sync .muted {
+  padding-inline: 0;
+}
+html:not(.accounts) .accounts-only,
+html:not(.signed-in) .signed-in-only,
+.signed-in .signed-out-only,
+.signed-in .sync-code-way:has(#syncOn[hidden]) {
+  display: none;
 }
 .sync-join {
   display: flex;
