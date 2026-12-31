@@ -353,7 +353,7 @@ export PATH
         2,
       );
     const dir = ctx.resolve(dirs[0]);
-    const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user), ownParents: true };
+    const own = { owner: ctx.user, group: ctx.group, ownParents: true };
     if (!ctx.shell.canWrite(dir)) return fail(`Error: [Errno 13] Permission denied: '${dir}'`);
     const debian =
       !/^\/usr\/local\//.test(me.exe) && ctx.host.os !== "rhel" && !(ctx.host.system && ctx.host.system.applets);
@@ -745,7 +745,7 @@ export PATH
     if (fresh.length) {
       const last = fresh.map(([n]) => n).reverse();
       say(`Installing collected packages: ${last.map(title).join(", ")}`);
-      const own = { owner: ctx.user, group: ctx.host.primaryGroup(ctx.user) };
+      const own = { owner: ctx.user, group: ctx.group };
       const make = (p, text, size, mode) => {
         if (!vfs.isDir(VFS.parent(p))) vfs.mkdirp(VFS.parent(p), Object.assign({ ownParents: true }, own));
         vfs.write(p, text, Object.assign({ size, mode }, own));

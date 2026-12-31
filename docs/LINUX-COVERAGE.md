@@ -2,8 +2,8 @@
 
 CoreLab の Linux はブラウザ内のシミュレーションです。インフラ運用でよく使う範囲について、実機（Ubuntu 22.04 / 24.04、RHEL 9）と同じ書式・出力・エラーメッセージ・終了コードになるよう作り込んでいます。網羅性のチェックには LPIC-1（101/102）と LFCS（Operations / Networking / Storage / Essential Commands / Users & Groups）の出題範囲を使いました。
 
-- 実装コマンド数: 約 365（シェル組み込みを除く）
-- 回帰テスト: `node tests/run-linux.js`（約 580 件、実機の出力と照合）と `node tests/run-programs.js`
+- 実装コマンド数: 約 430
+- 回帰テスト: `node tests/run-linux.js`（約 580 件、実機の出力と照合）、`node tests/run-programs.js`、`node tests/run-terminal.js`（`tests/terminal/`。アカウント・sudo・ファイル・圧縮の約 2,900 行は、本物の Ubuntu 22.04 と Rocky Linux 9 に同じ行を打って見比べたもの）
 - 練習場所: フリーラボの `ssh lab-ubuntu`（Ubuntu 24.04・未使用の 20GB ディスク付き）と `ssh lab-rhel`（RHEL 9・LVM 構成・10GB ディスク付き）
 
 凡例: ✅ 対応 / △ 一部対応（制限あり） / ❌ 非対応（理由つき）
@@ -12,42 +12,43 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 
 本物の bash 5.1.16 に同じスクリプトを渡し、出力・エラーの文・終了コードを比べています（`tests/programs/shell.txt`、245 本）。
 
-| 機能                                                                                            | 状態 | 備考                                                                         |
-| ----------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------- |
-| 変数・`export`・`unset`・`readonly`・`local`・`declare`（`-i` `-l` `-u` `-n` `-p` `-f`）        | ✅   | `export` しない変数は子プロセス（`bash -c`、スクリプト）に渡らない           |
-| 配列・連想配列（`${a[@]}`・`${!a[@]}`・`${#a[@]}`・`+=`）・`mapfile`・`read -a`                 | ✅   | 連想配列の並び順も bash のハッシュのとおり                                   |
-| `${var:-x}` `${#v}` `${v%.*}` `${v//a/b}` `${v:0:3}` `${v^^}` `${!v}` `${v@Q}` など             | ✅   |                                                                              |
-| `$(...)`・バッククォート・`<(...)`・`$((...))`・`((...))`・`let`                                | ✅   | 計算は 64 ビット整数。`2#101`・`**`・`?:` も                                 |
-| ブレース展開・`~`・グロブ（`globstar`・`extglob`・`nullglob`）・単語分割・クォート（`$'...'`）  | ✅   | 一致しないグロブはそのまま残る（bash と同じ）                                |
-| `if`・`for`（リスト/C 形式）・`while`・`until`・`case`（`;&` `;;&`）・`select`・関数・`return`  | ✅   | `FUNCNAME`・`BASH_LINENO`・`caller` も                                       |
-| `[ ]`・`test`・`[[ ]]`（パターン・`=~` と `BASH_REMATCH`）                                      | ✅   |                                                                              |
-| パイプ・`&&`・`\|\|`・`;`・`!`・`\|&`・`PIPESTATUS`・サブシェル `( )`・グループ `{ }`           | ✅   | `coproc` は ❌                                                               |
-| リダイレクト（`>` `>>` `>\|` `<` `<>` `2>&1` `&>` `3>` `>&-` `{fd}>`）・ヒアドキュメント・`<<<` | ✅   | `sudo echo x > /etc/f` が失敗するのも実機どおり                              |
-| `read`（パイプ・ヒアドキュメント・`while read`・端末で打った行）                                | ✅   | `-s`（表示しない）、`-p`（プロンプト）、`-n`、`-d`、`-u` も。終わりは Ctrl+D |
-| `printf`（`%q` `%b` `%(...)T` `-v`）・`getopts`・`shift`・`eval`・`exec`                        | ✅   |                                                                              |
-| `trap`（`EXIT` `ERR` `DEBUG` `RETURN` とシグナル）                                              | ✅   |                                                                              |
-| `set`（`-e` `-u` `-x` `-v` `-n` `-f` `-C` `-E` `-T` `-o pipefail` など）・`shopt`               | ✅   | `-e` が効かない場所（`if` の条件、`&&` の左など）も実機どおり                |
-| 書き間違い（閉じ忘れ・余分な `done` など）                                                      | ✅   | 行番号とメッセージも bash のとおり。`bash -n` でも確かめられる               |
-| 履歴（`history`・`!!`・`!n`・`!$`・Ctrl+R）・`alias`・`source`・`type`                          | ✅   |                                                                              |
-| 複数行入力・Tab 補完                                                                            | ✅   |                                                                              |
-| スクリプト実行（shebang・`chmod +x`・`bash -x`）                                                | ✅   | `python3`・`node` のスクリプトも動く（小さな処理系）。Perl・Ruby は ❌       |
-| バックグラウンド `&`・`jobs`・`fg`・`wait`（`-n`）・`kill %1`・`nohup`・`disown`                | ✅   | 待ち受けるもの（`python3 -m http.server &` など）は動き続ける                |
+| 機能                                                                                            | 状態 | 備考                                                                                                |
+| ----------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------- |
+| 変数・`export`・`unset`・`readonly`・`local`・`declare`（`-i` `-l` `-u` `-n` `-p` `-f`）        | ✅   | `export` しない変数は子プロセス（`bash -c`、スクリプト）に渡らない                                  |
+| 配列・連想配列（`${a[@]}`・`${!a[@]}`・`${#a[@]}`・`+=`）・`mapfile`・`read -a`                 | ✅   | 連想配列の並び順も bash のハッシュのとおり                                                          |
+| `${var:-x}` `${#v}` `${v%.*}` `${v//a/b}` `${v:0:3}` `${v^^}` `${!v}` `${v@Q}` など             | ✅   |                                                                                                     |
+| `$(...)`・バッククォート・`<(...)`・`$((...))`・`((...))`・`let`                                | ✅   | 計算は 64 ビット整数。`2#101`・`**`・`?:` も                                                        |
+| ブレース展開・`~`・グロブ（`globstar`・`extglob`・`nullglob`）・単語分割・クォート（`$'...'`）  | ✅   | 一致しないグロブはそのまま残る（bash と同じ）                                                       |
+| `if`・`for`（リスト/C 形式）・`while`・`until`・`case`（`;&` `;;&`）・`select`・関数・`return`  | ✅   | `FUNCNAME`・`BASH_LINENO`・`caller` も                                                              |
+| `[ ]`・`test`・`[[ ]]`（パターン・`=~` と `BASH_REMATCH`）                                      | ✅   |                                                                                                     |
+| パイプ・`&&`・`\|\|`・`;`・`!`・`\|&`・`PIPESTATUS`・サブシェル `( )`・グループ `{ }`           | ✅   | `coproc` は ❌                                                                                      |
+| リダイレクト（`>` `>>` `>\|` `<` `<>` `2>&1` `&>` `3>` `>&-` `{fd}>`）・ヒアドキュメント・`<<<` | ✅   | `sudo echo x > /etc/f` が失敗するのも実機どおり                                                     |
+| `read`（パイプ・ヒアドキュメント・`while read`・端末で打った行）                                | ✅   | `-s`（表示しない）、`-p`（プロンプト）、`-n`、`-d`、`-u`、`-t`（時間切れは 142）も。終わりは Ctrl+D |
+| 入力を待つコマンド（スクリプトの中でも）                                                        | ✅   | 答えると続きから動く。Ctrl+C で中断、`timeout` の時間切れも。`$( )` の中だけは待てない              |
+| `printf`（`%q` `%b` `%(...)T` `-v`）・`getopts`・`shift`・`eval`・`exec`                        | ✅   |                                                                                                     |
+| `trap`（`EXIT` `ERR` `DEBUG` `RETURN` とシグナル）                                              | ✅   |                                                                                                     |
+| `set`（`-e` `-u` `-x` `-v` `-n` `-f` `-C` `-E` `-T` `-o pipefail` など）・`shopt`               | ✅   | `-e` が効かない場所（`if` の条件、`&&` の左など）も実機どおり                                       |
+| 書き間違い（閉じ忘れ・余分な `done` など）                                                      | ✅   | 行番号とメッセージも bash のとおり。`bash -n` でも確かめられる                                      |
+| 履歴（`history`・`!!`・`!n`・`!$`・Ctrl+R）・`alias`・`source`・`type`                          | ✅   |                                                                                                     |
+| 複数行入力・Tab 補完                                                                            | ✅   |                                                                                                     |
+| スクリプト実行（shebang・`chmod +x`・`bash -x`）                                                | ✅   | `python3`・`node` のスクリプトも動く（小さな処理系）。Perl・Ruby は ❌                              |
+| バックグラウンド `&`・`jobs`・`fg`・`wait`（`-n`）・`kill %1`・`nohup`・`disown`                | ✅   | 待ち受けるもの（`python3 -m http.server &` など）は動き続ける                                       |
 
 ## ファイル・権限
 
-| 機能                                                                                       | 状態 | 備考                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ls`・`cp`・`mv`・`rm`・`mkdir -p`・`ln -s`・`link`/`unlink`・`install`・`mkfifo`・`shred` | ✅   | `rm -rf /` は実機同様に拒否                                                                                                                            |
-| パーミッション（rwx・所有者・グループ・umask・sticky bit）での拒否                         | ✅   | `/etc/shadow`・`/root` は一般ユーザーから読めない                                                                                                      |
-| `chmod`（数値・記号）・`chown`・`chgrp`（-R）                                              | ✅   | setgid ディレクトリの中に作ったファイル・ディレクトリはグループを引き継ぐ                                                                              |
-| ACL（`setfacl -m/-x/-b/-d/-R`・`getfacl`）                                                 | ✅   | 名前付きユーザー/グループ・マスク・既定 ACL の継承まで権限判定に反映。`ls -l` の `+` 表示あり。Ubuntu では `sudo apt install acl` が必要（実機どおり） |
-| `chattr +i / +a`・`lsattr`                                                                 | ✅   | `+i` は root でも書き込み・削除不可（Operation not permitted）。`+a` はリダイレクトの追記のみ許可し、削除を拒否                                        |
-| `stat`・`file`・`du`・`find`（-name -type -size -mtime -user -perm -exec -delete …）       | ✅   |                                                                                                                                                        |
-| `md5sum`・`sha1sum`・`sha256sum`・`sha384sum`・`sha512sum`・`cksum`（実際の値・`-c` 検証） | ✅   |                                                                                                                                                        |
-| `tar`（c/x/t・z/j/J・-C・--exclude）・`gzip`・`xz`・`bzip2`・`zstd`・`zip`/`unzip`         | ✅   | 中身はシミュレータ独自形式（`file` での判別は実機どおり）                                                                                              |
-| `od`・`xxd`（-p -r -i）・`hexdump -C`                                                      | ✅   |                                                                                                                                                        |
-| `vi`/`vim`/`nano`                                                                          | △    | 画面上のエディタで編集（`:wq` `:q!`）。vim のノーマルモード操作は ❌                                                                                   |
-| `less`/`more`                                                                              | △    | 全文表示（ページ送り・検索なし）                                                                                                                       |
+| 機能                                                                                                         | 状態 | 備考                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ls`・`cp`・`mv`・`rm`・`mkdir -p`・`ln -s`・`link`/`unlink`・`install`・`mkfifo`・`shred`                   | ✅   | `rm -rf /` は実機同様に拒否。`-i` や書き込み禁止のファイルは聞いてくる。ハードリンクと穴あきファイルも                                                 |
+| パーミッション（rwx・所有者・グループ・umask・sticky bit）での拒否                                           | ✅   | `/etc/shadow`・`/root` は一般ユーザーから読めない                                                                                                      |
+| `chmod`（数値・記号）・`chown`・`chgrp`（-R）                                                                | ✅   | setgid ディレクトリの中に作ったファイル・ディレクトリはグループを引き継ぐ                                                                              |
+| ACL（`setfacl -m/-x/-b/-d/-R`・`getfacl`）                                                                   | ✅   | 名前付きユーザー/グループ・マスク・既定 ACL の継承まで権限判定に反映。`ls -l` の `+` 表示あり。Ubuntu では `sudo apt install acl` が必要（実機どおり） |
+| `chattr +i / +a`・`lsattr`                                                                                   | ✅   | `+i` は root でも書き込み・削除不可（Operation not permitted）。`+a` はリダイレクトの追記のみ許可し、削除を拒否                                        |
+| `stat`・`file`・`du`・`find`（-name -type -size -mtime -user -perm -exec -delete …）                         | ✅   |                                                                                                                                                        |
+| `md5sum`・`sha1sum`・`sha256sum`・`sha384sum`・`sha512sum`・`cksum`（実際の値・`-c` 検証）                   | ✅   |                                                                                                                                                        |
+| `tar`（c/x/t/r/u/d・z/j/J・-C・--exclude・--strip-components）・`gzip`・`xz`・`bzip2`・`zstd`・`zip`/`unzip` | ✅   | gzip と zip の大きさは実際に圧縮した値。中身はシミュレータ独自形式（`file` での判別は実機どおり）                                                      |
+| `od`・`xxd`（-p -r -i）・`hexdump -C`                                                                        | ✅   |                                                                                                                                                        |
+| `vi`/`vim`/`nano`                                                                                            | ✅   | 画面上のエディタ。vi は NORMAL モードから（移動・`dd` `yy` `p` `u` `.`・検索・`:%s`・`:wq`）。スクリプトの途中で開いたときは、閉じるまで待つ           |
+| `less`/`more`                                                                                                | △    | 全文表示（ページ送り・検索なし）                                                                                                                       |
 
 ## テキスト処理
 
@@ -57,27 +58,27 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 | `sed`（s///・アドレス・範囲・d p a i c y q・-n -i -E・ホールドスペース）                                                 | ✅   |                                                  |
 | `awk`（BEGIN/END・連想配列・制御構文・printf・split/sub/gsub/match・-F -v）                                              | ✅   | `getline` は ❌                                  |
 | `sort`・`uniq`・`cut`・`paste`・`tr`・`wc`・`head`・`tail`・`join`・`split`・`comm`・`column`・`fmt`・`nl`・`tac`・`rev` | ✅   | `tail -f` は現時点の内容のみ                     |
-| `diff`（-u -q）・`cmp`・`xargs`・`tee`・`printf`・`seq`・`expr`・`bc`・`numfmt`・`factor`                                | ✅   |                                                  |
+| `diff`（-u -q）・`cmp`・`xargs`（-p も）・`tee`・`printf`・`seq`・`expr`・`bc`・`numfmt`・`factor`                       | ✅   |                                                  |
 | `jq`                                                                                                                     | ✅   | 本物の jq の文法（WebAssembly 版）               |
 | `iconv`（-f -t -l・ASCII 変換時の illegal input 検出）                                                                   | △    | 変換表は持たず、文字コードの判定とエラーのみ再現 |
 | `date`（+書式・-d）・`base64`・`strings`（binutils 導入後）                                                              | ✅   |                                                  |
 
 ## ユーザー・権限昇格
 
-| 機能                                                                                                                        | 状態 | 備考                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------- |
-| `whoami`・`id`・`groups`・`who`・`w`・`last`・`lastb`・`getent`・`logname`・`tty`                                           | ✅   |                                                                                    |
-| `sudo`（-i -u -l）・sudo 権限なしの拒否と auth.log 記録                                                                     | ✅   | NOPASSWD 設定（クラウド既定）。パスワード入力は ❌                                 |
-| `useradd`・`usermod -aG`・`userdel -r`・`groupadd`・`gpasswd`・`chpasswd`・`passwd -l/-u/-S`・`chage`・`chsh -s`・`chfn -f` | ✅   | `/etc/passwd` `/etc/group` `/etc/shadow` に反映。`chsh` は `/etc/shells` を検証    |
-| `su - user`（root から）                                                                                                    | ✅   | 一般ユーザーからはパスワードが必要なため ❌（`sudo su -` を案内）                  |
-| `passwd`（対話）・`visudo`                                                                                                  | △    | 対話入力は再現できないため `chpasswd` を案内。visudo は編集と簡易構文チェック      |
-| グループ追加の反映タイミング                                                                                                | ❌   | 実機では再ログインまで新しいグループが効かないが、シミュレータでは即時に反映される |
+| 機能                                                                                                                                                                  | 状態 | 備考                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `whoami`・`id`・`groups`・`who`・`w`・`last`・`lastb`・`getent`・`logname`・`tty`                                                                                     | ✅   |                                                                                                                                               |
+| `sudo`（-i -u -l -v -k -n -S -b -e）・`/etc/sudoers` と `sudoers.d`（別名・`NOPASSWD`・`Defaults`）・auth.log への記録                                                | ✅   | 打った文字は表示されず、3 回まで聞き直す。一度通ると 15 分（RHEL は 5 分）は聞かれない                                                        |
+| `useradd`・`usermod`・`userdel -r`・`groupadd`・`groupmod`・`gpasswd`・`chpasswd`・`passwd`（-l -u -d -e -S）・`chage`・`chsh`・`chfn`・`adduser`/`deluser`（Ubuntu） | ✅   | `/etc/passwd` `/etc/group` `/etc/shadow` に反映。弱いパスワードの断り方、聞かれる順番、終了コードも実機どおり。`chsh` は `/etc/shells` を検証 |
+| `su`（- と -c）・`runuser`・`newgrp`・`sg`                                                                                                                            | ✅   | 一般ユーザーは相手のパスワードを聞かれる。パスワードのない相手には入れない                                                                    |
+| `visudo`（-c -f）・`vipw`・`vigr`・`sudoedit`                                                                                                                         | ✅   | 書き間違えたまま閉じると「What now?」と聞いてくる。`/etc/passwd` を直接書き換えてもアカウントは変わらない                                     |
+| グループ追加の反映タイミング                                                                                                                                          | ❌   | 実機では再ログインまで新しいグループが効かないが、シミュレータでは即時に反映される                                                            |
 
 ## プロセス・サービス・ログ・ジョブ
 
 | 機能                                                                                                                         | 状態 | 備考                                                                                                                                   |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `ps`・`pgrep`・`pidof`・`pstree`・`kill`・`pkill`・`killall`・`nice`・`renice`・`pmap`・`ionice -p`・`taskset -p`・`chrt -p` | ✅   |                                                                                                                                        |
+| `ps`・`pgrep`・`pidof`・`pstree`・`kill`・`pkill`・`killall`・`nice`・`renice`・`pmap`・`ionice -p`・`taskset -p`・`chrt -p` | ✅   | `nohup`・`setsid`・`timeout`・`flock`・`stdbuf`・`env` で起動したものも親子関係のとおりに並ぶ                                          |
 | `top`・`htop`・`watch`                                                                                                       | △    | 1 回分のスナップショットを表示                                                                                                         |
 | `systemctl`（status/start/stop/restart/reload/enable/disable/--now/mask/cat/show/daemon-reload/--failed）                    | ✅   | 自作ユニットも起動可。ExecStart 不備は 203/EXEC で失敗                                                                                 |
 | `journalctl`（-u -n -f -e -x -p -k -r --since）・`logger`・syslog/auth.log・`logrotate`                                      | ✅   | `-f` は現時点まで表示                                                                                                                  |
@@ -133,8 +134,8 @@ CoreLab の Linux はブラウザ内のシミュレーションです。イン�
 
 ## 再現できないもの（シミュレーションの限界）
 
-- 対話型の画面操作（vim の全機能、top/htop のキー操作、less のページ送り、tmux/screen、fdisk・parted の対話モード）
-- キーボードからのパスワードや確認の入力（passwd、su、ssh のパスワード認証、`[y/n]` プロンプト）。代わりに `-y`・`-F`・`echo y |` などを案内します
+- 対話型の画面操作（top/htop のキー操作、less のページ送り、tmux/screen、fdisk・parted の対話モード）
+- apt・dnf・fdisk・mkfs などの `[y/n]` の確認と、ssh のパスワード認証。代わりに `-y`・`-F`・`echo y |` などを案内します
 - Perl・Ruby など、bash・Python・JavaScript・Go 以外の言語（Python と JavaScript は小さな処理系、Go は手引きに出てくる形だけ）、git、コンパイル（gcc/make）
 - 本物のネットワークとカーネル機能（インターネット・SELinux・cgroups・名前空間）
 - 時間経過で動く処理（cron/at ジョブの実行、ログの継続出力）

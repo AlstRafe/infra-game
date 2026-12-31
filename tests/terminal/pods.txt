@@ -56,7 +56,7 @@ tar: Removing leading `/' from member names
 
 user  nginx;
 $ kubectl port-forward pod/web 8080:80 &
-[1] 6000
+[1] 4301
 Forwarding from 127.0.0.1:8080 -> 80
 Forwarding from [::1]:8080 -> 80
 $ curl -s localhost:8080
@@ -188,7 +188,7 @@ $ kubectl exec site -- sh -c 'echo $DB_PASSWORD; cat /work/state; ls -l /usr/sha
 Defaulted container "web" out of: web, side, wait (init)
 s3cret
 ready
-total 4
+total 0
 lrwxrwxrwx 1 root root 17 Apr  1 09:00 index.html -> ..data/index.html
 <h1>from a ConfigMap</h1>
 $ kubectl logs site -c wait; kubectl logs site -c side
@@ -212,7 +212,7 @@ PID   USER     TIME  COMMAND
    29 nginx     0:00 nginx: worker process
    30 nginx     0:00 nginx: worker process
    31 root      0:00 sh
-   44 root      0:00 ps
+   32 root      0:00 ps
 $ exit
 Session ended, the ephemeral container will not be restarted but may be reattached using 'kubectl attach site -c debugger-m62d9 -i -t' if it is still running
 [operator@bastion:~$]

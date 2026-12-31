@@ -33,7 +33,7 @@ python -m http.server 8123
 ミッション中の助け:
 
 - **段階ヒント**: 各目標のヒントは「考え方 → 使うコマンド → 答え」の順に 1 段ずつ。最後の段は模範解答のうちその目標を達成するコマンドだけを示します（ヒント 2 回分として数えます）
-- **巻き戻し**: ターミナル右上の「↶ 戻す」で直前のコマンドを取り消し、その前の状態に戻ります（それまでの操作をはじめから同じ時刻で再生し直すので、Pod 名なども同じ。エディタで保存した内容も再現）
+- **巻き戻し**: ターミナル右上の「↶ 戻す」で直前のコマンドを取り消し、その前の状態に戻ります（それまでの操作をはじめから同じ時刻で再生し直すので、Pod 名なども同じ。エディタで保存した内容や、聞かれて答えた内容も再現）
 - **Tab 補完**: コマンド・ファイル・kubectl のリソース名に加え、`-` のあとは各コマンドのオプション（man ページと辞典の使用例から。`kubectl get` なら get で使うものだけ）、`ip`・`nmcli`・`git` などはサブコマンドも
 - **履歴の書き出し**: クリア画面の「あなたの手順をファイルに保存（.sh）」と、ホーム下の「コマンド履歴を書き出す」（直近 100 回分を Markdown で）
 - **IaC ツール**: `ansible` / `ansible-playbook`（INI・YAML インベントリ、主なモジュール、handler、`--check --diff`、Jinja）、`terraform`（HCL、init/plan/apply/destroy、tfstate、手作業のずれ検出。AWS の S3・SG・EC2 と local_file）、`helm`（repo・install・upgrade・history・rollback・template、Go テンプレート）、`kustomize` と `kubectl apply -k`（overlay・patches・images・replicas・configMapGenerator）
@@ -87,7 +87,7 @@ AI・機械学習や言語フレームワークなど、このゲームの範囲
 
 ## シミュレータが扱えるもの（抜粋）
 
-- **Linux（Ubuntu 22.04/24.04・RHEL 9）**: bash 互換シェル（変数展開・`$(...)`・ヒアドキュメント・関数・ループ・`[[ ]]`・リダイレクト・履歴・Tab 補完）、権限（所有者・umask・sudo・ACL・chattr）、ユーザー管理、systemd/journalctl、apt/dnf、ネットワーク（ip/ss/ufw/firewalld/nmcli/netplan）、ストレージ（parted・LVM・mkfs・fstab・スワップ・オンライン拡張）など約 300 コマンド。対応範囲と再現できないものは [docs/LINUX-COVERAGE.md](docs/LINUX-COVERAGE.md) を参照
+- **Linux（Ubuntu 22.04/24.04・RHEL 9）**: bash 互換シェル（変数展開・`$(...)`・ヒアドキュメント・関数・ループ・`[[ ]]`・リダイレクト・履歴・Tab 補完）、権限（所有者・umask・sudo・ACL・chattr）、ユーザー管理、入力を待つコマンド（`passwd`・`sudo`・`read`・`rm -i`・`visudo` など。スクリプトの中でも答えると続きから動く）、systemd/journalctl、apt/dnf、ネットワーク（ip/ss/ufw/firewalld/nmcli/netplan）、ストレージ（parted・LVM・mkfs・fstab・スワップ・オンライン拡張）など約 430 コマンド。対応範囲と再現できないものは [docs/LINUX-COVERAGE.md](docs/LINUX-COVERAGE.md) を参照
 - **kubectl / oc**: get（-o wide/yaml/json/name/jsonpath, -l, -A, --show-labels）・describe・logs・apply/create/delete/edit/patch・scale・set image/env・rollout status/history/undo/restart・exec・run --rm・expose・top・cordon/drain・config。OpenShift は login・new-project・new-app・expose（Route）・SCC
 - **Kubernetes の挙動**: スケジューラ（requests・taint・DiskPressure）、イメージ pull（存在しないタグ・401・Harbor ポリシー）、ConfigMap/Secret 参照、RollingUpdate（失敗時に旧 Pod を残す）、Service/Endpoints（selector・targetPort）、readinessProbe
 - **docker / docker compose**: 実際のサブコマンドとオプションの大半（run・exec・cp・commit・build・volume・network・inspect・stats・events、compose の up・logs・exec・run・--build など）。コンテナの中は 1 台の小さなホストで、`docker run -it ubuntu bash` で入って `apt-get install` でき、Python（Flask・FastAPI）・Node.js（Express）・Go のアプリ、nginx・PostgreSQL・Redis が動きます。メモリの上限（137）、読み取り専用、ヘルスチェック、再起動の方針にも対応
@@ -117,12 +117,16 @@ js/sim/               シミュレーションモデル（DOM 非依存）
   kinds.js            マニフェストの検査と既定値。kubetypes.js（型の表）・kuberoles.js（RBAC の既定のロール）は tools/kube.js が書く
   docker.js dockerfile.js registry.js   Docker エンジン・docker build（BuildKit の手順とキャッシュ）・レジストリ
   harbor.js aws.js monitor.js selinux.js   ほかのサービスのモデル（harbor は CLI も）
+  crypt.js sudoers.js deflate.js   パスワードのハッシュ（SHA-512 などは本物と同じ値、Ubuntu の yescrypt は形だけ）、sudoers の文法と判定、gzip と zip の圧縮後の大きさ
   jmespath.js awsprint.js pyyaml.js   aws の --query と --output（表・テキスト）、PyYAML と同じ書き方の YAML
 js/cmd/bash.js        bash の字句解析・構文木・展開・計算・実行（エラーの文も bash 5.1 のとおり）
-js/cmd/shell.js       シェル本体（コマンド実行・変数・権限・ssh/sudo のスタック・ジョブ・Tab 補完）
+js/cmd/shell.js       シェル本体（コマンド実行・変数・権限・ssh/sudo のスタック・ジョブ・Tab 補完）。入力を待つコマンドはジェネレータで、yield* ctx.ask(…) が 1 行、yield* ctx.edit(…) がエディタを待つ
 js/cmd/builtins.js printf.js   組み込みコマンド（declare・set・trap・getopts・read・mapfile など）と、awk も使う printf
+js/cmd/passwd.js shadow.js sudo.js accounts.js   パスワードを決める・確かめる、アカウントの追加と変更（shadow-utils）、su と sudo、Ubuntu の adduser
+js/cmd/ls.js filecopy.js filetools.js findxargs.js tar.js compress.js   ls、cp・mv・rm など、chmod・stat など、find と xargs、tar、gzip・xz・zip など
+js/cmd/launchers.js     ほかのコマンドを起動するもの（env・timeout・nohup・setsid・flock・watch など）
 js/cmd/dates.js         日付の読み書き（date、strftime、「next monday」などの言い方）とタイムゾーン。サーバーの時計とログは UTC
-js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js accounts.js curl.js   Linux コマンド群
+js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js curl.js   Linux コマンド群
 js/cmd/dns.js          名前を引くコマンド（dig / nslookup / host。クラスタの中では CoreDNS の答え）
 js/cmd/options.js     存在しないオプションの文面（どのオプションがあるかは本物の coreutils と grep に尋ねた表）
 js/cmd/docker.js compose.js   docker と docker compose（オプションの一覧は --help の文面そのもの）

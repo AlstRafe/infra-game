@@ -1,0 +1,2688 @@
+# cp, mv, rm, ls, find and their kin: as on Ubuntu 22.04
+@ ubuntu
+
+## rm
+$ touch a b c; mkdir d; touch d/x d/y; ln -s a l; echo hi > full
+$ rm -i a
+[rm: remove regular empty file 'a'? ]
+$ n
+[root@web1:/#]
+$ rm -i a b
+[rm: remove regular empty file 'a'? ]
+$ y
+[rm: remove regular empty file 'b'? ]
+$ yes
+[root@web1:/#]
+$ ls
+bin   c  dev  full  l    media  opt   root  sbin  sys  usr
+boot  d  etc  home  lib  mnt    proc  run   srv   tmp  var
+$ rm -i full l
+[rm: remove regular file 'full'? ]
+$ y
+[rm: remove symbolic link 'l'? ]
+$ y
+[root@web1:/#]
+$ rm -ir d
+[rm: descend into directory 'd'? ]
+$ y
+[rm: remove regular empty file 'd/x'? ]
+$ y
+[rm: remove regular empty file 'd/y'? ]
+$ n
+[rm: remove directory 'd'? ]
+$ n
+[root@web1:/#]
+$ ls d
+y
+$ rm -ir d
+[rm: descend into directory 'd'? ]
+$ y
+[rm: remove regular empty file 'd/y'? ]
+$ y
+[rm: remove directory 'd'? ]
+$ y
+[root@web1:/#]
+$ rm -i d nosuch; echo "code $?"
+rm: cannot remove 'd': No such file or directory
+rm: cannot remove 'nosuch': No such file or directory
+code 1
+$ rm -I c; echo "code $?"
+code 0
+$ touch 1 2 3 4
+$ rm -I 1 2 3 4; echo "code $?"
+[rm: remove 4 arguments? ]
+$ n
+code 0
+[root@web1:/#]
+$ ls
+1  3  bin   dev  home  media  opt   root  sbin  sys  usr
+2  4  boot  etc  lib   mnt    proc  run   srv   tmp  var
+$ rm -I 1 2 3 4; echo "code $?"
+[rm: remove 4 arguments? ]
+$ y
+code 0
+[root@web1:/#]
+$ mkdir -p e/f; touch e/f/g
+$ rm -rI e
+[rm: remove 1 argument recursively? ]
+$ y
+[root@web1:/#]
+$ ls
+bin   dev  home  media  opt   root  sbin  sys  usr
+boot  etc  lib   mnt    proc  run   srv   tmp  var
+$ rm; echo "code $?"
+rm: missing operand
+Try 'rm --help' for more information.
+code 1
+$ rm -f; echo "code $?"
+code 0
+$ rm d; echo "code $?"
+rm: cannot remove 'd': No such file or directory
+code 1
+$ mkdir z; rm z; echo "code $?"
+rm: cannot remove 'z': Is a directory
+code 1
+$ rm -d z; echo "code $?"
+code 0
+$ rm -v c; echo "code $?"
+rm: cannot remove 'c': No such file or directory
+code 1
+$ touch c; rm -i c
+[rm: remove regular empty file 'c'? ]
+$ ^D
+[root@web1:/#]
+$ ls
+bin   c    etc   lib    mnt  proc  run   srv  tmp  var
+boot  dev  home  media  opt  root  sbin  sys  usr
+$ rm -i c
+[rm: remove regular empty file 'c'? ]
+$ ^C
+[root@web1:/#]
+$ ls
+bin   c    etc   lib    mnt  proc  run   srv  tmp  var
+boot  dev  home  media  opt  root  sbin  sys  usr
+$ rm -r .; echo "code $?"
+rm: refusing to remove '.' or '..' directory: skipping '.'
+code 1
+$ rm -rf /; echo "code $?"
+rm: it is dangerous to operate recursively on '/'
+rm: use --no-preserve-root to override this failsafe
+code 1
+$ rm -f nosuch; echo "code $?"
+code 0
+$ rm nosuch; echo "code $?"
+rm: cannot remove 'nosuch': No such file or directory
+code 1
+$ touch q; rm -iv q
+[rm: remove regular empty file 'q'? ]
+$ y
+removed 'q'
+[root@web1:/#]
+
+## write protected
+$ su bob
+[bob@web1:/$]
+$ cd
+[bob@web1:~$]
+$ touch a b; mkdir d; touch d/x; chmod 444 a b d/x
+$ rm a
+[rm: remove write-protected regular empty file 'a'? ]
+$ n
+[bob@web1:~$]
+$ rm a
+[rm: remove write-protected regular empty file 'a'? ]
+$ y
+[bob@web1:~$]
+$ rm -r d
+[rm: remove write-protected regular empty file 'd/x'? ]
+$ y
+[bob@web1:~$]
+$ rm b < /dev/null; echo "code $?"
+code 0
+$ rm -f b; ls
+$ mkdir k; touch k/x; chmod 555 k
+$ rm k/x; echo "code $?"
+rm: cannot remove 'k/x': Permission denied
+code 1
+$ rm -r k; echo "code $?"
+[rm: descend into write-protected directory 'k'? ]
+$ rm /etc/passwd; echo "code $?"
+code 0
+[bob@web1:~$]
+$ y
+y: command not found
+$ echo hi > full; chmod 400 full
+$ rm full
+[rm: remove write-protected regular file 'full'? ]
+$ y
+[bob@web1:~$]
+$ mkdir n; chmod 555 n; rm -r n
+[rm: remove write-protected directory 'n'? ]
+$ y
+[bob@web1:~$]
+$ ls
+k
+$ mv /etc/hostname .; echo "code $?"
+mv: cannot move '/etc/hostname' to './hostname': Permission denied
+code 1
+$ touch r s; chmod 444 s
+$ mv r s
+[mv: replace 's', overriding mode 0444 (r--r--r--)? ]
+$ n
+[bob@web1:~$]
+$ mv r s
+[mv: replace 's', overriding mode 0444 (r--r--r--)? ]
+$ y
+[bob@web1:~$]
+$ ls -l s
+-rw-rw-r-- 1 bob bob 0 Apr  1 09:00 s
+$ touch r; mv r s < /dev/null; echo "code $?"; ls
+code 0
+k  s
+
+## cp and mv
+$ echo 1 > a; echo 2 > b; mkdir d; echo 3 > d/a
+$ cp -i a b
+[cp: overwrite 'b'? ]
+$ n
+[root@web1:/#]
+$ cat b
+2
+$ cp -i a b; echo "code $?"
+[cp: overwrite 'b'? ]
+$ y
+code 0
+[root@web1:/#]
+$ cat b
+1
+$ cp -i a new; echo "code $?"
+code 0
+$ mv -i a b
+[mv: overwrite 'b'? ]
+$ n
+[root@web1:/#]
+$ ls
+a  bin   d    etc   lib    mnt  opt   root  sbin  sys  usr
+b  boot  dev  home  media  new  proc  run   srv   tmp  var
+$ mv -i a b
+[mv: overwrite 'b'? ]
+$ y
+[root@web1:/#]
+$ ls
+b    boot  dev  home  media  new  proc  run   srv  tmp  var
+bin  d     etc  lib   mnt    opt  root  sbin  sys  usr
+$ cp -i b new d/a; echo "code $?"
+cp: target 'd/a' is not a directory
+code 1
+$ cp -i b d; echo "code $?"
+code 0
+$ echo 4 > d/b
+$ cp -i b new d
+[cp: overwrite 'd/b'? ]
+$ y
+[root@web1:/#]
+$ mv -i b new d
+[mv: overwrite 'd/b'? ]
+$ n
+[mv: overwrite 'd/new'? ]
+$ y
+[root@web1:/#]
+$ ls . d
+.:
+b    boot  dev  home  media  opt   root  sbin  sys  usr
+bin  d     etc  lib   mnt    proc  run   srv   tmp  var
+
+d:
+a  b  new
+$ cp -n d/a d/b; echo "code $?"
+code 0
+$ cp -iv d/a d/b
+[cp: overwrite 'd/b'? ]
+$ y
+'d/a' -> 'd/b'
+[root@web1:/#]
+$ ln -s d/a l
+$ ln -i -s d/b l
+[ln: replace 'l'? ]
+$ y
+[root@web1:/#]
+$ ls -l l
+lrwxrwxrwx 1 root root 3 Apr  1 09:00 l -> d/b
+$ ln -s d/b l; echo "code $?"
+ln: failed to create symbolic link 'l': File exists
+code 1
+$ cp -i d/a d/b
+[cp: overwrite 'd/b'? ]
+$ ^D
+[root@web1:/#]
+
+## compress
+$ echo hello > a; cp a b
+$ gzip a; echo "code $?"; ls
+code 0
+a.gz  bin   dev  home  media  opt   root  sbin  sys  usr
+b     boot  etc  lib   mnt    proc  run   srv   tmp  var
+$ cp b a; gzip a; echo "code $?"
+[gzip: a.gz already exists; do you wish to overwrite (y or n)? ]
+$ n
+	not overwritten
+code 2
+[root@web1:/#]
+$ gzip a; echo "code $?"
+[gzip: a.gz already exists; do you wish to overwrite (y or n)? ]
+$ y
+code 0
+[root@web1:/#]
+$ cp b a; gunzip a.gz; echo "code $?"
+[gzip: a already exists; do you wish to overwrite (y or n)? ]
+$ n
+	not overwritten
+code 2
+[root@web1:/#]
+$ gunzip a.gz; echo "code $?"
+[gzip: a already exists; do you wish to overwrite (y or n)? ]
+$ y
+code 0
+[root@web1:/#]
+$ gzip -f a; cp b a; gzip a < /dev/null; echo "code $?"
+gzip: a.gz already exists;	not overwritten
+code 2
+$ bzip2 b; echo "code $?"
+code 0
+$ cp a b; bzip2 b; echo "code $?"
+bzip2: Output file b.bz2 already exists.
+code 1
+$ xz a; echo "code $?"
+code 0
+$ cp b a; xz a; echo "code $?"
+xz: a.xz: File exists
+code 1
+$ ls
+a     a.xz  b.bz2  boot  etc   lib    mnt  proc  run   srv  tmp  var
+a.gz  b     bin    dev   home  media  opt  root  sbin  sys  usr
+
+## zip
+$ echo 1 > a; echo 2 > b; zip -q z.zip a b
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+$ unzip z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ n
+Command 'n' not found, did you mean:
+  command 'ln' from deb coreutils
+  command 'nl' from deb coreutils
+  command 'nc' from deb netcat-openbsd
+Try: sudo apt install <deb name>
+$ y
+y: command not found
+$ unzip z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ x
+Command 'x' not found, did you mean:
+  command 'xz' from deb xz-utils
+Try: sudo apt install <deb name>
+$ A
+A: command not found
+$ unzip z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ r
+Command 'r' not found, did you mean:
+  command 'rm' from deb coreutils
+  command 'tr' from deb coreutils
+Try: sudo apt install <deb name>
+$ c
+Command 'c' not found, did you mean:
+  command 'cd' from deb coreutils
+  command 'wc' from deb coreutils
+  command 'cp' from deb coreutils
+Try: sudo apt install <deb name>
+$ N
+N: command not found
+$ ls
+a  bin   dev  home  media  opt   root  sbin  sys  usr
+b  boot  etc  lib   mnt    proc  run   srv   tmp  var
+$ unzip z.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$
+$ n
+Command 'n' not found, did you mean:
+  command 'ln' from deb coreutils
+  command 'nl' from deb coreutils
+  command 'nc' from deb netcat-openbsd
+Try: sudo apt install <deb name>
+$ n
+Command 'n' not found, did you mean:
+  command 'ln' from deb coreutils
+  command 'nl' from deb coreutils
+  command 'nc' from deb netcat-openbsd
+Try: sudo apt install <deb name>
+$ zip -e secret.zip a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ pw
+Command 'pw' not found, did you mean:
+  command 'pwd' from deb coreutils
+  command 'ps' from deb procps
+Try: sudo apt install <deb name>
+$ pw
+Command 'pw' not found, did you mean:
+  command 'pwd' from deb coreutils
+  command 'ps' from deb procps
+Try: sudo apt install <deb name>
+$ unzip -o secret.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ bad
+bad: command not found
+$ pw
+Command 'pw' not found, did you mean:
+  command 'pwd' from deb coreutils
+  command 'ps' from deb procps
+Try: sudo apt install <deb name>
+$ unzip -o secret.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ bad
+bad: command not found
+$ bad
+bad: command not found
+$ bad
+bad: command not found
+$ unzip -o -P pw secret.zip; echo "code $?"
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+code 127
+$ zip -e s2.zip a; echo "code $?"
+Command 'zip' not found, but can be installed with:
+sudo apt install zip
+code 127
+$ pw
+Command 'pw' not found, did you mean:
+  command 'pwd' from deb coreutils
+  command 'ps' from deb procps
+Try: sudo apt install <deb name>
+$ px
+Command 'px' not found, did you mean:
+  command 'ps' from deb procps
+Try: sudo apt install <deb name>
+$ unzip -l secret.zip
+Command 'unzip' not found, but can be installed with:
+sudo apt install unzip
+
+## xargs
+$ printf 'a b\nc\n' > l; touch a b c
+$ xargs -p echo < l
+[echo a b c?...]
+$ y
+a b c
+[root@web1:/#]
+$ xargs -p -n1 echo < l
+[echo a?...]
+$ y
+a
+[echo b?...]
+$ n
+[echo c?...]
+$ yes
+c
+[root@web1:/#]
+$ xargs -t echo < l
+echo a b c
+a b c
+$ printf 'a\nb\n' | xargs -p rm; ls
+[rm a b?...]
+$ y
+bin   c    etc   l    media  opt   root  sbin  sys  usr
+boot  dev  home  lib  mnt    proc  run   srv   tmp  var
+[root@web1:/#]
+$ printf 'a\nb\n' | xargs rm; echo "code $?"
+rm: cannot remove 'a': No such file or directory
+rm: cannot remove 'b': No such file or directory
+code 123
+$ printf 'c\n' | xargs rm -i; echo "code $?"; ls
+rm: remove regular empty file 'c'? code 0
+bin   c    etc   l    media  opt   root  sbin  sys  usr
+boot  dev  home  lib  mnt    proc  run   srv   tmp  var
+$ printf 'c\n' | xargs -o rm -i; echo "code $?"
+[rm: remove regular empty file 'c'? ]
+$ y
+code 0
+[root@web1:/#]
+$ echo x | xargs nosuch; echo "code $?"
+xargs: nosuch: No such file or directory
+code 127
+$ echo 'x y' | xargs -n1 sh -c 'echo "[$0]"; exit 5'; echo "code $?"
+[x]
+[y]
+code 123
+$ echo 'x y' | xargs -n1 sh -c 'echo "[$0]"; exit 255'; echo "code $?"
+[x]
+xargs: sh: exited with status 255; aborting
+code 124
+$ echo "it's" | xargs; echo "code $?"
+xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option
+code 1
+$ echo 'a\ b "c d"' | xargs -n1
+a b
+c d
+$ echo -n | xargs echo none
+none
+$ echo -n | xargs -r echo none
+$ seq 5 | xargs -n2 -P2 echo | sort
+1 2
+3 4
+5
+$ printf 'a,b,c' | xargs -d, echo
+a b c
+$ printf 'a b\n' | xargs -I{} echo '<{}>' '{}{}'
+<a b> a ba b
+
+## find ok
+$ mkdir d; touch d/a d/b d/c
+$ find d -type f -ok rm {} \;
+[< rm ... d/a > ? ]
+$ y
+[< rm ... d/b > ? ]
+$ n
+[< rm ... d/c > ? ]
+$ Y
+[root@web1:/#]
+$ ls d
+b
+$ find d -type f -exec nosuch {} \; ; echo "code $?"
+find: ‘nosuch’: No such file or directory
+code 0
+$ find d -type f -exec false {} + ; echo "code $?"
+code 1
+$ find d -type f -exec false {} \; ; echo "code $?"
+code 0
+$ find d -type f -print -exec echo got {} \;
+d/b
+got d/b
+$ find d -type f -okdir echo {} \;
+[< echo ... d/b > ? ]
+$ y
+./b
+[root@web1:/#]
+$ find d -type f -exec rm -i {} \;
+[rm: remove regular empty file 'd/b'? ]
+$ y
+[root@web1:/#]
+$ ls d
+
+## time
+$ /usr/bin/time -p nosuch; echo "code $?"
+bash: /usr/bin/time: No such file or directory
+code 127
+$ /usr/bin/time -f '%C %x' sh -c 'exit 3'; echo "code $?"
+bash: /usr/bin/time: No such file or directory
+code 127
+$ /usr/bin/time -f '%C' true
+bash: /usr/bin/time: No such file or directory
+$ /usr/bin/time; echo "code $?"
+bash: /usr/bin/time: No such file or directory
+code 127
+
+## cp plain
+$ cp; echo "code $?"
+cp: missing file operand
+Try 'cp --help' for more information.
+code 1
+$ cp a; echo "code $?"
+cp: missing destination file operand after 'a'
+Try 'cp --help' for more information.
+code 1
+$ echo 1 > a; echo 2 > b; mkdir d e; echo 3 > d/x; ln -s a l; ln -s nosuch dead; ln -s d ld
+$ cp a b c; echo "code $?"
+cp: target 'c' is not a directory
+code 1
+$ cp a nosuch/x; echo "code $?"
+cp: cannot create regular file 'nosuch/x': No such file or directory
+code 1
+$ cp a nosuch/; echo "code $?"
+cp: cannot create regular file 'nosuch/': Not a directory
+code 1
+$ cp nosuch x; echo "code $?"
+cp: cannot stat 'nosuch': No such file or directory
+code 1
+$ cp d x; echo "code $?"
+cp: -r not specified; omitting directory 'd'
+code 1
+$ cp a a; echo "code $?"
+cp: 'a' and 'a' are the same file
+code 1
+$ cp a .; echo "code $?"
+cp: 'a' and './a' are the same file
+code 1
+$ cp a l; echo "code $?"
+cp: 'a' and 'l' are the same file
+code 1
+$ cp -r d d; echo "code $?"
+cp: cannot copy a directory, 'd', into itself, 'd/d'
+code 1
+$ cp -r d d/sub; echo "code $?"
+cp: cannot copy a directory, 'd', into itself, 'd/sub'
+code 1
+$ ls -R d; rm -rf d/sub d/d
+d:
+d  sub  x
+
+d/d:
+x
+
+d/sub:
+d  x
+
+d/sub/d:
+x
+$ cp -v a b e; echo "code $?"
+'a' -> 'e/a'
+'b' -> 'e/b'
+code 0
+$ cp -rv d e; cp -rv d e; echo "code $?"
+'d' -> 'e/d'
+'d/x' -> 'e/d/x'
+'d/x' -> 'e/d/x'
+code 0
+$ cp -rv d new; echo "code $?"
+'d' -> 'new'
+'d/x' -> 'new/x'
+code 0
+$ cp -rv d new/; ls new; echo "code $?"
+'d' -> 'new/d'
+'d/x' -> 'new/d/x'
+d  x
+code 0
+$ cp -r l dead e; ls -l e | cut -c1-10,46-; echo "code $?"
+total 12
+-rw-r--r--
+-rw-r--r--
+drwxr-xr-x
+lrwxrwxrwx -> nosuch
+lrwxrwxrwx a
+code 0
+$ cp l l2; cp dead x; echo "code $?"; ls -l l2 | cut -c1-10
+cp: cannot stat 'dead': No such file or directory
+code 1
+-rw-r--r--
+$ cp a dead; echo "code $?"; ls -l dead | cut -c1-10
+cp: not writing through dangling symlink 'dead'
+code 1
+lrwxrwxrwx
+$ cp -P l l3; cp -d l l4; cp -a l l5; ls -l l3 l4 l5 | cut -c1-10,46-
+lrwxrwxrwx
+lrwxrwxrwx
+lrwxrwxrwx
+$ cp -T a d; echo "code $?"
+cp: cannot overwrite directory 'd' with non-directory
+code 1
+$ cp -T d a; echo "code $?"
+cp: -r not specified; omitting directory 'd'
+code 1
+$ cp -r d a; echo "code $?"
+cp: cannot overwrite non-directory 'a' with directory 'd'
+code 1
+$ cp -t e a b; echo "code $?"
+code 0
+$ cp -t nosuch a; echo "code $?"
+cp: failed to access 'nosuch': No such file or directory
+code 1
+$ cp -t a b; echo "code $?"
+cp: target 'a' is not a directory
+code 1
+$ cp -T a b c; echo "code $?"
+cp: extra operand 'c'
+Try 'cp --help' for more information.
+code 1
+$ cp -T a; echo "code $?"
+cp: missing destination file operand after 'a'
+Try 'cp --help' for more information.
+code 1
+$ cp -t e -T a; echo "code $?"
+cp: cannot combine --target-directory (-t) and --no-target-directory (-T)
+code 1
+$ cp a d/x e; echo "code $?"
+code 0
+$ mkdir f; echo z > f/a; cp a f/a e; echo "code $?"
+cp: will not overwrite just-created 'e/a' with 'f/a'
+code 1
+$ cp -b a e/a; ls e; cp -bv a e/a; echo "code $?"
+a  a~  b  d  dead  l  x
+'a' -> 'e/a' (backup: 'e/a~')
+code 0
+$ cp --backup=numbered -v a e/a; cp --backup=t -v a e/a; ls e
+'a' -> 'e/a' (backup: 'e/a.~1~')
+'a' -> 'e/a' (backup: 'e/a.~2~')
+a  a.~1~  a.~2~  a~  b  d  dead  l  x
+$ cp -bv a e/a; cp -b -S .old -v a e/b; ls e
+'a' -> 'e/a' (backup: 'e/a.~3~')
+'a' -> 'e/b' (backup: 'e/b.old')
+a  a.~1~  a.~2~  a.~3~  a~  b  b.old  d  dead  l  x
+$ cp -u a b; cat b; touch -d 2020-01-01 b; cp -uv a b; cat b
+2
+'a' -> 'b'
+1
+$ cp -n a new/x; cat new/x; echo "code $?"
+3
+code 0
+$ cp -l a hard; cp -s a soft; ls -l hard soft | cut -c1-12,46-; echo "code $?"
+-rw-r--r-- 2
+lrwxrwxrwx 1 a
+code 0
+$ cp -s a e/soft; echo "code $?"
+cp: e/soft: can make relative symbolic links only in current directory
+code 1
+$ cp -s $PWD/a e/soft; echo "code $?"
+code 0
+$ cp -lv a hard; echo "code $?"; cp -l b hard; echo "code $?"
+code 0
+cp: cannot create hard link 'hard' to 'b': File exists
+code 1
+$ cp --parents d/x e; ls e/d; cp -v --parents f/a new; echo "code $?"
+x
+f -> new/f
+'f/a' -> 'new/f/a'
+code 0
+$ cp --parents f/a a; echo "code $?"
+cp: with --parents, the destination must be a directory
+Try 'cp --help' for more information.
+code 1
+$ cp --nosuch a b; echo "code $?"
+cp: unrecognized option '--nosuch'
+Try 'cp --help' for more information.
+code 1
+$ cp -y a b; echo "code $?"
+cp: invalid option -- 'y'
+Try 'cp --help' for more information.
+code 1
+$ cp --parents -v new/f/a e
+new -> e/new
+new/f -> e/new/f
+'new/f/a' -> 'e/new/f/a'
+$ cp /etc a; echo "code $?"
+cp: -r not specified; omitting directory '/etc'
+code 1
+$ cp -v --remove-destination a b; echo "code $?"
+removed 'b'
+'a' -> 'b'
+code 0
+$ cp -fv a b; echo "code $?"
+'a' -> 'b'
+code 0
+
+## mv plain
+$ mv; echo "code $?"
+mv: missing file operand
+Try 'mv --help' for more information.
+code 1
+$ mv a; echo "code $?"
+mv: missing destination file operand after 'a'
+Try 'mv --help' for more information.
+code 1
+$ echo 1 > a; echo 2 > b; mkdir d e; echo 3 > d/x; ln -s a l; mkdir e/d; echo 4 > e/d/y
+$ mv a b c; echo "code $?"
+mv: target 'c' is not a directory
+code 1
+$ mv nosuch x; echo "code $?"
+mv: cannot stat 'nosuch': No such file or directory
+code 1
+$ mv a nosuch/x; echo "code $?"
+mv: cannot move 'a' to 'nosuch/x': No such file or directory
+code 1
+$ mv a nosuch/; echo "code $?"
+mv: cannot move 'a' to 'nosuch/': Not a directory
+code 1
+$ mv a a; echo "code $?"
+mv: 'a' and 'a' are the same file
+code 1
+$ mv a .; echo "code $?"
+mv: 'a' and './a' are the same file
+code 1
+$ mv d d/x; echo "code $?"
+mv: cannot overwrite non-directory 'd/x' with directory 'd'
+code 1
+$ mv d d; echo "code $?"
+mv: cannot move 'd' to a subdirectory of itself, 'd/d'
+code 1
+$ mv d e; echo "code $?"
+mv: cannot move 'd' to 'e/d': Directory not empty
+code 1
+$ mv d a; echo "code $?"
+mv: cannot overwrite non-directory 'a' with directory 'd'
+code 1
+$ mv a d; mv a d; echo "code $?"
+mv: cannot stat 'a': No such file or directory
+code 1
+$ touch x; mv -T x d; echo "code $?"
+mv: cannot overwrite directory 'd' with non-directory
+code 1
+$ mv -T d e; echo "code $?"
+mv: cannot move 'd' to 'e': Directory not empty
+code 1
+$ mv -v b x; echo "code $?"
+renamed 'b' -> 'x'
+code 0
+$ mv -v x d; ls d
+renamed 'x' -> 'd/x'
+a  x
+$ echo n > a; mv -bv a d/a; ls d
+renamed 'a' -> 'd/a' (backup: 'd/a~')
+a  a~  x
+$ echo n > a; mv --backup=t -v a d/a; ls d
+renamed 'a' -> 'd/a' (backup: 'd/a.~1~')
+a  a.~1~  a~  x
+$ touch a; mv -n a d/a; ls a; echo "code $?"
+a
+code 0
+$ mv -nv a d; echo "code $?"
+code 0
+$ touch -d 2020-01-01 a; mv -uv a d; echo "code $?"; ls a
+code 0
+a
+$ mv -t d a; echo "code $?"
+code 0
+$ mv -t nosuch d; echo "code $?"
+mv: failed to access 'nosuch': No such file or directory
+code 1
+$ mv -v l m; ls -l m | cut -c1-10,46-
+renamed 'l' -> 'm'
+lrwxrwxrwx
+$ mv -v d n/; echo "code $?"; ls n
+renamed 'd' -> 'n/'
+code 0
+a  a.~1~  a~  x
+$ mv -y a b; echo "code $?"
+mv: invalid option -- 'y'
+Try 'mv --help' for more information.
+code 1
+$ mv n/a n/x .; echo "code $?"; ls -p | grep -v /
+code 0
+a
+bin
+m
+sbin
+x
+$ mkdir p q; echo 1 > p/f; echo 2 > q/f; mv p/f q/f e; echo "code $?"
+mv: will not overwrite just-created 'e/f' with 'q/f'
+code 1
+$ mv q e/d/y; echo "code $?"
+mv: cannot overwrite non-directory 'e/d/y' with directory 'q'
+code 1
+$ mv -f -i e/f e/d/y
+[mv: overwrite 'e/d/y'? ]
+$ y
+[root@web1:/#]
+$ mv -i -f e/d/y q/f; echo "code $?"
+code 0
+
+## ln
+$ ln; echo "code $?"
+ln: missing file operand
+Try 'ln --help' for more information.
+code 1
+$ echo 1 > a; mkdir d; ln a b; ls -l a b | cut -c1-12
+-rw-r--r-- 2
+-rw-r--r-- 2
+$ ln a b; echo "code $?"
+ln: failed to create hard link 'b': File exists
+code 1
+$ ln nosuch x; echo "code $?"
+ln: failed to access 'nosuch': No such file or directory
+code 1
+$ ln d x; echo "code $?"
+ln: d: hard link not allowed for directory
+code 1
+$ ln -s a s; ln -s a s; echo "code $?"
+ln: failed to create symbolic link 's': File exists
+code 1
+$ ln -sf b s; ls -l s | cut -c46-; echo "code $?"
+
+code 0
+$ ln -s d ld; ln -s a ld; ls -l d | cut -c46-
+
+$ ln -sf b ld; ls -l d ld | cut -c46-
+\> d
+
+
+
+
+$ ln -sfn b ld; ls -l ld | cut -c46-
+$ ln -sv a d; echo "code $?"
+ln: failed to create symbolic link 'd/a': File exists
+code 1
+$ ln -v a d/h; echo "code $?"
+'d/h' => 'a'
+code 0
+$ ln -s /etc/passwd; ls -l passwd | cut -c46-
+ -> /etc/passwd
+$ ln /etc/hosts; echo "code $?"
+code 0
+$ ln -s a nosuch/x; echo "code $?"
+ln: failed to create symbolic link 'nosuch/x': No such file or directory
+code 1
+$ ln a nosuch/x; echo "code $?"
+ln: failed to create hard link 'nosuch/x' => 'a': No such file or directory
+code 1
+$ ln -s; echo "code $?"
+ln: missing file operand
+Try 'ln --help' for more information.
+code 1
+$ ln -sr d/h rel; ls -l rel | cut -c46-; ln -sr a d/rel; ls -l d/rel | cut -c46-
+d/h
+> ../a
+$ ln -r a z; echo "code $?"
+ln: cannot do --relative without --symbolic
+code 1
+$ ln -st d /etc/group a; ls d; echo "code $?"
+ln: failed to create symbolic link 'd/a': File exists
+a  b  group  h  rel
+code 0
+$ ln -sb /x s; ls -l s s~ | cut -c46-; ln -sbv /y s
+
+
+'s~' ~ 's' -> '/y'
+$ ln -T a d; echo "code $?"
+ln: failed to create hard link 'd': File exists
+code 1
+$ ln -sfT a d; echo "code $?"
+ln: d: cannot overwrite directory
+code 1
+$ ln -f a a; echo "code $?"
+ln: 'a' and 'a' are the same file
+code 1
+$ ln a b c; echo "code $?"
+ln: target 'c': No such file or directory
+code 1
+$ ln -f a b; echo "code $?"
+code 0
+$ ln -sf nosuch b; ln b c; ls -l c | cut -c1-10,46-; echo "code $?"
+lrwxrwxrwxsuch
+code 0
+$ ln -L b c2; echo "code $?"
+ln: failed to access 'b': No such file or directory
+code 1
+$ ln -y; echo "code $?"
+ln: invalid option -- 'y'
+Try 'ln --help' for more information.
+code 1
+
+## as bob
+$ su bob
+[bob@web1:/$]
+$ cd; echo 1 > a; mkdir d; echo 2 > d/x; echo 3 > r; chmod 400 r
+[bob@web1:~$]
+$ cp a /etc/x; echo "code $?"
+cp: cannot create regular file '/etc/x': Permission denied
+code 1
+$ cp a /etc/hostname; echo "code $?"
+cp: cannot create regular file '/etc/hostname': Permission denied
+code 1
+$ cp a /etc; echo "code $?"
+cp: cannot create regular file '/etc/a': Permission denied
+code 1
+$ cp -r d /etc; echo "code $?"
+cp: cannot create directory '/etc/d': Permission denied
+code 1
+$ cp /etc/shadow .; echo "code $?"
+cp: cannot open '/etc/shadow' for reading: Permission denied
+code 1
+$ cp /root/x .; echo "code $?"
+cp: cannot stat '/root/x': Permission denied
+code 1
+$ cp -r /root .; echo "code $?"
+cp: cannot access '/root': Permission denied
+code 1
+$ cp a r; echo "code $?"
+cp: cannot create regular file 'r': Permission denied
+code 1
+$ cp -f a r; echo "code $?"; ls -l r | cut -c1-10
+code 0
+-rw-rw-r--
+$ chmod 400 r; cp -fv a r; echo "code $?"
+'a' -> 'r'
+removed 'r'
+code 0
+$ chmod 400 r; cp -i a r; echo "code $?"
+[cp: unwritable 'r' (mode 0400, r--------); try anyway? ]
+$ y
+cp: cannot create regular file 'r': Permission denied
+code 1
+[bob@web1:~$]
+$ cp -if a r; echo "code $?"
+[cp: replace 'r', overriding mode 0400 (r--------)? ]
+$ y
+code 0
+[bob@web1:~$]
+$ mv a /etc/x; echo "code $?"
+mv: cannot move 'a' to '/etc/x': Permission denied
+code 1
+$ mv /etc/hostname x; echo "code $?"
+mv: cannot move '/etc/hostname' to 'x': Permission denied
+code 1
+$ mv /etc/hostname /tmp; echo "code $?"
+mv: cannot move '/etc/hostname' to '/tmp/hostname': Permission denied
+code 1
+$ ln -s a /etc/x; echo "code $?"
+ln: failed to create symbolic link '/etc/x': Permission denied
+code 1
+$ ln a /etc/x; echo "code $?"
+ln: failed to create hard link '/etc/x' => 'a': Permission denied
+code 1
+$ chmod 0 d; cp -r d e; echo "code $?"; ls -ld e | cut -c1-10
+cp: cannot access 'd': Permission denied
+code 1
+d---------
+$ cp d/x .; echo "code $?"
+cp: cannot stat 'd/x': Permission denied
+code 1
+$ rm d/x; echo "code $?"
+rm: cannot remove 'd/x': Permission denied
+code 1
+$ rm -rf d; echo "code $?"
+rm: cannot remove 'd': Permission denied
+code 1
+$ chmod 555 d; rm -rf d; echo "code $?"; ls -p
+rm: cannot remove 'd/x': Permission denied
+code 1
+a  d/  e/  r  root/
+$ chmod 755 d; rm -rv d; echo "code $?"
+removed 'd/x'
+removed directory 'd'
+code 0
+$ rm -rf /etc/ssl /etc/passwd 2>&1 | tail -2; echo "code $?"
+rm: cannot remove '/etc/passwd': Permission denied
+code 0
+$ rm -r /etc/default < /dev/null 2>&1 | tail -1
+rm: cannot remove '/etc/default/useradd': Permission denied
+$ umask 077; echo 1 > u; cp u v; chmod 755 u; cp u w; cp -p u x; ls -l u v w x | cut -c1-10
+-rwxr-xr-x
+-rw-------
+-rwx------
+-rwxr-xr-x
+$ umask 022; cp -r /etc/skel sk; ls -la sk | cut -c1-22 | tail -3
+-rw-r--r-- 1 bob bob
+-rw-r--r-- 1 bob bob
+-rw-r--r-- 1 bob bob
+$ touch "it's" 'a b'; rm -v "it's" 'a b'
+removed "it's"
+removed 'a b'
+$ touch -- -x; rm -x; echo "code $?"
+rm: invalid option -- 'x'
+Try 'rm ./-x' to remove the file '-x'.
+Try 'rm --help' for more information.
+code 1
+$ rm -- -x; rm -fr; rm --recursive; echo "code $?"
+rm: missing operand
+Try 'rm --help' for more information.
+code 1
+$ rm --interactive=x a; echo "code $?"
+rm: invalid argument ‘x’ for ‘--interactive’
+Valid arguments are:
+  - ‘never’, ‘no’, ‘none’
+  - ‘once’
+  - ‘always’, ‘yes’
+Try 'rm --help' for more information.
+code 1
+$ rm --interactive=never a; rm -d d; echo "code $?"
+rm: cannot remove 'd': No such file or directory
+code 1
+
+## ls
+$ mkdir w; cd w; echo 1 > a; seq 1 2000 > 'b c'; mkdir -p d/e d/.h .hid; touch "it's" x.sh d/f1 d/f2 A B.txt z.tar.gz '$v' 'q"r'; chmod +x x.sh; ln -s a l; ln -s no dead; ln -s d ld; mkfifo p; chmod 1777 .hid; touch -d 2024-02-03 old; touch -d '2026-12-30 10:00' mid; chmod u+s x.sh; echo 12345678 > n10; echo 1 > n9; echo 1 > n1
+[root@web1:/w#]
+$ ls
+'$v'   B.txt  'b c'   dead    l    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d     "it's"   ld   n1    n9    p     x.sh
+$ ls -a
+'$v'   ..     A       a      d     "it's"   ld    n1    n9    p      x.sh
+ .     .hid   B.txt  'b c'   dead   l       mid   n10   old  'q"r'   z.tar.gz
+$ ls -A
+'$v'    A       a      d     "it's"   ld    n1    n9    p      x.sh
+ .hid   B.txt  'b c'   dead   l       mid   n10   old  'q"r'   z.tar.gz
+$ ls -1
+'$v'
+A
+B.txt
+a
+'b c'
+d
+dead
+"it's"
+l
+ld
+mid
+n1
+n10
+n9
+old
+p
+'q"r'
+x.sh
+z.tar.gz
+$ ls -m
+'$v', A, B.txt, a, 'b c', d, dead, "it's", l, ld, mid, n1, n10, n9, old, p,
+'q"r', x.sh, z.tar.gz
+$ ls -x
+'$v'   A    B.txt   a  'b c'   d      dead      "it's"   l   ld   mid   n1
+ n10   n9   old     p  'q"r'   x.sh   z.tar.gz
+$ ls -C -w 40
+'$v'    'b c'    l     n10  'q"r'
+ A       d       ld    n9    x.sh
+ B.txt   dead    mid   old   z.tar.gz
+ a      "it's"   n1    p
+$ ls | cat
+$v
+A
+B.txt
+a
+b c
+d
+dead
+it's
+l
+ld
+mid
+n1
+n10
+n9
+old
+p
+q"r
+x.sh
+z.tar.gz
+$ ls -l | sed 's/ 04:[0-9]*/ TIME/'
+total 32
+-rw-r--r-- 1 root root    0 Apr  1 09:00 $v
+-rw-r--r-- 1 root root    0 Apr  1 09:00 A
+-rw-r--r-- 1 root root    0 Apr  1 09:00 B.txt
+-rw-r--r-- 1 root root    2 Apr  1 09:00 a
+-rw-r--r-- 1 root root 8893 Apr  1 09:00 b c
+drwxr-xr-x 4 root root 4096 Apr  1 09:00 d
+lrwxrwxrwx 1 root root    2 Apr  1 09:00 dead -> no
+-rw-r--r-- 1 root root    0 Apr  1 09:00 it's
+lrwxrwxrwx 1 root root    1 Apr  1 09:00 l -> a
+lrwxrwxrwx 1 root root    1 Apr  1 09:00 ld -> d
+-rw-r--r-- 1 root root    0 Dec 30  2026 mid
+-rw-r--r-- 1 root root    2 Apr  1 09:00 n1
+-rw-r--r-- 1 root root    9 Apr  1 09:00 n10
+-rw-r--r-- 1 root root    2 Apr  1 09:00 n9
+-rw-r--r-- 1 root root    0 Feb  3  2024 old
+prw-r--r-- 1 root root    0 Apr  1 09:00 p
+-rw-r--r-- 1 root root    0 Apr  1 09:00 q"r
+-rwsr-xr-x 1 root root    0 Apr  1 09:00 x.sh
+-rw-r--r-- 1 root root    0 Apr  1 09:00 z.tar.gz
+$ ls -la | sed 's/ 04:[0-9]*/ TIME/' | head -5
+total 44
+-rw-r--r--  1 root root    0 Apr  1 09:00 $v
+drwxr-xr-x  4 root root 4096 Apr  1 09:00 .
+drwxr-xr-x 19 root root 4096 Jan 26  2025 ..
+drwxrwxrwt  2 root root 4096 Apr  1 09:00 .hid
+$ ls -lh 'b c'; ls -l a 'b c'
+-rw-r--r-- 1 root root 8.7K Apr  1 09:00 'b c'
+-rw-r--r-- 1 root root    2 Apr  1 09:00  a
+-rw-r--r-- 1 root root 8893 Apr  1 09:00 'b c'
+$ ls -lt | sed 1d | head -3 | cut -c1-24
+-rw-r--r-- 1 root root
+-rw-r--r-- 1 root root
+-rw-r--r-- 1 root root
+$ ls -r; ls -S | head -3; ls -X; ls -v n*
+ z.tar.gz  'q"r'   old   n10   mid   l       dead  'b c'   B.txt  '$v'
+ x.sh       p      n9    n1    ld   "it's"   d      a      A
+b c
+d
+n10
+'$v'   a      d     "it's"   ld    n1    n9    p      z.tar.gz   B.txt
+ A    'b c'   dead   l       mid   n10   old  'q"r'   x.sh
+n1  n9  n10
+$ ls -d */; ls -d .*; ls -d d
+d/  ld/
+.  ..  .hid
+d
+$ ls d ld; ls -l ld | cut -c1-10; ls ld/
+d:
+e  f1  f2
+
+ld:
+e  f1  f2
+lrwxrwxrwx
+e  f1  f2
+$ ls -R d
+d:
+e  f1  f2
+
+d/e:
+$ ls -F; ls -p; ls --file-type
+'$v'   B.txt  'b c'   dead@   l@    mid   n10   old  'q"r'    z.tar.gz
+ A     a       d/    "it's"   ld@   n1    n9    p|    x.sh*
+'$v'   B.txt  'b c'   dead    l    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d/    "it's"   ld   n1    n9    p     x.sh
+'$v'   B.txt  'b c'   dead@   l@    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d/    "it's"   ld@   n1    n9    p|    x.sh
+$ ls -Q; ls -N; ls -b; ls -q
+"$v"  "B.txt"  "b c"  "dead"  "l"   "mid"  "n10"  "old"  "q\"r"  "z.tar.gz"
+"A"   "a"      "d"    "it's"  "ld"  "n1"   "n9"   "p"    "x.sh"
+$v  B.txt  b c  dead  l   mid  n10  old  q"r   z.tar.gz
+A   a      d    it's  ld  n1   n9   p    x.sh
+$v  B.txt  b\ c  dead  l   mid  n10  old  q"r   z.tar.gz
+A   a      d     it's  ld  n1   n9   p    x.sh
+'$v'   B.txt  'b c'   dead    l    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d     "it's"   ld   n1    n9    p     x.sh
+$ ls nosuch a; echo "code $?"
+ls: cannot access 'nosuch': No such file or directory
+a
+code 2
+$ ls -l nosuch; echo "code $?"
+ls: cannot access 'nosuch': No such file or directory
+code 2
+$ ls --time-style=long-iso -l old mid
+-rw-r--r-- 1 root root 0 2026-12-30 10:00 mid
+-rw-r--r-- 1 root root 0 2024-02-03 00:00 old
+$ ls --time-style=+%Y -l old
+-rw-r--r-- 1 root root 0 2024 old
+$ ls --time-style=bad -l; echo "code $?"
+ls: invalid argument ‘bad’ for ‘time style’
+Valid arguments are:
+  - [posix-]full-iso
+  - [posix-]long-iso
+  - [posix-]iso
+  - [posix-]locale
+  - +FORMAT (e.g., +%H:%M) for a 'date'-style format
+Try 'ls --help' for more information.
+code 2
+$ ls --sort=bad; echo "code $?"
+ls: invalid argument ‘bad’ for ‘--sort’
+Valid arguments are:
+  - ‘none’
+  - ‘time’
+  - ‘size’
+  - ‘extension’
+  - ‘version’
+Try 'ls --help' for more information.
+code 1
+$ ls --full-time old
+-rw-r--r-- 1 root root 0 2024-02-03 00:00:00.000000000 +0000 old
+$ ls -g old; ls -o old; ls -n old; ls -G -l old
+-rw-r--r-- 1 root 0 Feb  3  2024 old
+-rw-r--r-- 1 root 0 Feb  3  2024 old
+-rw-r--r-- 1 0 0 0 Feb  3  2024 old
+-rw-r--r-- 1 root 0 Feb  3  2024 old
+$ ls -ls a 'b c' d | head -3 | cut -c1-20
+ 4 -rw-r--r-- 1 root
+12 -rw-r--r-- 1 root
+$ ls --group-directories-first
+ d   '$v'   B.txt  'b c'  "it's"   mid   n10   old  'q"r'   z.tar.gz
+ ld   A     a       dead   l       n1    n9    p     x.sh
+$ ls -I '*.txt' -I 'n*'; ls --hide='n*'; ls --ignore=a
+'$v'   a      d     "it's"   ld    old  'q"r'   z.tar.gz
+ A    'b c'   dead   l       mid   p     x.sh
+'$v'   B.txt  'b c'   dead    l    mid   p      x.sh
+ A     a       d     "it's"   ld   old  'q"r'   z.tar.gz
+'$v'   B.txt   d     "it's"   ld    n1    n9    p      x.sh
+ A    'b c'    dead   l       mid   n10   old  'q"r'   z.tar.gz
+$ ls -B; ls -k; ls -U > /dev/null; ls -f > /dev/null; echo "code $?"
+'$v'   B.txt  'b c'   dead    l    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d     "it's"   ld   n1    n9    p     x.sh
+'$v'   B.txt  'b c'   dead    l    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d     "it's"   ld   n1    n9    p     x.sh
+code 0
+$ ls -y; echo "code $?"
+ls: invalid option -- 'y'
+Try 'ls --help' for more information.
+code 2
+$ ls --nosuch; echo "code $?"
+ls: unrecognized option '--nosuch'
+Try 'ls --help' for more information.
+code 2
+$ ls -w; echo "code $?"
+ls: option requires an argument -- 'w'
+Try 'ls --help' for more information.
+code 2
+$ ls -li a | sed 's/^[0-9]*/N/'
+N -rw-r--r-- 1 root root 2 Apr  1 09:00 a
+$ ls --color=always a d l dead x.sh p z.tar.gz .hid | cat -A | head -20
+a$
+^[[0m^[[01;36mdead^[[0m$
+^[[01;36ml^[[0m$
+^[[33mp^[[0m$
+^[[37;41mx.sh^[[0m$
+z.tar.gz$
+\$
+.hid:$
+\$
+d:$
+^[[01;34me^[[0m$
+f1$
+f2$
+$ ls --color=bad; echo "code $?"
+ls: invalid argument ‘bad’ for ‘--color’
+Valid arguments are:
+  - ‘always’, ‘yes’, ‘force’
+  - ‘never’, ‘no’, ‘none’
+  - ‘auto’, ‘tty’, ‘if-tty’
+Try 'ls --help' for more information.
+code 1
+$ ls --color=always -l dead l | cat -A | sed 's/ 04:[0-9]*/ TIME/'
+lrwxrwxrwx 1 root root 2 Apr  1 09:00 ^[[0m^[[01;36mdead^[[0m -> no$
+lrwxrwxrwx 1 root root 1 Apr  1 09:00 ^[[01;36ml^[[0m -> a$
+$ dir; vdir | head -2
+$v  B.txt  b\ c  dead  l   mid  n10  old  q"r   z.tar.gz
+A   a      d     it's  ld  n1   n9   p    x.sh
+total 32
+-rw-r--r-- 1 root root    0 Apr  1 09:00 $v
+$ ls -l /dev/null /dev/tty | cut -c1-34
+ls: cannot access '/dev/tty': No such file or directory
+crw-rw-rw- 1 root root 1, 3 Mar  2
+$ ls -ld . d /root | cut -c1-22
+drwxr-xr-x 4 root root
+drwx------ 2 root root
+drwxr-xr-x 4 root root
+$ ls --help | head -5
+Usage: ls [OPTION]... [FILE]...
+List directory contents.
+
+  -a, --all                    do not ignore entries starting with .
+  -A                           do not list implied . and ..
+$ ls -Z a; ls -T4; ls --zero | tr '\0' '@'; echo
+? a
+'$v'   B.txt  'b c'   dead    l    mid   n10   old  'q"r'   z.tar.gz
+ A     a       d     "it's"   ld   n1    n9    p     x.sh
+ls: unrecognized option '--zero'
+Try 'ls --help' for more information.
+$ ls ''; echo "code $?"
+ls: cannot access '': No such file or directory
+code 2
+$ ls -L l dead; echo "code $?"
+ls: cannot access 'dead': No such file or directory
+l
+code 2
+$ ls -lL l | cut -c1-10; ls -H ld; ls -lH ld | cut -c1-10
+-rw-r--r--
+e  f1  f2
+total 4
+drwxr-xr-x
+-rw-r--r--
+-rw-r--r--
+$ ls -c > /dev/null; ls -u >/dev/null; ls --time=ctime > /dev/null; ls --author -l old
+-rw-r--r-- 1 root root root 0 Feb  3  2024 old
+
+## stat and others
+$ mkdir w; cd w; echo 1 > a; mkdir -p d/e; ln -s a l; ln a h; touch -d '2024-02-03 04:05:06' old
+[root@web1:/w#]
+$ stat old | sed '3d;/Change/d;/Birth/d;/Access: 20/d'
+  File: old
+  Size: 0         	Blocks: 0          IO Block: 4096   regular empty file
+Access: (0644/-rw-r--r--)  Uid: (    0/    root)   Gid: (    0/    root)
+Modify: 2024-02-03 04:05:06.000000000 +0000
+$ stat -c '%n %s %a %A %U %G %u %g %h %F %Y %y %N %b %B %f %t %T' old d l
+old 0 644 -rw-r--r-- root root 0 0 1 regular empty file 1706933106 2024-02-03 04:05:06.000000000 +0000 'old' 0 512 81a4 0 0
+d 4096 755 drwxr-xr-x root root 0 0 3 directory 1775034000 2026-04-01 09:00:00.000000000 +0000 'd' 8 512 41ed 0 0
+l 1 777 lrwxrwxrwx root root 0 0 1 symbolic link 1775034000 2026-04-01 09:00:00.000000000 +0000 'l' -> 'a' 0 512 a1ff 0 0
+$ stat -c %N "l" 'a'
+'l' -> 'a'
+'a'
+$ stat --printf='%n\t%s\n' a d
+a	2
+d	4096
+$ stat nosuch; echo "code $?"
+stat: cannot statx 'nosuch': No such file or directory
+code 1
+$ stat; echo "code $?"
+stat: missing operand
+Try 'stat --help' for more information.
+code 1
+$ stat -L l | head -1; stat l | head -2
+  File: l
+  File: l -> a
+  Size: 1         	Blocks: 0          IO Block: 4096   symbolic link
+$ stat -f / | head -1; stat -t a | cut -c1-6
+  File: "/"
+a 2 8
+$ stat -c '%q' a; stat -c '%5s|%-5s|%05s|%.2n' a a
+?
+    2|2    |00002|a
+    2|2    |00002|a
+$ mkdir d; echo "code $?"
+mkdir: cannot create directory ‘d’: File exists
+code 1
+$ mkdir x/y; echo "code $?"
+mkdir: cannot create directory ‘x/y’: No such file or directory
+code 1
+$ mkdir -pv x/y/z; mkdir -v k; mkdir -m 700 m; ls -ld m | cut -c1-10
+mkdir: created directory 'x'
+mkdir: created directory 'x/y'
+mkdir: created directory 'x/y/z'
+mkdir: created directory 'k'
+drwx------
+$ mkdir; echo "code $?"
+mkdir: missing operand
+Try 'mkdir --help' for more information.
+code 1
+$ mkdir -p a/b; echo "code $?"
+mkdir: cannot create directory ‘a’: Not a directory
+code 1
+$ mkdir a; echo "code $?"
+mkdir: cannot create directory ‘a’: File exists
+code 1
+$ mkdir -y; echo "code $?"
+mkdir: invalid option -- 'y'
+Try 'mkdir --help' for more information.
+code 1
+$ rmdir d; echo "code $?"
+rmdir: failed to remove 'd': Directory not empty
+code 1
+$ rmdir -v d/e; rmdir -pv x/y/z; echo "code $?"
+rmdir: removing directory, 'd/e'
+rmdir: removing directory, 'x/y/z'
+rmdir: removing directory, 'x/y'
+rmdir: removing directory, 'x'
+code 0
+$ rmdir a; echo "code $?"
+rmdir: failed to remove 'a': Not a directory
+code 1
+$ rmdir nosuch; echo "code $?"
+rmdir: failed to remove 'nosuch': No such file or directory
+code 1
+$ rmdir; echo "code $?"
+rmdir: missing operand
+Try 'rmdir --help' for more information.
+code 1
+$ rmdir --ignore-fail-on-non-empty d; echo "code $?"
+code 0
+$ touch nosuch/x; echo "code $?"
+touch: cannot touch 'nosuch/x': No such file or directory
+code 1
+$ touch; echo "code $?"
+touch: missing file operand
+Try 'touch --help' for more information.
+code 1
+$ touch -d 'nonsense' a; echo "code $?"
+touch: invalid date format ‘nonsense’
+code 1
+$ touch -t 202401020304.05 a; ls -l --time-style=full-iso a | cut -c1-60
+-rw-r--r-- 2 root root 2 2024-01-02 03:04:05.000000000 +0000
+$ touch -r old a; ls -l a | cut -c1-40; touch -c nosuch; ls nosuch
+-rw-r--r-- 2 root root 2 Feb  3  2024 a
+ls: cannot access 'nosuch': No such file or directory
+$ touch -d '2 days ago' a; touch -d @0 a; stat -c %y a
+1970-01-01 00:00:00.000000000 +0000
+$ chmod 999 a; echo "code $?"
+chmod: invalid mode: ‘999’
+Try 'chmod --help' for more information.
+code 1
+$ chmod u=rwx,go+s a; ls -l a | cut -c1-10; chmod -v 644 a; chmod -c 644 a; chmod -c 600 a
+-rwxr-Sr--
+mode of 'a' changed from 2744 (rwxr-Sr--) to 0644 (rw-r--r--)
+mode of 'a' changed from 0644 (rw-r--r--) to 0600 (rw-------)
+$ chmod; echo "code $?"
+chmod: missing operand
+Try 'chmod --help' for more information.
+code 1
+$ chmod 644; echo "code $?"
+chmod: missing operand after ‘644’
+Try 'chmod --help' for more information.
+code 1
+$ chmod 644 nosuch; echo "code $?"
+chmod: cannot access 'nosuch': No such file or directory
+code 1
+$ chmod -x+y a; echo "code $?"
+chmod: invalid mode: ‘-x+y’
+Try 'chmod --help' for more information.
+code 1
+$ chmod u+q a; echo "code $?"
+chmod: invalid mode: ‘u+q’
+Try 'chmod --help' for more information.
+code 1
+$ chmod -R u-w d; chmod --reference=old a; ls -l a | cut -c1-10
+chmod: cannot access 'd': No such file or directory
+-rw-r--r--
+$ chmod +t d; chmod o+t d; chmod a+X d a; ls -ld d a | cut -c1-10
+chmod: cannot access 'd': No such file or directory
+chmod: cannot access 'd': No such file or directory
+chmod: cannot access 'd': No such file or directory
+ls: cannot access 'd': No such file or directory
+-rw-r--r--
+$ chmod -x a; chmod -r a; ls -l a | cut -c1-10; chmod 644 l; ls -l a l | cut -c1-10
+--w-------
+-rw-r--r--
+lrwxrwxrwx
+$ chown bob a; ls -l a | cut -c12-24; chown bob:alice a; chown :bob a; chown alice: a; ls -l a | cut -c12-24
+2 bob root 2
+2 alice alice
+$ chown nosuch a; echo "code $?"
+chown: invalid user: ‘nosuch’
+code 1
+$ chown bob:nosuch a; echo "code $?"
+chown: invalid group: ‘bob:nosuch’
+code 1
+$ chown :nosuch a; echo "code $?"
+chown: invalid group: ‘:nosuch’
+code 1
+$ chown bob nosuch; echo "code $?"
+chown: cannot access 'nosuch': No such file or directory
+code 1
+$ chown; echo "code $?"
+chown: missing operand
+Try 'chown --help' for more information.
+code 1
+$ chown bob; echo "code $?"
+chown: missing operand after ‘bob’
+Try 'chown --help' for more information.
+code 1
+$ chown -v bob a; chown -v bob a; chown -c alice a; chown -vR root:root d
+changed ownership of 'a' from alice to bob
+ownership of 'a' retained as bob
+changed ownership of 'a' from bob to alice
+chown: cannot access 'd': No such file or directory
+failed to change ownership of 'd' to root:root
+$ chgrp bob a; chgrp -v root a; chgrp nosuch a; echo "code $?"
+changed group of 'a' from bob to root
+chgrp: invalid group: ‘nosuch’
+code 1
+$ chown 1234:5678 a; ls -l a | cut -c12-24; ls -n a | cut -c12-24
+2 1234 5678 2
+2 1234 5678 2
+$ chown bob.alice a; ls -l a | cut -c12-24
+2 bob alice 2
+$ chown -h bob l; ls -l l | cut -c1-24
+lrwxrwxrwx 1 bob root 1
+$ readlink l; readlink a; echo "code $?"
+a
+code 1
+$ readlink -f l nosuch no/such; echo "code $?"
+/w/a
+/w/nosuch
+code 1
+$ readlink -e nosuch; echo "code $?"
+code 1
+$ readlink; echo "code $?"
+readlink: missing operand
+Try 'readlink --help' for more information.
+code 1
+$ realpath l ../w/a; realpath nosuch; realpath no/such; echo "code $?"
+/w/a
+/w/a
+/w/nosuch
+realpath: no/such: No such file or directory
+code 1
+$ realpath --relative-to=/tmp a; realpath -s l
+../w/a
+/w/l
+$ basename /a/b.txt .txt; basename -a /a/b /c/d; basename; echo "code $?"
+b
+b
+d
+basename: missing operand
+Try 'basename --help' for more information.
+code 1
+$ basename a b c; echo "code $?"
+basename: extra operand ‘c’
+Try 'basename --help' for more information.
+code 1
+$ dirname /a/b c /; dirname; echo "code $?"
+/a
+.
+/
+dirname: missing operand
+Try 'dirname --help' for more information.
+code 1
+$ truncate -s 5 t; ls -l t | cut -c1-24; truncate -s +5 t; truncate t; echo "code $?"
+-rw-r--r-- 1 root root 5
+truncate: you must specify either ‘--size’ or ‘--reference’
+Try 'truncate --help' for more information.
+code 1
+$ truncate -s 1K t; stat -c %s t; truncate -s x t; echo "code $?"
+1024
+truncate: Invalid number: ‘x’
+code 1
+$ file a d l /bin/ls 2>&1 | head -3
+a: ASCII text
+d: cannot open `d' (No such file or directory)
+l: symbolic link to a
+$ tee; echo "code $?"
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ hi
+hi
+$ ^D
+code 0
+[root@web1:/w#]
+$ echo x | tee nosuch/y; echo "code $?"
+tee: nosuch/y: No such file or directory
+x
+code 1
+$ sync; echo "code $?"
+code 0
+$ mktemp nosuch; echo "code $?"
+mktemp: too few X's in template ‘nosuch’
+code 1
+$ mktemp XX; echo "code $?"
+mktemp: too few X's in template ‘XX’
+code 1
+$ mktemp aXXXXXX | cut -c1; mktemp -d /nosuch/XXXX; echo "code $?"
+a
+mktemp: failed to create directory via template ‘/nosuch/XXXX’: No such file or directory
+code 1
+$ mktemp -u abc.XXXXXX | wc -c; mktemp -p /tmp XXXXXX | wc -c; mktemp -t yXXXXXX | cut -c1-6; mktemp | cut -c1-9
+11
+12
+/tmp/y
+/tmp/tmp.
+$ mktemp a b; echo "code $?"
+mktemp: too many templates
+Try 'mktemp --help' for more information.
+code 1
+
+## colours
+$ export TERM=xterm; mkdir w; cd w; mkdir d t s; chmod 1777 t; chmod 777 s; touch a x.sh u g z.tar.gz p.png m.mp3; chmod +x x.sh; chmod u+s u; chmod g+s g; ln -s a l; ln -s no dead; ln -s d ld; mkfifo p; ln a h
+[root@web1:/w#]
+$ ls --color=always | cat -A
+a$
+^[[0m^[[01;34md^[[0m$
+^[[01;36mdead^[[0m$
+^[[30;43mg^[[0m$
+h$
+^[[01;36ml^[[0m$
+^[[01;36mld^[[0m$
+m.mp3$
+^[[33mp^[[0m$
+p.png$
+^[[34;42ms^[[0m$
+^[[30;42mt^[[0m$
+^[[37;41mu^[[0m$
+^[[01;32mx.sh^[[0m$
+z.tar.gz$
+$ ls --color=always -l dead l ld | cut -d' ' -f 1-4,9- | cat -A
+lrwxrwxrwx 1 root root 09:00 ^[[0m^[[01;36mdead^[[0m -> no$
+lrwxrwxrwx 1 root root 09:00 ^[[01;36ml^[[0m -> a$
+lrwxrwxrwx 1 root root 09:00 ^[[01;36mld^[[0m -> d$
+$ ls --color=always -F | cat -A | head -5
+a$
+^[[0m^[[01;34md^[[0m/$
+^[[01;36mdead^[[0m@$
+^[[30;43mg^[[0m$
+h$
+$ eval "$(dircolors)"; ls --color=always | cat -A
+dircolors: command not found
+a$
+^[[0m^[[01;34md^[[0m$
+^[[01;36mdead^[[0m$
+^[[30;43mg^[[0m$
+h$
+^[[01;36ml^[[0m$
+^[[01;36mld^[[0m$
+m.mp3$
+^[[33mp^[[0m$
+p.png$
+^[[34;42ms^[[0m$
+^[[30;42mt^[[0m$
+^[[37;41mu^[[0m$
+^[[01;32mx.sh^[[0m$
+z.tar.gz$
+$ ls --color=always -l dead l ld h | cut -d' ' -f 1-4,9- | cat -A
+lrwxrwxrwx 1 root root 09:00 ^[[0m^[[01;36mdead^[[0m -> no$
+-rw-r--r-- 2 root root 09:00 h$
+lrwxrwxrwx 1 root root 09:00 ^[[01;36ml^[[0m -> a$
+lrwxrwxrwx 1 root root 09:00 ^[[01;36mld^[[0m -> d$
+$ ls --color=always -d /dev/null /dev/sda1 /tmp | cat -A
+ls: cannot access '/dev/sda1': No such file or directory
+^[[0m^[[01;33m/dev/null^[[0m$
+^[[30;42m/tmp^[[0m$
+$ ls --color=always -C -w 30 | cat -A
+a     h      ^[[0m^[[33mp^[[0m      ^[[37;41mu^[[0m$
+^[[01;34md^[[0m     ^[[01;36ml^[[0m      p.png  ^[[01;32mx.sh^[[0m$
+^[[01;36mdead^[[0m  ^[[01;36mld^[[0m     ^[[34;42ms^[[0m      z.tar.gz$
+^[[30;43mg^[[0m     m.mp3  ^[[30;42mt^[[0m$
+$ dircolors | head -3 | cut -c1-200
+dircolors: command not found
+$ echo "$LS_COLORS" | tr ':' '\n' | head -22
+$ echo "$LS_COLORS" | tr ':' '\n' | tail -n +22 | cut -d= -f2 | sort | uniq -c
+
+## names
+$ mkdir w; cd w; touch 'a b' "it's" '#x' 'x#' '~y' 'y~' '{' '{a}' 'a=b' 'a&b' 'a*' 'a?' '[' ']' 'a,b' 'a%b' 'a+b' 'a@b' 'a:b' 'a^b' 'a|b' 'a;b' 'a!b' 'a(b' 'a<b' 'a`b' 'a\b' 'it'"'"'s $x' '-dash' "$(printf 'n\nl')" "$(printf 't\tb')" 日本語 é
+touch: invalid date format ‘ash’
+[root@web1:/w#]
+$ ls -1
+$ ls
+$ ls -Q | cat
+$ ls -b | cat
+$ ls --quoting-style=shell | cat | head -5
+$ ls --quoting-style=shell-always | cat | head -5
+$ ls --quoting-style=c-maybe | cat | head -5
+$ ls --quoting-style=x; echo "code $?"
+ls: invalid argument ‘x’ for ‘--quoting-style’
+Valid arguments are:
+  - ‘literal’
+  - ‘shell’
+  - ‘shell-always’
+  - ‘shell-escape’
+  - ‘shell-escape-always’
+  - ‘c’
+  - ‘c-maybe’
+  - ‘escape’
+  - ‘locale’
+  - ‘clocale’
+Try 'ls --help' for more information.
+code 1
+$ ls -q | cat | tail -8
+$ ls | tail -8
+$ cat 'no such' 'a b' "it's x" 'x$y'; echo "code $?"
+cat: 'no such': No such file or directory
+cat: 'a b': No such file or directory
+cat: "it's x": No such file or directory
+cat: 'x$y': No such file or directory
+code 1
+$ head 'no such'; wc 'no such'; sort 'no such'; cp 'no such' "x'y"; cp "x'y" z; cp 'x"y' z; cp "x'y z\"" z; rm 'q w' "x'y" '$z'
+head: cannot open 'no such' for reading: No such file or directory
+wc: 'no such': No such file or directory
+sort: cannot read: 'no such': No such file or directory
+cp: cannot stat 'no such': No such file or directory
+cp: cannot stat "x'y": No such file or directory
+cp: cannot stat 'x"y': No such file or directory
+cp: cannot stat 'x'\''y z"': No such file or directory
+rm: cannot remove 'q w': No such file or directory
+rm: cannot remove "x'y": No such file or directory
+rm: cannot remove '$z': No such file or directory
+$ mkdir 'a b' "it's"; chmod 5 'q w'; chown bob 'q w'; touch 'q w/x'; ls 'q w'; grep x 'q w'; cd 'q w'
+chmod: cannot access 'q w': No such file or directory
+chown: cannot access 'q w': No such file or directory
+touch: cannot touch 'q w/x': No such file or directory
+ls: cannot access 'q w': No such file or directory
+grep: q w: No such file or directory
+bash: cd: q w: No such file or directory
+$ export LANG=en_US.UTF-8; ls | head -3; echo $LANG
+a b
+it's
+en_US.UTF-8
+
+## sizes
+$ mkdir w; cd w; head -c 1500 /dev/zero > a; head -c 1048576 /dev/zero > m; head -c 10000000 /dev/zero > b; mkdir d; head -c 5000 /dev/zero > d/x; truncate -s 5G big
+[root@web1:/w#]
+$ ls -lh | cut -c1-10,20-34; ls -l --si | cut -c20-34; ls -s; ls -sh; ls -lk | cut -c20-34; ls -l --block-size=M | cut -c20-34
+total 11M
+-rw-r--r--oot 1.5K Apr  1
+-rw-r--r--oot 9.6M Apr  1
+-rw-r--r--oot 5.0G Apr  1
+drwxr-xr-xoot 4.0K Apr  1
+-rw-r--r--oot 1.0M Apr  1
+
+oot 1.5k Apr  1
+oot  10M Apr  1
+oot 5.4G Apr  1
+oot 4.1k Apr  1
+oot 1.1M Apr  1
+total 10800
+   4 a  9768 b     0 big     4 d  1024 m
+total 11M
+4.0K a  9.6M b     0 big  4.0K d  1.0M m
+
+oot       1500
+oot   10000000
+oot 5368709120
+oot       4096
+oot    1048576
+
+oot    1M Apr
+oot   10M Apr
+oot 5120M Apr
+oot    1M Apr
+oot    1M Apr
+$ ls -l --block-size=1K a m; ls -sk a m; ls -s --block-size=1 a m
+-rw-r--r-- 1 root root    2 Apr  1 09:00 a
+-rw-r--r-- 1 root root 1024 Apr  1 09:00 m
+   4 a  1024 m
+   4096 a  1048576 m
+$ du; du -h; du -a | sort -k2; du -s; du -sh *; du -c a m; du -b a m; du -k d; du --max-depth=0 .; du -d 0 -h; du -sm .; du --apparent-size a; du nosuch; echo "code $?"
+12	./d
+10812	.
+12K	./d
+11M	.
+10812	.
+4	./a
+9768	./b
+0	./big
+12	./d
+8	./d/x
+1024	./m
+10812	.
+4.0K	a
+9.6M	b
+0	big
+12K	d
+1.0M	m
+4	a
+1024	m
+1028	total
+1500	a
+1048576	m
+12	d
+10812	.
+11M	.
+11	.
+2	a
+du: cannot access 'nosuch': No such file or directory
+code 1
+$ du -h --threshold=1M; du -sh a b | sort -h; du -x -s /tmp/nosuch; du -y; echo "code $?"
+11M	.
+4.0K	a
+9.6M	b
+du: cannot access '/tmp/nosuch': No such file or directory
+du: invalid option -- 'y'
+Try 'du --help' for more information.
+code 1
+$ wc a m; wc -c a m b; wc -l < a; wc; echo "code $?"
+      0       0    1500 a
+      0       0 1048576 m
+      0       0 1050076 total
+    1500 a
+ 1048576 m
+10000000 b
+11050076 total
+0
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ x y
+$ z
+$ ^D
+      2       3       6
+code 0
+[root@web1:/w#]
+$ df nosuch; echo "code $?"; df -y; echo "code $?"
+df: nosuch: No such file or directory
+code 1
+df: invalid option -- 'y'
+Try 'df --help' for more information.
+code 1
+
+## find words
+$ mkdir w; cd w; mkdir -p d/e; echo hello > d/a; echo hi > d/e/b.txt; touch -d '2024-02-03 04:05:06' d/old.log; ln -s a d/l; ln -s no d/dead; ln d/a d/h; chmod 4755 d/a; truncate -s 3M d/big
+[root@web1:/w#]
+$ find | sort
+.
+./d
+./d/a
+./d/big
+./d/dead
+./d/e
+./d/e/b.txt
+./d/h
+./d/l
+./d/old.log
+$ find . -maxdepth 1; find d/ -maxdepth 1 | sort; find d -name '*.txt' -o -name 'old*' | sort
+.
+./d
+d/
+d/a
+d/big
+d/dead
+d/e
+d/h
+d/l
+d/old.log
+d/e/b.txt
+d/old.log
+$ find d -foo; echo "code $?"
+find: unknown predicate `-foo'
+code 1
+$ find d -name; echo "code $?"
+find: missing argument to `-name'
+code 1
+$ find d x; echo "code $?"
+d
+d/a
+d/big
+d/dead
+d/e
+d/e/b.txt
+d/h
+d/l
+d/old.log
+find: ‘x’: No such file or directory
+code 1
+$ find d -name a b; echo "code $?"
+find: paths must precede expression: `b'
+code 1
+$ find d -name *.txt; echo "code $?"
+d/e/b.txt
+code 0
+$ touch 1.txt 2.txt; find . -name *.txt; echo "code $?"; rm 1.txt 2.txt
+find: paths must precede expression: `2.txt'
+find: possible unquoted pattern after predicate `-name'?
+code 1
+$ find d -name a -maxdepth 1; echo "code $?"
+find: warning: you have specified the global option -maxdepth after the argument -name, but global options are not positional, i.e., -maxdepth affects tests specified before it as well as those specified after it.  Please specify global options before other arguments.
+d/a
+code 0
+$ find d -name 'e/b.txt'; echo "code $?"
+find: warning: ‘-name’ matches against basenames only, but the given pattern contains a directory separator (‘/’), thus the expression will evaluate to false all the time.  Did you mean ‘-wholename’?
+code 0
+$ find d -type x; echo "code $?"
+find: Unknown argument to -type: x
+code 1
+$ find d -type f,l | sort; find d -type fl; echo "code $?"
+d/a
+d/big
+d/dead
+d/e/b.txt
+d/h
+d/l
+d/old.log
+find: Must separate multiple arguments to -type using: ','
+code 1
+$ find d -type; echo "code $?"
+find: missing argument to `-type'
+code 1
+$ find d -size x; echo "code $?"; find d -size 3x; echo "code $?"; find d -size +1M; find d -size -1M -type f | sort; find d -size 6c; find d -empty | sort; find d -size 0; find d -size +3k | sort
+find: invalid -size type `x'
+code 1
+find: invalid -size type `x'
+code 1
+d/big
+d/old.log
+d/a
+d/h
+d/old.log
+d/old.log
+d
+d/big
+d/e
+$ find d -mtime x; echo "code $?"; find d -mtime +300; find d -mmin -5 | sort; find d -mmin 1 | wc -l; find d -mtime 0 | wc -l; find d -daystart -mtime 0 | wc -l
+find: invalid argument `x' to `-mtime'
+code 1
+d/old.log
+d
+d/a
+d/big
+d/dead
+d/e
+d/e/b.txt
+d/h
+d/l
+8
+8
+8
+$ find d -perm 4755; find d -perm -u+s; find d -perm /6000; find d -perm x; echo "code $?"; find d -perm +x; echo "code $?"; find d -perm -644 -type f | sort; find d -perm u=rwx,go=rx | sort
+d/a
+d/h
+d/a
+d/h
+d/a
+d/h
+find: invalid mode ‘x’
+code 1
+code 0
+d/a
+d/big
+d/e/b.txt
+d/h
+d/old.log
+d
+d/e
+$ find d -user nosuch; echo "code $?"; find d -group nosuch; echo "code $?"; find d -user 0 | wc -l; find d -uid 0 | wc -l; find d -nouser; find d -user root -name a
+find: ‘nosuch’ is not the name of a known user
+code 1
+find: ‘nosuch’ is not the name of an existing group
+code 1
+9
+9
+d/a
+$ find d -newer nosuch; echo "code $?"; find d -newer d/old.log | sort; find d ! -newer d/old.log; find d -newermt 'nonsense'; echo "code $?"; find d -newermt '2025-01-01' -name a; find d -newerxy a; echo "code $?"
+find: ‘nosuch’: No such file or directory
+code 1
+d
+d/a
+d/big
+d/dead
+d/e
+d/e/b.txt
+d/h
+d/l
+d/old.log
+find: I cannot figure out how to interpret ‘nonsense’ as a date or time
+code 1
+d/a
+find: invalid predicate `-newerxy'
+code 1
+$ find d -o -name a; echo "code $?"
+find: invalid expression; you have used a binary operator '-o' with nothing before it.
+code 1
+$ find d -name a -o; echo "code $?"
+find: expected an expression after '-o'
+code 1
+$ find d \( -name a; echo "code $?"
+find: invalid expression; I was expecting to find a ')' somewhere but did not see one.
+code 1
+$ find d \( \); echo "code $?"
+find: invalid expression; empty parentheses are not allowed.
+code 1
+$ find d \( -name a \) \); echo "code $?"
+find: you have too many ')'
+code 1
+$ find d -name a -a; echo "code $?"
+find: expected an expression after '-a'
+code 1
+$ find d !; echo "code $?"
+bash: !: event not found
+$ find d -not -name '*' ; echo "code $?"
+code 0
+$ find d -name a , -name b.txt -print
+d/e/b.txt
+$ find d -samefile d/a | sort; find d -links 2 -type f | sort; find d -inum 1; find d -inum x; echo "code $?"
+d/a
+d/h
+d/a
+d/h
+find: invalid argument `x' to `-inum'
+code 1
+$ find d -lname 'n*'; find d -ilname 'A'; find d -xtype l; find d -xtype f | sort; find -L d -type l; find -L d -name l; find d/l; find -H d/l -type f; find d/l -type l
+d/dead
+d/l
+d/dead
+d/a
+d/big
+d/e/b.txt
+d/h
+d/l
+d/old.log
+d/dead
+d/l
+d/l
+d/l
+d/l
+$ find d -regex '.*\.txt'; find d -regex 'd/[ab]'; find d -regextype posix-extended -regex '.*/(a|l)' | sort; find d -regextype x -regex a; echo "code $?"; find d -iregex '.*\.TXT'; find d -regex 'd/\(a\|h\)' | sort; find d -regex 'd/ol+d.*'
+d/e/b.txt
+d/a
+d/a
+d/l
+find: Unknown regular expression type ‘x’; valid types are ‘findutils-default’, ‘ed’, ‘emacs’, ‘gnu-awk’, ‘grep’, ‘posix-awk’, ‘awk’, ‘posix-basic’, ‘posix-egrep’, ‘egrep’, ‘posix-extended’, ‘posix-minimal-basic’, ‘sed’.
+code 1
+d/e/b.txt
+d/a
+d/h
+d/old.log
+$ find d -path 'd/*b*' | sort; find d -ipath 'D/A'; find d -wholename d/a; find d -path ./a; find d/ -path d/a
+d/big
+d/e/b.txt
+d/a
+d/a
+d/a
+$ find d -maxdepth x; echo "code $?"; find d -maxdepth -1; echo "code $?"; find d -mindepth 2; find d -maxdepth 0
+find: Expected a positive decimal integer argument to -maxdepth, but got ‘x’
+code 1
+find: Expected a positive decimal integer argument to -maxdepth, but got ‘-1’
+code 1
+d/e/b.txt
+d
+$ find d -depth | tail -2; find d -depth -name e -prune; find d -name e -prune -o -print | sort
+d/old.log
+d
+d/e
+d
+d/a
+d/big
+d/dead
+d/h
+d/l
+d/old.log
+$ find d -name e -prune -delete; echo "code $?"
+find: The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  If you want to carry on anyway, just explicitly use the -depth option.
+code 1
+$ find d -exec; echo "code $?"
+find: missing argument to `-exec'
+code 1
+$ find d -exec echo {}; echo "code $?"
+find: missing argument to `-exec'
+code 1
+$ find d -exec echo a{} +; echo "code $?"
+find: In ‘-exec ... {} +’ the ‘{}’ must appear by itself, but you specified ‘a{}’
+code 1
+$ find d -exec echo {} {} +; echo "code $?"
+find: Only one instance of {} is supported with -exec ... +
+code 1
+$ find d -exec echo + ; echo "code $?"
+find: missing argument to `-exec'
+code 1
+$ find d -name a -exec echo x{}y{} \; -print
+xd/ayd/a
+d/a
+$ find d -name a -execdir pwd \; -execdir echo {} \;
+/w/d
+./a
+$ find d -exec \; ; echo "code $?"
+find: invalid argument `;' to `-exec'
+code 1
+$ find d -type d -exec echo {} +
+d d/e
+$ find d -name a -printf '%p %f %h %P %H %d %s %k %b %m %#m %M %u %g %U %G %l %y %Y %n %D\n' | sed 's/ [0-9]*$//'
+d/a a d a d 1 6 4 8 4755 04755 -rwsr-xr-x root root 0 0  f f 2
+$ find d/old.log -printf '%t|%T+|%TY-%Tm-%Td %TH:%TM:%TS|%T@|%Tc|%TD|%TA %Tb|%Ta %Te %Tj\n'
+Sat Feb  3 04:05:06.0000000000 2024|2024-02-03+04:05:06.0000000000|2024-02-03 04:05:06.0000000000|1706933106.0000000000|Sat Feb  3 04:05:06 2024|02/03/24|Saturday Feb|Sat  3 034
+$ find d -name l -printf '%p -> %l %y %Y\n'; find d -name dead -printf '%y %Y\n'; find d -name a -printf '[%10f] [%-10f] [%5s] [%05m]\n'
+d/l -> a l f
+l N
+[         a] [a         ] [    6] [04755]
+$ find d -name a -printf '%q\n'; find d -name a -printf 'a\qb\n'; find d -name a -printf '%'; echo; find d -name a -printf 'x\101\ty\\z\0' | od -c | head -2; find d -name a -printf 'a\cb\n'; echo
+find: warning: unrecognized format directive `%q'
+%q
+find: warning: unrecognized escape `\q'
+a\qb
+find: error: % at end of format string
+
+0000000   x   A  \t   y   \   z  \0
+0000007
+a
+$ find d -name a -printf; echo "code $?"
+find: missing argument to `-printf'
+code 1
+$ find d -name a -ls | cut -c10-60; find d -name l -ls | sed 's/.* d/d/'; find d -name big -ls | cut -c 10-60
+      4 -rwsr-xr-x   2 root     root            6 A
+d/l -> a
+      0 -rw-r--r--   1 root     root      3145728 A
+$ find d -name old.log -delete; ls d; find d -delete -name x; ls d
+a  big  dead  e  h  l
+ls: cannot access 'd': No such file or directory
+
+## find more
+$ mkdir -p a/b/c a/x; touch a/b/c/f a/x/g; find a -type d -empty; find a -name b -delete; echo "code $?"; find a -name f -print -delete -print; find a -depth -type d -empty -delete; ls a
+find: cannot delete ‘a/b’: Directory not empty
+code 1
+a/b/c/f
+a/b/c/f
+x
+$ find nosuch; echo "code $?"; find nosuch a; echo "code $?"
+find: ‘nosuch’: No such file or directory
+code 1
+find: ‘nosuch’: No such file or directory
+a
+a/x
+a/x/g
+code 1
+$ find a -name '*' -quit; find a -print -quit; find a -true -print -false -print | head -3
+a
+a
+a/x
+a/x/g
+$ find a -fprint out; cat out; find a -fprintf out2 '%f\n'; cat out2; find a -fprint /nosuch/x; echo "code $?"
+a
+a/x
+a/x/g
+a
+x
+g
+find: ‘/nosuch/x’: No such file or directory
+code 1
+$ find --version | head -1; find --help | head -3; find -help | head -2
+find (GNU findutils) 4.8.0
+Usage: find [-H] [-L] [-P] [-Olevel] [-D debugopts] [path...] [expression]
+
+default path is the current directory; default expression is -print
+Usage: find [-H] [-L] [-P] [-Olevel] [-D debugopts] [path...] [expression]
+$ find a -print0 | tr '\0' '@'; echo
+a^@a/x^@a/x/g^@
+$ find a -executable -type d | head -2; find a -readable | head -1; find a -writable | head -1
+a
+a/x
+a
+a
+$ find a -exec sh -c 'echo "$0:$1"' {} \; | head -2; find a -exec sh -c 'exit 3' \; -print; find a ! -exec true \; -print
+a:
+a/x:
+$ find / -maxdepth 1 -name etc; find /etc -maxdepth 1 -name 'host*' | sort; find / -xdev -maxdepth 1 -name proc; find /etc/hostname /etc/hosts
+/etc
+/etc/hostname
+/etc/hosts
+/proc
+/etc/hostname
+/etc/hosts
+$ find a -anewer nosuch; echo "code $?"; find a -fstype ext4; find a -fstype nosuch; find a -used 1; find a -gid x; echo "code $?"
+find: ‘nosuch’: No such file or directory
+code 1
+a
+a/x
+a/x/g
+find: invalid argument `x' to `-gid'
+code 1
+$ find a -nogroup; find a -cmin -5 | head -1; find a -amin -5 | head -1; find a -ctime 0 | head -1; find a -mtime -1 | head -1; find a -mtime +0 | head -1; find a -mmin +0 | head -1
+a
+a
+a
+a
+$ su bob -s /bin/bash
+[bob@web1:/$]
+$ cd /tmp; mkdir p; chmod 700 p; find /root; echo "code $?"
+/root
+find: ‘/root’: Permission denied
+code 1
+[bob@web1:/tmp$]
+$ find /root /tmp/p -name x 2>/dev/null; echo "code $?"
+code 1
+$ find /etc -name shadow -delete; echo "code $?"
+find: cannot delete ‘/etc/shadow’: Permission denied
+code 1
+$ find /var/lib -maxdepth 2 -name 'x*' ; echo "code $?"
+code 0
+$ exit
+exit
+[root@web1:/#]
+
+## xargs words
+$ mkdir w; cd w; xargs -n x echo < /dev/null; echo "code $?"
+xargs: invalid number "x" for -n option
+Try 'xargs --help' for more information.
+code 1
+[root@web1:/w#]
+$ xargs -n 0 echo < /dev/null; echo "code $?"
+xargs: value 0 for -n option should be >= 1
+Try 'xargs --help' for more information.
+code 1
+$ xargs -P -1 echo < /dev/null; echo "code $?"
+xargs: value -1 for -P option should be >= 0
+Try 'xargs --help' for more information.
+code 1
+$ xargs -y; echo "code $?"
+xargs: invalid option -- 'y'
+Try 'xargs --help' for more information.
+code 1
+$ xargs --nosuch; echo "code $?"
+xargs: unrecognized option '--nosuch'
+Try 'xargs --help' for more information.
+code 1
+$ xargs --version | head -1; xargs --help | head -12
+xargs (GNU findutils) 4.8.0
+Usage: xargs [OPTION]... COMMAND [INITIAL-ARGS]...
+Run COMMAND with arguments INITIAL-ARGS and more arguments read from input.
+
+Mandatory and optional arguments to long options are also
+mandatory or optional for the corresponding short option.
+  -0, --null                   items are separated by a null, not whitespace;
+                                 disables quote and backslash processing and
+                                 logical EOF processing
+  -a, --arg-file=FILE          read arguments from FILE, not standard input
+  -d, --delimiter=CHARACTER    items in input stream are separated by CHARACTER,
+                                 not by whitespace; disables quote and backslash
+                                 processing and logical EOF processing
+$ printf '1 2 3 4\n5 6\n' | xargs -L1 echo; printf '1 2 3 4\n5 6\n' | xargs -l echo; printf 'a b \nc\nd\n' | xargs -L1 echo; printf 'a b \nc\nd\n' | xargs -L2 echo
+1 2 3 4
+5 6
+1 2 3 4
+5 6
+a b c
+d
+a b c d
+$ printf '1 2 3 4\n5 6\n' | xargs -n3 echo; printf '1 2 3' | xargs -n1 -t echo; printf "a 'b c' d\n" | xargs -t echo; printf 'a\n' | xargs -t -I% echo '<%>' 'x y'
+1 2 3
+4 5 6
+echo 1
+1
+echo 2
+2
+echo 3
+3
+echo a 'b c' d
+a b c d
+echo '<a>' 'x y'
+<a> x y
+$ printf 'a b\n\n  c d  \n' | xargs -I{} echo '[{}]'; printf 'a\nb\n' | xargs -i echo '<{}>'; printf 'a\nb\n' | xargs -IX sh -c 'echo X; exit 1'; echo "code $?"
+[a b]
+[c d  ]
+<a>
+<b>
+a
+b
+code 123
+$ printf '"a b\n' | xargs; echo "code $?"; printf 'a\\nb \\\\ c\n' | xargs echo; printf "''\n" | xargs -n1 echo '<>' | cat -A; printf "x''y\"z\"\n" | xargs
+xargs: unmatched double quote; by default quotes are special to xargs unless you use the -0 option
+code 1
+anb \ c
+<> $
+xyz
+$ printf 'a\nEND\nb\n' | xargs -E END echo; printf 'a\n_\nb\n' | xargs echo; printf 'a:b:c' | xargs -d : -n1; printf 'a\nb\n' | xargs -d '\n' echo; printf 'a b\n' | xargs -d ' ' echo; printf 'a' | xargs -d xy echo; echo "code $?"; printf 'atb' | xargs -d '\t' echo
+a
+a _ b
+a
+b
+c
+a b
+a b
+
+xargs: Invalid input delimiter specification xy: the delimiter must be either a single character or an escape sequence starting with \.
+code 1
+atb
+$ printf 'a\0b c\0' | xargs -0 -n1 echo; printf 'a\0b c\0' | xargs -0 echo; printf 'a b c' | xargs -0 echo; printf 'a\0b\n' | xargs echo
+a
+b c
+a b c
+a b c
+xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?
+a
+$ printf 'x y z' > f; xargs -a f echo; xargs -a nosuch echo; echo "code $?"; echo in | xargs -a f sh -c 'cat; echo "$@"' _
+x y z
+xargs: Cannot open input file ‘nosuch’: No such file or directory
+code 1
+in
+x y z
+$ printf '1 2' | xargs -n1 -I{} echo '{}'; printf '1 2\n3' | xargs -I{} -n1 echo '{}'; printf '1 2\n3' | xargs -I{} -L2 echo '{}'; printf '1 2\n3' | xargs -L1 -n1 echo; printf '1 2\n3' | xargs -n1 -L1 echo
+xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value
+1 2
+1 2
+3
+xargs: warning: options --replace and -L are mutually exclusive, ignoring previous --replace value
+{} 1 2 3
+xargs: warning: options --max-lines and --max-args/-n are mutually exclusive, ignoring previous --max-lines value
+1
+2
+3
+xargs: warning: options --max-args and -L are mutually exclusive, ignoring previous --max-args value
+1 2
+3
+$ seq 20 | xargs -s 20 echo; printf 'aaaaaaaaaaaaaaaaaaaaaaaaa b' | xargs -s 20 echo; echo "code $?"; printf 'a b c' | xargs -s 20 -x echo; seq 3 | xargs -s x; echo "code $?"
+1 2 3 4 5 6 7
+8 9 10 11 12
+13 14 15 16 17
+18 19 20
+xargs: argument line too long
+code 1
+a b c
+xargs: invalid number "x" for -s option
+Try 'xargs --help' for more information.
+code 1
+$ echo x | xargs -n1 sh -c 'kill -9 $$'; echo "code $?"; echo 1 2 3 | xargs -n1 sh -c 'echo $0; [ $0 != 2 ]'; echo "code $?"; echo x | xargs /etc/passwd; echo "code $?"; echo x | xargs /etc; echo "code $?"
+xargs: sh: terminated by signal 9
+code 125
+1
+2
+3
+code 123
+xargs: /etc/passwd: Permission denied
+code 126
+xargs: /etc: Permission denied
+code 126
+$ echo a b | xargs --show-limits echo 2>&1 | tail -3; echo a b | xargs -n1 --process-slot-var=S sh -c 'echo $S'
+Size of command buffer we are actually using: 131072
+Maximum parallelism (--max-procs must be no greater): 2147483647
+a b
+0
+0
+$ echo "ls -la" | xargs; echo 'cd /' | xargs -n1; echo /tmp | xargs cd; echo "code $?"; alias zz=echo; echo a | xargs zz; echo "code $?"; ff() { echo f; }; export -f ff; echo a | xargs ff; echo a | xargs bash -c 'ff'
+ls -la
+cd
+/
+xargs: cd: No such file or directory
+code 127
+xargs: zz: No such file or directory
+code 127
+xargs: ff: No such file or directory
+f
+$ xargs echo
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ one two
+$ three
+$ ^D
+one two three
+[root@web1:/w#]
+$ xargs -n1
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ one two
+one
+two
+$ three
+three
+$ ^D
+[root@web1:/w#]
+$ xargs -p -n1 echo <<< 'a b'
+[echo a?...]
+$
+[echo b?...]
+$ ^D
+xargs: Failed to read from stdin: No such file or directory
+[root@web1:/w#]
+
+## du more
+$ mkdir -p a/b/c; head -c 9000 /dev/zero > a/b/f; ln a/b/f a/g; echo > a/b/c/h; du a; du a a/b; du a/b a; du -a a | sort -k2; du -S a; du -l a; du -s a/b a/g; du -sl a/b a/g
+8	a/b/c
+24	a/b
+28	a
+8	a/b/c
+24	a/b
+28	a
+8	a/b/c
+24	a/b
+4	a
+28	a
+24	a/b
+8	a/b/c
+4	a/b/c/h
+12	a/b/f
+8	a/b/c
+16	a/b
+4	a
+8	a/b/c
+24	a/b
+40	a
+24	a/b
+24	a/b
+12	a/g
+$ du -s -a a; echo "code $?"
+du: cannot both summarize and show all entries
+Try 'du --help' for more information.
+code 1
+$ du -s -d 1 a; echo "code $?"
+du: warning: summarizing conflicts with --max-depth=1
+Try 'du --help' for more information.
+code 1
+$ du -s -d 0 a; echo "code $?"
+du: warning: summarizing is the same as using --max-depth=0
+28	a
+code 0
+$ du -d x a; echo "code $?"
+du: invalid maximum depth ‘x’
+Try 'du --help' for more information.
+code 1
+$ du --exclude=c -a a | sort -k2; du --inodes a; du -0 a | tr '\0' '@'; echo
+20	a
+16	a/b
+12	a/b/f
+2	a/b/c
+4	a/b
+5	a
+8	a/b/c^@24	a/b^@28	a^@
+$ du -h --max-depth=1 a; du -B 1 a/g; du -B M a; du -BM a/g; du -m a; du --si a; du -B x a; echo "code $?"
+24K	a/b
+28K	a
+12288	a/g
+1M	a/b/c
+1M	a/b
+1M	a
+1M	a/g
+1	a/b/c
+1	a/b
+1	a
+8.2k	a/b/c
+25k	a/b
+29k	a
+du: invalid -B argument 'x'
+code 1
+$ du --apparent-size a/g; du -b a/g; du -bh a/g; du -t 8K a; du -t -8K a; du -t x a; echo "code $?"
+9	a/g
+9000	a/g
+8.8K	a/g
+8	a/b/c
+24	a/b
+28	a
+8	a/b/c
+du: invalid -t argument 'x'
+code 1
+$ ln -s a l; du l; du -L l; du -D l; du l/; du -H l; du -P l
+0	l
+8	l/b/c
+24	l/b
+28	l
+8	l/b/c
+24	l/b
+28	l
+8	l/b/c
+24	l/b
+28	l/
+8	l/b/c
+24	l/b
+28	l
+0	l
+$ du --time a | cut -f1,3; du --files0-from=nosuch; echo "code $?"
+8	a/b/c
+24	a/b
+28	a
+8	./a/b/c
+24	./a/b
+28	./a
+4	./boot
+4	./dev
+4	./etc/apt/sources.list.d
+12	./etc/apt
+4	./etc/cron.d
+4	./etc/cron.daily
+8	./etc/default
+8	./etc/logrotate.d
+8	./etc/netplan
+4	./etc/profile.d
+4	./etc/security
+16	./etc/skel
+8	./etc/ssh
+8	./etc/sudoers.d
+4	./etc/sysctl.d
+4	./etc/systemd/system
+8	./etc/systemd
+188	./etc
+8	./home/alice/.ssh
+24	./home/alice
+8	./home/bob/.ssh
+24	./home/bob
+52	./home
+24	./lib/systemd/system
+28	./lib/systemd
+32	./lib
+4	./media
+4	./mnt
+4	./opt
+4	./proc/sys/kernel/random
+8	./proc/sys/kernel
+8	./proc/sys/net/ipv4
+12	./proc/sys/net
+8	./proc/sys/vm
+32	./proc/sys
+48	./proc
+16	./root
+4	./run
+4	./srv
+4	./sys/class/net
+8	./sys/class
+12	./sys
+4	./tmp
+121732	./usr/bin
+4	./usr/lib
+4	./usr/local/bin
+4	./usr/local/sbin
+12	./usr/local
+32748	./usr/sbin
+4	./usr/share/doc
+8	./usr/share
+154508	./usr
+4	./var/cache
+4	./var/lib
+12	./var/log
+4	./var/mail
+4	./var/spool/cron/crontabs
+8	./var/spool/cron
+12	./var/spool
+4	./var/tmp
+4	./var/www
+48	./var
+154968	.
+code 0
+
+## cat and others
+$ printf 'a\tb\n\n\n\nc\r\nd\001\177é\n' > x; cat -A x; cat -v x; cat -e x; cat -t x; cat -n x; cat -b x; cat -s x; cat -sn x; cat -E x; cat -T x
+a^Ib$
+\$
+\$
+\$
+c^M$
+d^A^?M-CM-)$
+a	b
+
+
+
+c^M
+d^A^?M-CM-)
+a	b$
+\$
+\$
+\$
+c^M$
+d^A^?M-CM-)$
+a^Ib
+
+
+
+c^M
+d^A^?M-CM-)
+     1	a	b
+     2
+     3
+     4
+     5	c^M
+     6	d^A^?é
+     1	a	b
+
+
+
+     2	c^M
+     3	d^A^?é
+a	b
+
+c^M
+d^A^?é
+     1	a	b
+     2
+     3	c^M
+     4	d^A^?é
+a	b$
+\$
+\$
+\$
+c^M$
+d^A^?é$
+a^Ib
+
+
+
+c^M
+d^A^?é
+$ cat x - x
+a	b
+
+
+
+c^M
+d^A^?é
+ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。
+[]
+$ hi
+hi
+$ ^D
+a	b
+
+
+
+c^M
+d^A^?é
+[root@web1:/#]
+$ cat x >> x; echo "code $?"
+cat: x: input file is output file
+code 1
+$ cat -y; echo "code $?"
+cat: invalid option -- 'y'
+Try 'cat --help' for more information.
+code 1
+$ mkdir d; cat d x d; cat x/y; echo "code $?"
+cat: d: Is a directory
+a	b
+
+
+
+c^M
+d^A^?é
+cat: d: Is a directory
+cat: x/y: Not a directory
+code 1
+$ wc d x nosuch; echo "code $?"
+wc: d: Is a directory
+      0       0       0 d
+      6       4      16 x
+wc: nosuch: No such file or directory
+      6       4      16 total
+code 1
+$ wc -L x; wc -m x; wc -lw x; cat x | wc; cat x | wc -l; wc -c -m -L -l -w x; wc < x
+9 x
+15 x
+ 6  4 x
+      6       4      16
+6
+ 6  4 15 16  9 x
+ 6  4 16
+$ printf '日本 語\n' > j; wc j; wc -m j; wc -L j; printf 'a\tb\n' | wc -L
+ 1  2 11 j
+5 j
+7 j
+9
+$ ls x j | wc -l; echo x > 'a b'; wc 'a b'
+2
+1 1 2 a b
+$ wc --files0-from=nosuch; echo "code $?"
+wc: cannot open 'nosuch' for reading: No such file or directory
+code 1
+$ wc -y; echo "code $?"
+wc: invalid option -- 'y'
+Try 'wc --help' for more information.
+code 1
+$ tac x | head -2 | cat -A; nl x | cat -A; tac nosuch d; echo "code $?"
+d^A^?M-CM-)$
+c^M$
+     1^Ia^Ib$
+\$
+\$
+\$
+     2^Ic^M$
+     3^Id^A^?M-CM-)$
+tac: failed to open 'nosuch' for reading: No such file or directory
+tac: d: read error: Is a directory
+code 1
+$ head -n 1 x d nosuch j; echo "code $?"; tail -n 1 x j; tail -q -n 1 x j
+==> x <==
+a	b
+
+==> d <==
+head: error reading 'd': Is a directory
+head: cannot open 'nosuch' for reading: No such file or directory
+
+==> j <==
+日本 語
+code 1
+==> x <==
+d^A^?é
+
+==> j <==
+日本 語
+d^A^?é
+日本 語
+$ head -y; echo "code $?"
+head: invalid option -- 'y'
+Try 'head --help' for more information.
+code 1
+$ head -n x x; echo "code $?"; tail -n x x; echo "code $?"; head -c x x; echo "code $?"
+head: invalid number of lines: ‘x’
+code 1
+tail: invalid number of lines: ‘x’
+code 1
+head: invalid number of bytes: ‘x’
+code 1
+$ head -n -2 x | cat -A; tail -n +5 x | cat -A; tail -c 3 j | od -c
+a^Ib$
+\$
+\$
+\$
+c^M$
+d^A^?M-CM-)$
+0000000 357 277 275 357 277 275  \n
+0000007

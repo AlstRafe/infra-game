@@ -281,12 +281,16 @@ const T = [
   [
     "chpasswd",
     ["sudo useradd -m fay", "echo 'fay:Secret123' | sudo chpasswd", "sudo grep fay /etc/shadow | cut -c1-7"],
-    "fay:$6$",
+    "fay:$y$",
   ],
   ["userdel -r", ["sudo useradd -m gus", "sudo userdel -r gus", "id gus"], { err: /id: ‘gus’: no such user/ }],
-  ["su needs password", "su - ", { err: /su: Authentication failure/ }],
+  ["su needs password", ["su - ", "nope"], { err: /su: Authentication failure/, code: 1 }],
   ["sudo su - user", ["sudo useradd -m hank", "sudo su - hank", "whoami; pwd"], "hank\n/home/hank"],
-  ["non-sudoer", ["sudo useradd -m ivy", "sudo su - ivy", "sudo ls"], { err: /ivy is not in the sudoers file/ }],
+  [
+    "non-sudoer",
+    ["sudo useradd -m ivy", "echo ivy:secret-1 | sudo chpasswd", "sudo su - ivy", "sudo ls", "secret-1"],
+    { err: /ivy is not in the sudoers file/ },
+  ],
   ["getent", "getent passwd root", "root:x:0:0:root:/root:/bin/bash"],
   ["sudo builtin", "sudo cd /root", { err: /sudo: cd: command not found/ }],
   [
@@ -488,8 +492,13 @@ const T = [
   ["blkid uuid", ["ssh srv1", "sudo mkfs.ext4 /dev/nvme1n1 > /dev/null", "sudo blkid | grep -c nvme1n1"], "1"],
   [
     "mkfs.xfs needs xfsprogs on ubuntu",
-    ["ssh srv1", "sudo mkfs.xfs /dev/nvme1n1"],
+    ["ssh srv1", "mkfs.xfs /dev/nvme1n1"],
     { err: /sudo apt install xfsprogs/, code: 127 },
+  ],
+  [
+    "sudo with a program that is not there",
+    ["ssh srv1", "sudo mkfs.xfs /dev/nvme1n1"],
+    { err: /^sudo: mkfs.xfs: command not found/, code: 1 },
   ],
   [
     "fstab mount -a",
@@ -652,7 +661,7 @@ const T = [
     "tooled",
   ],
   ["rm -rf / refused", "sudo rm -rf /", { err: /dangerous to operate recursively on '\/'/ }],
-  ["wc -l multiple", ["seq 3 > w1", "seq 5 > w2", "wc -l w1 w2"], "3 w1\n5 w2\n8 total"],
+  ["wc -l multiple", ["seq 3 > w1", "seq 5 > w2", "wc -l w1 w2"], " 3 w1\n 5 w2\n 8 total"],
   ["head -c", "echo abcdef | head -c 3", "abc"],
   ["umask affects new files", ["umask 077", "touch secret", "stat -c %a secret"], "600"],
   // ---------------- network/firewall (more)
@@ -1121,7 +1130,7 @@ const T = [
   ],
   [
     "chattr +i blocks root rm",
-    ["touch f", "sudo chattr +i f", "sudo rm f"],
+    ["touch f", "sudo chattr +i f", "sudo rm f", "y"],
     { err: "rm: cannot remove 'f': Operation not permitted", code: 1 },
   ],
   [
@@ -1244,7 +1253,7 @@ const T = [
   [
     "chsh invalid shell",
     ["sudo useradd -m bob", "sudo chsh -s /bin/fish bob"],
-    { err: "chsh: /bin/fish does not exist", code: 1 },
+    { err: "chsh: Warning: /bin/fish does not exist", code: 0 },
   ],
   ["chsh ok", ["sudo useradd -m bob", "sudo chsh -s /bin/sh bob", "getent passwd bob | cut -d: -f7"], "/bin/sh"],
   ["tar -J xz", ["echo hi > a.txt", "tar cJf a.tar.xz a.txt", "file a.tar.xz"], /XZ compressed data/],
@@ -1302,12 +1311,12 @@ const T = [
   [
     "unzip -d needs write access",
     ["echo hi > a", "zip a.zip a > /dev/null", "unzip -d /etc a.zip"],
-    { err: /cannot create a\n\s+Permission denied/, code: 2 },
+    { err: /cannot create \/etc\/a\n\s+Permission denied/, code: 50 },
   ],
   ["ssh-keygen -f needs write access", "ssh-keygen -N '' -f /etc/k", { err: /Saving key "\/etc\/k" failed/, code: 1 }],
-  ["mktemp template without X", "mktemp /tmp", { err: "mktemp: too few X's in template '/tmp'", code: 1 }],
+  ["mktemp template without X", "mktemp /tmp", { err: "mktemp: too few X's in template ‘/tmp’", code: 1 }],
   ["tee into a directory", "echo a | tee /tmp", { err: "tee: /tmp: Is a directory", code: 1 }],
-  ["usermod without a user", "sudo usermod", { err: "Usage: usermod [options] LOGIN", code: 2 }],
+  ["usermod without a user", "sudo usermod", { err: /^Usage: usermod \[options\] LOGIN\n\nOptions:/, code: 2 }],
   ["groupadd without a name adds no group", "sudo groupadd; getent group undefined", { code: 2 }],
   ["getent without a database", "getent", { err: /wrong number of arguments/, code: 1 }],
   ["pgrep with a leading *", "pgrep '*'", { out: "", code: 1 }],
@@ -1545,7 +1554,7 @@ const AT = [
   [
     "chage bad date",
     ["sudo useradd -m bob", "sudo chage -E someday bob"],
-    { err: "chage: invalid date 'someday'", code: 2 },
+    { err: /^chage: invalid date 'someday'\nUsage: chage \[options\] LOGIN/, code: 2 },
   ],
   [
     "an expired account",
@@ -1557,7 +1566,7 @@ const AT = [
     ["sudo useradd -m -s /bin/bash -e 2027-12-31 bob", "sudo su - bob -c whoami"],
     "bob",
   ],
-  ["passwd -S", ["sudo passwd -x 60 operator", "sudo passwd -S operator"], "operator P 12/02/2026 0 60 7 -1"],
+  ["passwd -S", ["sudo passwd -x 60 operator", "sudo passwd -S operator"], "operator L 12/02/2026 0 60 7 -1"],
   [
     "cal",
     ["sudo apt install -y ncal > /dev/null", "cal"],
@@ -1735,8 +1744,8 @@ T.push(
   ["cal on Red Hat", ["ssh rhel1", "cal | sed -n 2p; rpm -qf /usr/bin/cal"], /^Su Mo Tu We Th Fr Sa\nutil-linux-/],
   [
     "locate on Ubuntu",
-    ["sudo apt install -y plocate > /dev/null", "locate -b passwd | head -2"],
-    "/etc/passwd\n/usr/bin/passwd",
+    ["sudo apt install -y plocate > /dev/null", "locate -b passwd | head -3"],
+    "/etc/passwd\n/usr/bin/gpasswd\n/usr/bin/passwd",
   ],
   [
     "locate finds a new file after updatedb",

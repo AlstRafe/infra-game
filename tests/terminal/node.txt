@@ -102,8 +102,8 @@ $ docker exec web sh -c 'id; ps; ls'
 uid=1000(node) gid=1000(node) groups=1000(node)
 PID   USER     TIME  COMMAND
     1 node      0:00 node server.js
-   37 node      0:00 sh
-   49 node      0:00 ps
+   11 node      0:00 sh -c id; ps; ls
+   12 node      0:00 ps
 Dockerfile
 node_modules
 package-lock.json

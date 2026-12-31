@@ -443,6 +443,7 @@ const ODD_HASHES = [
     await page.click("#shiftEnd");
     await look(page, "shift: the results");
     // 2. the missions, played to the end, with the terminal's keys and the editor
+    const last = () => page.locator("#termOut .out").last().innerText();
     for (const id of pick(info.missions, 5)) {
       await go(page, "#/play/" + id);
       const hint = await page.$(".hint-btn");
@@ -476,7 +477,6 @@ const ODD_HASHES = [
           input.dispatchEvent(event);
           return input.value;
         }, text);
-      const last = () => page.locator("#termOut .out").last().innerText();
       const waits = await paste("cat > /tmp/two <<X\na!\n\nb\nX\ncat /tmp/two");
       await page.press("#termInput", "Enter");
       if (waits !== "cat /tmp/two" || (await last()) !== "a!\n\nb")
@@ -540,6 +540,34 @@ const ODD_HASHES = [
     for (const k of ["Control+k", "Control+u", "Control+g", "Control+x"]) await page.keyboard.press(k);
     await look(page, "nano");
     await page.click("#editorCancel").catch(() => {});
+    // commands that wait: a password is not shown and not kept, a script goes on when its editor is closed, and a
+    // question with a time limit is over by itself
+    await go(page, "#/play/sandbox");
+    const lines = () => page.locator("#termOut").innerText();
+    await type(page, "sudo passwd operator");
+    const silent = await page.getAttribute("#termInput", "placeholder");
+    for (const k of ["Secret-Word-9", "Secret-Word-9"]) await type(page, k);
+    await page.press("#termInput", "ArrowUp");
+    const brought = await page.inputValue("#termInput");
+    const told = await lines();
+    if (!silent || told.includes("Secret-Word") || !told.includes("password updated") || /Secret/.test(brought))
+      errors.push(`sudo passwd: ${silent}, ${brought}, ${told.slice(-200)}`);
+    await type(page, "export EDITOR=vi; vi /tmp/w.txt; wc -l < /tmp/w.txt; echo over");
+    await settle(page, 200);
+    await look(page, "a script's editor");
+    if ((await lines()).includes("over\n") || (await page.isHidden("#editorModal")))
+      errors.push("a script's editor: the script did not wait");
+    for (const k of ["i", "a", "Enter", "b", "Escape"]) await page.keyboard.press(k);
+    await page.click("#editorSave");
+    if (!(await last()).startsWith("2")) errors.push(`a script's editor: ${await last()}`);
+    await type(page, "read -t 1 -p 'Go on? ' yes; echo code $?");
+    await page.fill("#termInput", "half an ans");
+    await page.waitForFunction(() => document.getElementById("termOut").innerText.includes("code 142"));
+    if ((await page.inputValue("#termInput")) !== "half an ans")
+      errors.push("a question that is over took what was typed");
+    await page.fill("#termInput", "");
+    await look(page, "commands that wait");
+    await go(page, "#/play/basics-01");
     // the staged hints up to the answer, and 巻き戻し
     for (let k = 0; k < 4; k++) {
       await page.click("[data-hint='0'], [data-answer='0']").catch(() => {});
@@ -716,8 +744,8 @@ const ODD_HASHES = [
     await phone.evaluate(() => (document.documentElement.style.zoom = ""));
     await phone.setViewportSize({ width: 844, height: 390 });
     await go(phone, "#/play/basics-02", "phone, sideways #/play/basics-02");
-    const lines = await phone.evaluate(() => document.getElementById("termOut").clientHeight);
-    if (lines < 100) errors.push(`${where}: ${lines} px for the lines of the terminal`);
+    const height = await phone.evaluate(() => document.getElementById("termOut").clientHeight);
+    if (height < 100) errors.push(`${where}: ${height} px for the lines of the terminal`);
     await phone.context().close();
 
     // 7. the windows with the largest text (home-page homepage/common/early.js: a zoom, which stretches vh in some

@@ -1,0 +1,1719 @@
+# su, sudo, sudoers and what a shell inherits: as on Ubuntu 22.04
+@ ubuntu
+
+## su right
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su - bob
+[Password: ]
+$ bob-pass-1
+[bob@web1:~$]
+$ whoami; pwd
+bob
+/home/bob
+$ exit
+logout
+[alice@web1:~$]
+$ su bob
+[Password: ]
+$ bob-pass-1
+[bob@web1:/home/alice$]
+$ whoami; pwd; echo $HOME $USER $LOGNAME
+bob
+/home/alice
+/home/bob bob bob
+$ exit
+exit
+[alice@web1:~$]
+$ su bob -c 'id -un'; echo "code $?"
+[Password: ]
+$ bob-pass-1
+bob
+code 0
+[alice@web1:~$]
+
+## su wrong
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[Password: ]
+$ nope
+su: Authentication failure
+code 1
+[alice@web1:~$]
+$ su - ; echo "code $?"
+[Password: ]
+$ whatever
+su: Authentication failure
+ℹ root にはパスワードが設定されていないため、su では切り替えられません。sudo -iu root を使うか、sudo passwd root で決めておきます。
+code 1
+[alice@web1:~$]
+
+## su nothing typed, eof, ctrl c
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[Password: ]
+$
+su: Authentication failure
+code 1
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[Password: ]
+$ ^D
+su: Authentication failure
+code 1
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[Password: ]
+$ ^C
+[alice@web1:~$]
+
+## su errors
+$ su nobody2; echo "code $?"
+su: user nobody2 does not exist or the user entry does not contain all the required fields
+code 1
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su nobody2; echo "code $?"
+su: user nobody2 does not exist or the user entry does not contain all the required fields
+code 1
+$ su daemon; echo "code $?"
+[Password: ]
+$ x
+su: Authentication failure
+ℹ daemon にはパスワードが設定されていないため、su では切り替えられません。sudo -iu daemon を使うか、sudo passwd daemon で決めておきます。
+code 1
+[alice@web1:~$]
+$ su -Z; echo "code $?"
+su: invalid option -- 'Z'
+Try 'su --help' for more information.
+code 1
+$ su --help; echo "code $?"
+
+Usage:
+ su [options] [-] [<user> [<argument>...]]
+
+Change the effective user ID and group ID to that of <user>.
+A mere - implies -l.  If <user> is not given, root is assumed.
+
+Options:
+ -m, -p, --preserve-environment      do not reset environment variables
+ -w, --whitelist-environment <list>  don't reset specified variables
+
+ -g, --group <group>             specify the primary group
+ -G, --supp-group <group>        specify a supplemental group
+
+ -, -l, --login                  make the shell a login shell
+ -c, --command <command>         pass a single command to the shell with -c
+ --session-command <command>     pass a single command to the shell with -c
+                                   and do not create a new session
+ -f, --fast                      pass -f to the shell (for csh or tcsh)
+ -s, --shell <shell>             run <shell> if /etc/shells allows it
+ -P, --pty                       create a new pseudo-terminal
+
+ -h, --help                      display this help
+ -V, --version                   display version
+
+For more details see su(1).
+code 0
+$ su -s /bin/sh bob -c 'echo $0 $SHELL'; echo "code $?"
+[Password: ]
+$ bob-pass-1
+sh /bin/sh
+code 0
+[alice@web1:~$]
+$ echo bob-pass-1 | su bob -c id; echo "code $?"
+Password: uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ su bob -c id < /dev/null; echo "code $?"
+Password: su: Authentication failure
+code 1
+
+## su as root
+$ su daemon; echo "code $?"
+This account is currently not available.
+code 1
+$ su -s /bin/bash daemon -c id; echo "code $?"
+uid=1(daemon) gid=1(daemon) groups=1(daemon)
+code 0
+$ su - bob -c 'echo $PATH; pwd'; echo "code $?"
+/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+/home/bob
+code 0
+$ su bob -c 'exit 3'; echo "code $?"
+code 3
+$ chage -E 0 bob; su bob; echo "code $?"
+Your account has expired; please contact your system administrator.
+su: Authentication failure
+code 1
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[Password: ]
+$ bob-pass-1
+Your account has expired; please contact your system administrator.
+su: Authentication failure
+code 1
+[alice@web1:~$]
+
+## su expired password
+$ passwd -e bob
+passwd: password expiry information changed.
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su - bob; echo "code $?"
+[Password: ]
+$ bob-pass-1
+You are required to change your password immediately (administrator enforced).
+Changing password for bob.
+[Current password: ]
+$ bob-pass-1
+[New password: ]
+$ Newer-one-9
+[Retype new password: ]
+$ Newer-one-9
+[bob@web1:~$]
+
+## su expired password as root
+$ passwd -e bob
+passwd: password expiry information changed.
+$ su - bob; echo "code $?"
+You are required to change your password immediately (administrator enforced).
+Changing password for bob.
+[Current password: ]
+
+## su locked
+$ passwd -l bob
+passwd: password expiry information changed.
+$ su bob -c id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[Password: ]
+$ bob-pass-1
+su: Authentication failure
+ℹ bob にはパスワードが設定されていないため、su では切り替えられません。sudo -iu bob を使うか、sudo passwd bob で決めておきます。
+code 1
+[alice@web1:~$]
+
+## su empty password
+$ passwd -d bob
+passwd: password expiry information changed.
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ su bob; echo "code $?"
+[bob@web1:/home/alice$]
+
+## sudo right, remembered, -k
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[alice@web1:~$]
+$ sudo whoami
+root
+$ sudo -k
+$ sudo whoami; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+root
+code 0
+[alice@web1:~$]
+$ sudo -K; echo "code $?"
+code 0
+$ sudo -n whoami; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -v; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+code 0
+[alice@web1:~$]
+$ sudo -n whoami; echo "code $?"
+root
+code 0
+
+## sudo wrong three times
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ a
+Sorry, try again.
+$ b
+Sorry, try again.
+$ c
+sudo: 3 incorrect password attempts
+code 1
+[alice@web1:~$]
+
+## sudo wrong once, then right
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ a
+Sorry, try again.
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[alice@web1:~$]
+
+## sudo wrong twice, eof
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ a
+Sorry, try again.
+$ ^D
+sudo: no password was provided
+sudo: 1 incorrect password attempt
+code 1
+[alice@web1:~$]
+
+## sudo eof, ctrl c, empty
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ ^C
+sudo: a password is required
+code 1
+[alice@web1:~$]
+$ echo "code $?"
+code 0
+$ sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$
+Sorry, try again.
+$
+Sorry, try again.
+$
+sudo: 3 incorrect password attempts
+code 1
+[alice@web1:~$]
+
+## not in sudoers
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for bob: ]
+$ bob-pass-1
+bob is not in the sudoers file.  This incident will be reported.
+ℹ このユーザーは sudo グループ（RHEL では wheel）に入っていません。
+code 1
+[bob@web1:~$]
+$ sudo -l; echo "code $?"
+[[sudo] password for bob: ]
+$ bob-pass-1
+Sorry, user bob may not run sudo on web1.
+code 1
+[bob@web1:~$]
+$ sudo -v; echo "code $?"
+Sorry, user bob may not run sudo on web1.
+code 1
+$ bob-pass-1
+bob-pass-1: command not found
+$ sudo -n id; echo "code $?"
+sudo: a password is required
+code 1
+
+## not in sudoers, wrong password
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for bob: ]
+$ x
+Sorry, try again.
+$ y
+Sorry, try again.
+$ z
+sudo: 3 incorrect password attempts
+code 1
+[bob@web1:~$]
+
+## list
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo -l; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+Matching Defaults entries for alice on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User alice may run the following commands on web1:
+    (ALL : ALL) ALL
+code 0
+[alice@web1:~$]
+$ sudo -l id; echo "code $?"
+/usr/bin/id
+code 0
+$ sudo -l nosuch; echo "code $?"
+sudo: nosuch: command not found
+code 1
+$ sudo -ll; echo "code $?"
+Matching Defaults entries for alice on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User alice may run the following commands on web1:
+
+Sudoers entry:
+    RunAsUsers: ALL
+    RunAsGroups: ALL
+    Commands:
+	ALL
+code 0
+$ sudo -U bob -l; echo "code $?"
+User bob is not allowed to run sudo on web1.
+code 0
+$ sudo -l -U root; echo "code $?"
+Matching Defaults entries for root on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User root may run the following commands on web1:
+    (ALL : ALL) ALL
+code 0
+$ sudo -l -U nobody2; echo "code $?"
+sudo: unknown user nobody2
+code 1
+
+## stdin
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ echo alice-pass-1 | sudo -S id; echo "code $?"
+[sudo] password for alice: uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -k; printf 'x\ny\nz\n' | sudo -S id; echo "code $?"
+[sudo] password for alice: Sorry, try again.
+[sudo] password for alice: Sorry, try again.
+[sudo] password for alice: sudo: 3 incorrect password attempts
+code 1
+$ sudo -k; echo x | sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[alice@web1:~$]
+$ sudo -k; sudo -p 'Secret of %u for %U on %h: ' id; echo "code $?"
+[Secret of alice for root on web1: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[alice@web1:~$]
+
+## errors
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -u nobody2 id; echo "code $?"
+sudo: unknown user nobody2
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ alice-pass-1
+alice-pass-1: command not found
+$ sudo -Z; echo "code $?"
+sudo: invalid option -- 'Z'
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo nosuch; echo "code $?"
+[[sudo] password for alice: ]
+$ sudo cd /root; echo "code $?"
+Sorry, try again.
+$ sudo -u bob id; echo "code $?"
+Sorry, try again.
+$ sudo -g sudo id; echo "code $?"
+sudo: 3 incorrect password attempts
+code 1
+[alice@web1:~$]
+$ sudo -u bob -g adm id; echo "code $?"
+[[sudo] password for alice: ]
+$ sudo -g nogroupx id; echo "code $?"
+Sorry, try again.
+$ sudo -u '#1000' id; echo "code $?"
+Sorry, try again.
+$ sudo -u '#4242' id; echo "code $?"
+sudo: 3 incorrect password attempts
+code 1
+[alice@web1:~$]
+$ sudo -V | head -5
+Sudo version 1.9.9
+Sudoers policy plugin version 1.9.9
+Sudoers file grammar version 48
+Sudoers I/O plugin version 1.9.9
+Sudoers audit plugin version 1.9.9
+$ sudo --version | head -2
+Sudo version 1.9.9
+Sudoers policy plugin version 1.9.9
+$ sudo -h | head -40
+sudo - execute a command as another user
+
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+
+Options:
+  -A, --askpass                 use a helper program for password prompting
+  -b, --background              run command in the background
+  -B, --bell                    ring bell when prompting
+  -C, --close-from=num          close all file descriptors >= num
+  -D, --chdir=directory         change the working directory before running
+                                command
+  -E, --preserve-env            preserve user environment when running command
+      --preserve-env=list       preserve specific environment variables
+  -e, --edit                    edit files instead of running a command
+  -g, --group=group             run command as the specified group name or ID
+  -H, --set-home                set HOME variable to target user's home dir
+  -h, --help                    display help message and exit
+  -h, --host=host               run command on host (if supported by plugin)
+  -i, --login                   run login shell as the target user; a command
+                                may also be specified
+  -K, --remove-timestamp        remove timestamp file completely
+  -k, --reset-timestamp         invalidate timestamp file
+  -l, --list                    list user's privileges or check a specific
+                                command; use twice for longer format
+  -n, --non-interactive         non-interactive mode, no prompts are used
+  -P, --preserve-groups         preserve group vector instead of setting to
+                                target's
+  -p, --prompt=prompt           use the specified password prompt
+  -R, --chroot=directory        change the root directory before running command
+  -r, --role=role               create SELinux security context with specified
+                                role
+  -S, --stdin                   read password from standard input
+
+## errors again
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo true
+[[sudo] password for alice: ]
+$ alice-pass-1
+[alice@web1:~$]
+$ sudo; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -u nobody2 id; echo "code $?"
+sudo: unknown user nobody2
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo nosuch; echo "code $?"
+sudo: nosuch: command not found
+code 1
+$ sudo cd /root; echo "code $?"
+sudo: cd: command not found
+sudo: "cd" is a shell built-in command, it cannot be run directly.
+sudo: the -s option may be used to run a privileged shell.
+sudo: the -D option may be used to run a command in a specific directory.
+ℹ cd はシェルの中だけのもの（組み込みコマンド・関数・エイリアス）なので sudo では実行できません（sudo -i で root のシェルに入るか、sudo bash -c '...' を使います）。
+code 1
+$ sudo -u bob id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo -g sudo id; echo "code $?"
+uid=1001(alice) gid=27(sudo) groups=27(sudo),1001(alice)
+code 0
+$ sudo -u bob -g adm id; echo "code $?"
+uid=1000(bob) gid=4(adm) groups=4(adm),1000(bob)
+code 0
+$ sudo -g nogroupx id; echo "code $?"
+sudo: unknown group nogroupx
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo -u '#1000' id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo -u '#4242' id; echo "code $?"
+sudo: unknown user #4242
+code 1
+$ sudo -u; echo "code $?"
+sudo: option requires an argument -- 'u'
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -s -i; echo "code $?"
+sudo: you may not specify both the -i and -s options
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -l -v; echo "code $?"
+sudo: Only one of the -e, -h, -i, -K, -l, -s, -v or -V options may be specified
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo ./nosuch; echo "code $?"
+sudo: ./nosuch: command not found
+code 1
+$ sudo /etc/passwd; echo "code $?"
+sudo: /etc/passwd: command not found
+code 1
+$ sudo /tmp; echo "code $?"
+sudo: /tmp: command not found
+code 1
+$ sudo -- id -un; echo "code $?"
+root
+code 0
+$ sudo FOO=1 env | grep -c FOO; echo "code $?"
+1
+code 0
+$ sudo FOO=1; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo bash -c 'exit 7'; echo "code $?"
+code 7
+$ sudo -k id; echo "code $?"
+[[sudo] password for alice: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[alice@web1:~$]
+
+## env
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo env
+[[sudo] password for alice: ]
+$ alice-pass-1
+LANG=C.UTF-8
+TERM=xterm-256color
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+MAIL=/var/mail/root
+LOGNAME=root
+USER=root
+HOME=/root
+SHELL=/bin/bash
+SUDO_COMMAND=/usr/bin/env
+SUDO_USER=alice
+SUDO_UID=1001
+SUDO_GID=1001
+[alice@web1:~$]
+$ export FOO=bar
+$ sudo env | grep FOO; echo "code $?"
+code 1
+$ sudo -E env | grep FOO; echo "code $?"
+FOO=bar
+code 0
+$ sudo --preserve-env=FOO env | grep FOO; echo "code $?"
+FOO=bar
+code 0
+$ sudo -u bob env | grep -E '^(HOME|USER|LOGNAME|SHELL|MAIL|SUDO)'
+MAIL=/var/mail/bob
+LOGNAME=bob
+USER=bob
+HOME=/home/bob
+SHELL=/bin/bash
+SUDO_COMMAND=/usr/bin/env
+SUDO_USER=alice
+SUDO_UID=1001
+SUDO_GID=1001
+$ sudo -H -u bob env | grep HOME
+HOME=/home/bob
+$ sudo -i env | grep -E '^(HOME|USER|PWD|SHELL|SUDO)'
+SHELL=/bin/bash
+SUDO_GID=1001
+SUDO_COMMAND=/bin/bash -c env
+SUDO_USER=alice
+PWD=/root
+HOME=/root
+USER=root
+SUDO_UID=1001
+$ sudo -s pwd
+/home/alice
+$ sudo -i pwd
+/root
+$ sudo -iu bob pwd
+/home/bob
+$ sudo -s 'echo $HOME'; echo "code $?"
+/bin/bash: line 1: echo /root: No such file or directory
+code 127
+$ sudo -i 'echo $HOME'; echo "code $?"
+-bash: line 1: echo /root: No such file or directory
+code 127
+
+## remembers per target and per terminal
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo -u bob id -un
+[[sudo] password for alice: ]
+$ alice-pass-1
+bob
+[alice@web1:~$]
+$ sudo id -un
+root
+$ su - alice
+[Password: ]
+$ alice-pass-1
+[alice@web1:~$]
+$ sudo -n id -un
+root
+
+## run as root
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -u bob id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo -l; echo "code $?"
+Matching Defaults entries for root on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User root may run the following commands on web1:
+    (ALL : ALL) ALL
+code 0
+$ sudo -u nobody2 id; echo "code $?"
+sudo: unknown user nobody2
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo -v; echo "code $?"
+code 0
+$ sudo -k; echo "code $?"
+code 0
+$ sudo -l -U bob; echo "code $?"
+User bob is not allowed to run sudo on web1.
+code 0
+$ sudo -l -U alice; echo "code $?"
+Matching Defaults entries for alice on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User alice may run the following commands on web1:
+    (ALL : ALL) ALL
+code 0
+$ sudo -l -U alice id; echo "code $?"
+/usr/bin/id
+code 0
+$ sudo -l -U bob id; echo "code $?"
+code 1
+
+## commands of a rule
+$ echo 'bob ALL=(root) /usr/bin/id, /usr/bin/cat /etc/shadow, !/usr/bin/whoami' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for bob: ]
+$ bob-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[bob@web1:~$]
+$ sudo cat /etc/shadow | head -1; echo "code $?"
+root:*:20514:0:99999:7:::
+code 0
+$ sudo cat /etc/hosts; echo "code $?"
+Sorry, user bob is not allowed to execute '/usr/bin/cat /etc/hosts' as root on web1.
+code 1
+$ sudo whoami; echo "code $?"
+Sorry, user bob is not allowed to execute '/usr/bin/whoami' as root on web1.
+code 1
+$ sudo -u alice id; echo "code $?"
+Sorry, user bob is not allowed to execute '/usr/bin/id' as alice on web1.
+code 1
+$ sudo -s; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/bash' as root on web1.
+code 1
+$ sudo -i; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/bash' as root on web1.
+code 1
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+    (root) /usr/bin/id, /usr/bin/cat /etc/shadow, !/usr/bin/whoami
+code 0
+$ sudo -l cat /etc/shadow; echo "code $?"
+/usr/bin/cat /etc/shadow
+code 0
+$ sudo -l cat /etc/hosts; echo "code $?"
+code 1
+$ sudo -v; echo "code $?"
+code 0
+$ sudo id -un; echo "code $?"
+root
+code 0
+
+## nopasswd for one
+$ printf 'bob ALL=(ALL:ALL) ALL\nbob ALL=(root) NOPASSWD: /usr/bin/id, /usr/bin/tail, PASSWD: /usr/bin/head\n' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo whoami; echo "code $?"
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[bob@web1:~$]
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+    (ALL : ALL) ALL
+    (root) NOPASSWD: /usr/bin/id, /usr/bin/tail, PASSWD: /usr/bin/head
+code 0
+$ bob-pass-1
+bob-pass-1: command not found
+$ sudo -ll; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+
+Sudoers entry:
+    RunAsUsers: ALL
+    RunAsGroups: ALL
+    Commands:
+	ALL
+
+Sudoers entry:
+    RunAsUsers: root
+    Options: !authenticate
+    Commands:
+	/usr/bin/id
+	/usr/bin/tail
+
+Sudoers entry:
+    RunAsUsers: root
+    Options: authenticate
+    Commands:
+	/usr/bin/head
+code 0
+
+## nopasswd all, not asked for the list
+$ echo 'bob ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+    (ALL) NOPASSWD: ALL
+code 0
+$ sudo -v; echo "code $?"
+code 0
+$ sudo -u alice whoami; echo "code $?"
+alice
+code 0
+$ sudo -g adm id; echo "code $?"
+[[sudo] password for bob: ]
+
+## order: the last one counts
+$ printf 'bob ALL=(ALL) NOPASSWD: ALL\nbob ALL=(ALL) ALL\n' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[bob@web1:~$]
+
+## a rule for the group after the one of the user
+$ echo 'alice ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/alice
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -l
+Matching Defaults entries for alice on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User alice may run the following commands on web1:
+    (ALL : ALL) ALL
+    (ALL) NOPASSWD: ALL
+
+## aliases
+$ printf 'User_Alias OPS = bob, alice\nCmnd_Alias WEB = /usr/bin/systemctl restart nginx, /usr/bin/id\nRunas_Alias APP = www-data, daemon\nHost_Alias HERE = bastion, web1\nOPS HERE = (APP) NOPASSWD: WEB\n' > /etc/sudoers.d/ops
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[bob@web1:~$]
+$ sudo -u daemon id; echo "code $?"
+uid=1(daemon) gid=1(daemon) groups=1(daemon)
+code 0
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+    (www-data, daemon) NOPASSWD: /usr/bin/systemctl restart nginx, /usr/bin/id
+code 0
+$ sudo -u daemon whoami; echo "code $?"
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[bob@web1:~$]
+
+## wildcards
+$ printf 'bob ALL=(root) NOPASSWD: /usr/bin/cat /var/log/*, /usr/bin/tail -n [0-9] *, /usr/bin/id ""\n' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo cat /var/log/dpkg.log | head -1; echo "code $?"
+code 0
+$ sudo cat /var/log/../../etc/shadow | head -1; echo "code $?"
+root:*:20514:0:99999:7:::
+code 0
+$ sudo -n tail -n 5 /etc/hosts; echo "code $?"
+
+# The following lines are desirable for IPv6 capable hosts
+::1 ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
+code 0
+$ sudo -n tail -n 55 /etc/hosts; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -n id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -n id -u; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+    (root) NOPASSWD: /usr/bin/cat /var/log/*, /usr/bin/tail -n [0-9] *,
+        /usr/bin/id \"\"
+code 0
+
+## directory
+$ printf 'bob ALL=(root) NOPASSWD: /usr/bin/\n' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -n useradd x; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User bob may run the following commands on web1:
+    (root) NOPASSWD: /usr/bin/
+code 0
+
+## broken file
+$ echo 'bob ALL=(ALL NOPASSWD: ALL' > /etc/sudoers.d/bob
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+[[sudo] password for alice: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[alice@web1:~$]
+$ exit
+logout
+[root@web1:/#]
+$ visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+code 1
+$ visudo -cf /etc/sudoers.d/bob; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+code 1
+$ rm /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+code 0
+$ visudo -c -q; echo "code $?"
+code 0
+
+## broken main file
+$ echo 'xyz' >> /etc/sudoers
+$ visudo -c; echo "code $?"
+/etc/sudoers:55:4: syntax error
+xyz
+   ^
+code 1
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo id; echo "code $?"
+/etc/sudoers:55:4: syntax error
+xyz
+   ^
+[[sudo] password for alice: ]
+
+## other faults
+$ printf 'bob ALL=(ALL) NOPASSWD ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:24: syntax error
+bob ALL=(ALL) NOPASSWD ALL
+                       ^~~
+code 1
+$ printf 'bob ALL=(ALL) ALL ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:19: syntax error
+bob ALL=(ALL) ALL ALL
+                  ^~~
+code 1
+$ printf 'bob (ALL) ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:5: syntax error
+bob (ALL) ALL
+    ^
+code 1
+$ printf 'bob ALL=(ALL) id\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:15: syntax error
+bob ALL=(ALL) id
+              ^~
+code 1
+$ printf 'bob ALL=(ALL) NOPASSWD:ALL,\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:28: syntax error
+bob ALL=(ALL) NOPASSWD:ALL,
+                           ^
+code 1
+$ printf 'Defaults nosuchoption\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+visudo: /etc/sudoers.d/bob:1:23: unknown defaults entry "nosuchoption"
+code 1
+$ printf 'Defaults timestamp_timeout=abc\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+visudo: /etc/sudoers.d/bob:1:28: value "abc" is invalid for option "timestamp_timeout"
+code 1
+$ printf 'bob ALL=(APP) ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+Warning: /etc/sudoers.d/bob:2:18: Runas_Alias "APP" referenced but not defined
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'User_Alias OPS bob\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:16: syntax error
+User_Alias OPS bob
+               ^~~
+code 1
+$ printf 'bob\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:4: syntax error
+bob
+   ^
+code 1
+$ printf '%%ops ALL=(ALL) ALL\nbob ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'Cmnd_Alias A = /bin/ls\nCmnd_Alias A = /bin/id\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:2:23: Alias "A" already defined
+Cmnd_Alias A = /bin/id
+                      ^
+code 1
+$ printf 'Cmnd_Alias A = /bin/ls\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+Warning: /etc/sudoers.d/bob:1:12: unused Cmnd_Alias "A"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'ALL ALL=(ALL) NOPASSWD: ALL\n\n\nbob x y z\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:4:7: syntax error
+bob x y z
+      ^
+code 1
+$ printf 'bob ALL=(ALL) A\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+Warning: /etc/sudoers.d/bob:2:16: Cmnd_Alias "A" referenced but not defined
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'bob ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/bob.conf; rm /etc/sudoers.d/bob; visudo -c; su bob -c 'sudo -n id'; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+sudo: a password is required
+code 1
+
+## modes
+$ printf 'bob ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/bob; chmod 666 /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ su bob -c 'sudo -n id'; echo "code $?"
+sudo: /etc/sudoers.d/bob is world writable
+sudo: a password is required
+code 1
+$ chmod 440 /etc/sudoers.d/bob; chown bob /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: wrong owner (uid, gid) should be (0, 0)
+code 1
+$ su bob -c 'sudo -n id'; echo "code $?"
+sudo: /etc/sudoers.d/bob is owned by uid 1000, should be 0
+sudo: a password is required
+code 1
+$ chown root /etc/sudoers.d/bob; chmod 644 /etc/sudoers.d/bob; su bob -c 'sudo -n id'; echo "code $?"; visudo -c; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ chmod 440 /etc/sudoers.d/bob; chmod 777 /etc/sudoers.d; su bob -c 'sudo -n id'; echo "code $?"
+sudo: /etc/sudoers.d is world writable
+sudo: a password is required
+code 1
+$ chmod 755 /etc/sudoers.d; chmod 666 /etc/sudoers; su bob -c 'sudo -n id'; echo "code $?"; visudo -c; echo "code $?"
+sudo: /etc/sudoers is world writable
+sudo: no valid sudoers sources found, quitting
+sudo: error initializing audit plugin sudoers_audit
+code 1
+/etc/sudoers: bad permissions, should be mode 0440
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/bob: parsed OK
+code 1
+
+## visudo by an ordinary user
+$ su - bob
+[bob@web1:~$]
+$ visudo; echo "code $?"
+visudo: /etc/sudoers: Permission denied
+code 1
+$ visudo -c; echo "code $?"
+visudo: unable to open /etc/sudoers: Permission denied
+code 1
+$ visudo -x; echo "code $?"
+visudo: option requires an argument -- 'x'
+usage: visudo [-chqsV] [[-f] sudoers ]
+code 1
+$ visudo -c /tmp/x; echo "code $?"
+visudo: unable to open /tmp/x: No such file or directory
+code 1
+$ visudo -cf /tmp/nosuch; echo "code $?"
+visudo: unable to open /tmp/nosuch: No such file or directory
+code 1
+
+## login by sudo -i
+$ echo 'alice ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/alice
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/home/alice
+LANG=C.UTF-8
+LOGNAME=alice
+MAIL=/var/mail/alice
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+PWD=/home/alice
+SHELL=/bin/bash
+SHLVL=0
+TERM=xterm-256color
+USER=alice
+$ alias
+alias egrep='egrep --color=auto'
+alias fgrep='fgrep --color=auto'
+alias grep='grep --color=auto'
+alias k='kubectl'
+alias l='ls -CF'
+alias la='ls -A'
+alias ll='ls -alF'
+alias ls='ls --color=auto'
+$ umask
+0002
+$ sudo -i
+[root@web1:~#]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/root
+LANG=C.UTF-8
+LOGNAME=root
+MAIL=/var/mail/root
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+PWD=/root
+SHELL=/bin/bash
+SHLVL=0
+SUDO_COMMAND=/bin/bash
+SUDO_GID=1001
+SUDO_UID=1001
+SUDO_USER=alice
+TERM=xterm-256color
+USER=root
+$ alias
+alias egrep='egrep --color=auto'
+alias fgrep='fgrep --color=auto'
+alias grep='grep --color=auto'
+alias k='kubectl'
+alias l='ls -CF'
+alias la='ls -A'
+alias ll='ls -alF'
+alias ls='ls --color=auto'
+$ umask
+0022
+$ echo $0 $SHLVL
+-bash 1
+$ exit
+logout
+[alice@web1:~$]
+$ sudo -s
+[root@web1:/home/alice#]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/root
+LANG=C.UTF-8
+LOGNAME=root
+MAIL=/var/mail/root
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+PWD=/home/alice
+SHELL=/bin/bash
+SHLVL=0
+SUDO_COMMAND=/bin/bash
+SUDO_GID=1001
+SUDO_UID=1001
+SUDO_USER=alice
+TERM=xterm-256color
+USER=root
+$ echo $0 $SHLVL
+/bin/bash 1
+$ umask
+0022
+$ exit
+exit
+[alice@web1:~$]
+$ sudo su -
+[root@web1:~#]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/root
+LANG=C.UTF-8
+LOGNAME=root
+MAIL=/var/mail/root
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+PWD=/root
+SHELL=/bin/bash
+SHLVL=0
+TERM=xterm-256color
+USER=root
+$ echo $0 $SHLVL
+-bash 1
+$ exit
+logout
+[alice@web1:~$]
+$ sudo su
+[root@web1:/home/alice#]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/root
+LANG=C.UTF-8
+LOGNAME=root
+MAIL=/var/mail/root
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+PWD=/home/alice
+SHELL=/bin/bash
+SHLVL=0
+SUDO_COMMAND=/usr/bin/su
+SUDO_GID=1001
+SUDO_UID=1001
+SUDO_USER=alice
+TERM=xterm-256color
+USER=root
+$ echo $0 $SHLVL
+bash 1
+$ exit
+exit
+[alice@web1:~$]
+$ sudo -iu bob
+[bob@web1:~$]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/home/bob
+LANG=C.UTF-8
+LOGNAME=bob
+MAIL=/var/mail/bob
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+PWD=/home/bob
+SHELL=/bin/bash
+SHLVL=0
+SUDO_COMMAND=/bin/bash
+SUDO_GID=1001
+SUDO_UID=1001
+SUDO_USER=alice
+TERM=xterm-256color
+USER=bob
+$ exit
+logout
+[alice@web1:~$]
+$ sudo -u bob -s
+[bob@web1:/home/alice$]
+$ env | sort | grep -v "^BASH_FUNC\|^}\|^ "
+HOME=/home/bob
+LANG=C.UTF-8
+LOGNAME=bob
+MAIL=/var/mail/bob
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+PWD=/home/alice
+SHELL=/bin/bash
+SHLVL=0
+SUDO_COMMAND=/bin/bash
+SUDO_GID=1001
+SUDO_UID=1001
+SUDO_USER=alice
+TERM=xterm-256color
+USER=bob
+
+## odd ones
+$ echo 'alice ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/alice
+$ su - alice
+To run a command as administrator (user "root"), use "sudo <command>".
+See "man sudo_root" for details.
+[alice@web1:~$]
+$ sudo -iu daemon; echo "code $?"
+This account is currently not available.
+code 1
+$ sudo -u daemon -s; echo "code $?"
+[daemon@web1:/home/alice$]
+$ id
+uid=1(daemon) gid=1(daemon) groups=1(daemon)
+$ exit
+exit
+code 0
+[alice@web1:~$]
+$ sudo -E env | sort
+HOME=/home/alice
+LANG=C.UTF-8
+LOGNAME=root
+MAIL=/var/mail/alice
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+PWD=/home/alice
+SHELL=/bin/bash
+SHLVL=1
+SUDO_COMMAND=/usr/bin/env
+SUDO_GID=1001
+SUDO_UID=1001
+SUDO_USER=alice
+TERM=xterm-256color
+USER=root
+$ sudo -s -- id -un
+root
+$ sudo -u bob -- sh -c 'echo $HOME $PATH'
+/home/bob /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+$ sudo -D /tmp pwd; echo "code $?"
+sudo: you are not permitted to use the -D option with /usr/bin/pwd
+code 1
+$ sudo -h; echo "code $?"
+sudo - execute a command as another user
+
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+
+Options:
+  -A, --askpass                 use a helper program for password prompting
+  -b, --background              run command in the background
+  -B, --bell                    ring bell when prompting
+  -C, --close-from=num          close all file descriptors >= num
+  -D, --chdir=directory         change the working directory before running
+                                command
+  -E, --preserve-env            preserve user environment when running command
+      --preserve-env=list       preserve specific environment variables
+  -e, --edit                    edit files instead of running a command
+  -g, --group=group             run command as the specified group name or ID
+  -H, --set-home                set HOME variable to target user's home dir
+  -h, --help                    display help message and exit
+  -h, --host=host               run command on host (if supported by plugin)
+  -i, --login                   run login shell as the target user; a command
+                                may also be specified
+  -K, --remove-timestamp        remove timestamp file completely
+  -k, --reset-timestamp         invalidate timestamp file
+  -l, --list                    list user's privileges or check a specific
+                                command; use twice for longer format
+  -n, --non-interactive         non-interactive mode, no prompts are used
+  -P, --preserve-groups         preserve group vector instead of setting to
+                                target's
+  -p, --prompt=prompt           use the specified password prompt
+  -R, --chroot=directory        change the root directory before running command
+  -r, --role=role               create SELinux security context with specified
+                                role
+  -S, --stdin                   read password from standard input
+  -s, --shell                   run shell as the target user; a command may
+                                also be specified
+  -t, --type=type               create SELinux security context with specified
+                                type
+  -T, --command-timeout=timeout terminate command after the specified time limit
+  -U, --other-user=user         in list mode, display privileges for user
+  -u, --user=user               run command (or edit file) as specified user
+                                name or ID
+  -V, --version                 display version information and exit
+  -v, --validate                update user's timestamp without running a
+                                command
+  --                            stop processing command line arguments
+code 0
+$ (1 s)
+$ sudo -h web1 id; echo "code $?"
+sudo: a remote host may only be specified when listing privileges.
+code 1
+$ sudo -e; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -U bob id; echo "code $?"
+sudo: the -U option may only be used with the -l option
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -A id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -k; sudo -K; sudo -K id; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -v id; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -l -l | tail -3
+    Options: !authenticate
+    Commands:
+	ALL
+$ sudo -V id | head -1; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 0
+$ sudo -Q id; echo "code $?"
+sudo: invalid option -- 'Q'
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo --foo id; echo "code $?"
+sudo: unrecognized option '--foo'
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo --user; echo "code $?"
+sudo: option '--user' requires an argument
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo --user=bob id -un; echo "code $?"
+bob
+code 0
+$ sudo env -i env; echo "code $?"
+code 0
+$ sudo -u '' id; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo '' ; echo "code $?"
+sudo: : command not found
+code 1
+$ sudo -g '' id; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-ABknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-ABknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-ABbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -s -u bob pwd
+/home/alice
+$ sudo -i -u bob 'echo $HOME; id -un'; echo "code $?"
+-bash: line 1: echo /home/bob; id -un: No such file or directory
+code 127
+$ sudo -i echo '$HOME' 'a  b'; echo "code $?"
+/root a  b
+code 0
+$ sudo -s echo '$HOME' 'a  b' '*'; echo "code $?"
+/root a  b *
+code 0
+$ sudoedit; echo "code $?"
+usage: sudoedit -h | -V
+usage: sudoedit [-ABknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+                [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+                file ...
+code 1
+$ visudo -c; echo "code $?"
+visudo: unable to open /etc/sudoers: Permission denied
+code 1
+$ sudo visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/README: parsed OK
+/etc/sudoers.d/alice: bad permissions, should be mode 0440
+code 1
+$ sudo visudo -h; echo "code $?"
+visudo - safely edit the sudoers file
+
+usage: visudo [-chqsV] [[-f] sudoers ]
+
+Options:
+  -c, --check              check-only mode
+  -f, --file=sudoers       specify sudoers file location
+  -h, --help               display help message and exit
+  -q, --quiet              less verbose (quiet) syntax error messages
+  -s, --strict             strict syntax checking
+  -V, --version            display version information and exit
+
+code 0
+$ runuser -u bob id; echo "code $?"
+runuser: may not be used by non-root users
+code 1
+$ sudo runuser -u bob id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo runuser -l bob -c 'pwd; id -un'; echo "code $?"
+/home/bob
+bob
+code 0
+$ sudo runuser bob -c 'pwd; id -un'; echo "code $?"
+/home/alice
+bob
+code 0
+$ sudo runuser -u nobody2 id; echo "code $?"
+runuser: user nobody2 does not exist or the user entry does not contain all the required fields
+code 1
+$ sudo runuser; echo "code $?"
+[root@web1:/home/alice#]
+$ exit
+exit
+code 0
+[alice@web1:~$]
+
+## rules that keep out
+$ echo 'bob ALL=(root) NOPASSWD: /usr/bin/id' > /etc/sudoers.d/bob
+$ su - bob
+[bob@web1:~$]
+$ sudo FOO=1 id; echo "code $?"
+sudo: sorry, you are not allowed to set the following environment variables: FOO
+code 1
+$ sudo -E id; echo "code $?"
+sudo: sorry, you are not allowed to preserve the environment
+code 1
+$ sudo --preserve-env=FOO id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -n whoami; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -l -U alice; echo "code $?"
+Sorry, user bob is not allowed to execute 'list' as alice on web1.
+code 1
+$ bob-pass-1
+bob-pass-1: command not found
+$ sudo nosuch; echo "code $?"
+[[sudo] password for bob: ]
+$ sudo id; sudo whoami
+Sorry, try again.

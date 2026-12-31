@@ -1,0 +1,1405 @@
+# su, sudo and sudoers: as on Rocky Linux 9
+@ rhel
+
+## su right
+$ su - alice
+[[alice@web1 ~]$]
+$ su - bob
+[Password: ]
+$ bob-pass-1
+[[bob@web1 ~]$]
+$ whoami; pwd
+bob
+/home/bob
+$ exit
+logout
+[[alice@web1 ~]$]
+$ su bob
+[Password: ]
+$ bob-pass-1
+[[bob@web1 alice]$]
+$ whoami; pwd; echo $HOME $USER $LOGNAME
+bob
+/home/alice
+/home/bob bob bob
+$ exit
+exit
+[[alice@web1 ~]$]
+$ su bob -c 'id -un'; echo "code $?"
+[Password: ]
+$ bob-pass-1
+bob
+code 0
+[[alice@web1 ~]$]
+
+## su wrong
+$ su - alice
+[[alice@web1 ~]$]
+$ su bob; echo "code $?"
+[Password: ]
+$ nope
+su: Authentication failure
+code 1
+[[alice@web1 ~]$]
+$ su - ; echo "code $?"
+[Password: ]
+$ whatever
+su: Authentication failure
+ℹ root にはパスワードが設定されていないため、su では切り替えられません。sudo -iu root を使うか、sudo passwd root で決めておきます。
+code 1
+[[alice@web1 ~]$]
+
+## su nothing typed, eof, ctrl c
+$ su - alice
+[[alice@web1 ~]$]
+$ su bob; echo "code $?"
+[Password: ]
+$
+su: Authentication failure
+code 1
+[[alice@web1 ~]$]
+$ su bob; echo "code $?"
+[Password: ]
+$ ^D
+su: Authentication failure
+code 1
+[[alice@web1 ~]$]
+$ su bob; echo "code $?"
+[Password: ]
+$ ^C
+[[alice@web1 ~]$]
+
+## su errors
+$ su nobody2; echo "code $?"
+su: user nobody2 does not exist or the user entry does not contain all the required fields
+code 1
+$ su - alice
+[[alice@web1 ~]$]
+$ su nobody2; echo "code $?"
+su: user nobody2 does not exist or the user entry does not contain all the required fields
+code 1
+$ su daemon; echo "code $?"
+[Password: ]
+$ x
+su: Authentication failure
+ℹ daemon にはパスワードが設定されていないため、su では切り替えられません。sudo -iu daemon を使うか、sudo passwd daemon で決めておきます。
+code 1
+[[alice@web1 ~]$]
+$ su -Z; echo "code $?"
+su: invalid option -- 'Z'
+Try 'su --help' for more information.
+code 1
+$ su --help; echo "code $?"
+
+Usage:
+ su [options] [-] [<user> [<argument>...]]
+
+Change the effective user ID and group ID to that of <user>.
+A mere - implies -l.  If <user> is not given, root is assumed.
+
+Options:
+ -m, -p, --preserve-environment      do not reset environment variables
+ -w, --whitelist-environment <list>  don't reset specified variables
+
+ -g, --group <group>             specify the primary group
+ -G, --supp-group <group>        specify a supplemental group
+
+ -, -l, --login                  make the shell a login shell
+ -c, --command <command>         pass a single command to the shell with -c
+ --session-command <command>     pass a single command to the shell with -c
+                                   and do not create a new session
+ -f, --fast                      pass -f to the shell (for csh or tcsh)
+ -s, --shell <shell>             run <shell> if /etc/shells allows it
+ -P, --pty                       create a new pseudo-terminal
+
+ -h, --help                      display this help
+ -V, --version                   display version
+
+For more details see su(1).
+code 0
+$ su -s /bin/sh bob -c 'echo $0 $SHELL'; echo "code $?"
+[Password: ]
+$ bob-pass-1
+sh /bin/sh
+code 0
+[[alice@web1 ~]$]
+$ echo bob-pass-1 | su bob -c id; echo "code $?"
+Password: uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ su bob -c id < /dev/null; echo "code $?"
+Password: su: Authentication failure
+code 1
+
+## su as root
+$ su daemon; echo "code $?"
+This account is currently not available.
+code 1
+$ su -s /bin/bash daemon -c id; echo "code $?"
+uid=2(daemon) gid=2(daemon) groups=2(daemon)
+code 0
+$ su - bob -c 'echo $PATH; pwd'; echo "code $?"
+/home/bob/.local/bin:/home/bob/bin:/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin
+/home/bob
+code 0
+$ su bob -c 'exit 3'; echo "code $?"
+code 3
+$ chage -E 0 bob; su bob; echo "code $?"
+[[bob@web1 /]$]
+$ su - alice
+[Password: ]
+$ su bob; echo "code $?"
+su: Authentication failure
+[[bob@web1 /]$]
+$ bob-pass-1
+bash: bob-pass-1: command not found
+
+## su expired password
+$ passwd -e bob
+Expiring password for user bob.
+passwd: Success
+$ su - alice
+[[alice@web1 ~]$]
+$ su - bob; echo "code $?"
+[Password: ]
+$ bob-pass-1
+You are required to change your password immediately (administrator enforced).
+[Current password: ]
+$ bob-pass-1
+[New password: ]
+$ Newer-one-9
+[Retype new password: ]
+$ Newer-one-9
+[[bob@web1 ~]$]
+
+## su expired password as root
+$ passwd -e bob
+Expiring password for user bob.
+passwd: Success
+$ su - bob; echo "code $?"
+[[bob@web1 ~]$]
+
+## su locked
+$ passwd -l bob
+Locking password for user bob.
+passwd: Success
+$ su bob -c id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ su - alice
+[[alice@web1 ~]$]
+$ su bob; echo "code $?"
+[Password: ]
+$ bob-pass-1
+su: Authentication failure
+ℹ bob にはパスワードが設定されていないため、su では切り替えられません。sudo -iu bob を使うか、sudo passwd bob で決めておきます。
+code 1
+[[alice@web1 ~]$]
+
+## su empty password
+$ passwd -d bob
+Removing password for user bob.
+passwd: Success
+$ su - alice
+[[alice@web1 ~]$]
+$ su bob; echo "code $?"
+[[bob@web1 alice]$]
+
+## sudo right, remembered, -k
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[[alice@web1 ~]$]
+$ sudo whoami
+root
+$ sudo -k
+$ sudo whoami; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+root
+code 0
+[[alice@web1 ~]$]
+$ sudo -K; echo "code $?"
+code 0
+$ sudo -n whoami; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -v; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+code 0
+[[alice@web1 ~]$]
+$ sudo -n whoami; echo "code $?"
+root
+code 0
+
+## sudo wrong three times
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ a
+Sorry, try again.
+$ b
+Sorry, try again.
+$ c
+sudo: 3 incorrect password attempts
+code 1
+[[alice@web1 ~]$]
+
+## sudo wrong once, then right
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ a
+Sorry, try again.
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[[alice@web1 ~]$]
+
+## sudo wrong twice, eof
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ a
+Sorry, try again.
+$ ^D
+sudo: no password was provided
+sudo: 1 incorrect password attempt
+code 1
+[[alice@web1 ~]$]
+
+## sudo eof, ctrl c, empty
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ ^C
+sudo: a password is required
+code 1
+[[alice@web1 ~]$]
+$ echo "code $?"
+code 0
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$
+Sorry, try again.
+$
+Sorry, try again.
+$
+sudo: 3 incorrect password attempts
+code 1
+[[alice@web1 ~]$]
+
+## not in sudoers
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ bob-pass-1
+bob is not in the sudoers file.  This incident will be reported.
+ℹ このユーザーは sudo グループ（RHEL では wheel）に入っていません。
+code 1
+[[bob@web1 ~]$]
+$ sudo -l; echo "code $?"
+[[sudo] password for bob: ]
+$ bob-pass-1
+Sorry, user bob may not run sudo on web1.
+code 1
+[[bob@web1 ~]$]
+$ sudo -v; echo "code $?"
+Sorry, user bob may not run sudo on web1.
+code 1
+$ bob-pass-1
+bash: bob-pass-1: command not found
+$ sudo -n id; echo "code $?"
+sudo: a password is required
+code 1
+
+## not in sudoers, wrong password
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ x
+Sorry, try again.
+$ y
+Sorry, try again.
+$ z
+sudo: 3 incorrect password attempts
+code 1
+[[bob@web1 ~]$]
+
+## list
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo -l; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ alice-pass-1
+Matching Defaults entries for alice on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User alice may run the following commands on web1:
+    (ALL) ALL
+code 0
+[[alice@web1 ~]$]
+$ sudo -l id; echo "code $?"
+/bin/id
+code 0
+$ sudo -l nosuch; echo "code $?"
+sudo: nosuch: command not found
+code 1
+$ sudo -ll; echo "code $?"
+Matching Defaults entries for alice on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User alice may run the following commands on web1:
+
+Sudoers entry:
+    RunAsUsers: ALL
+    Commands:
+	ALL
+code 0
+$ sudo -U bob -l; echo "code $?"
+User bob is not allowed to run sudo on web1.
+code 0
+$ sudo -l -U root; echo "code $?"
+Matching Defaults entries for root on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User root may run the following commands on web1:
+    (ALL) ALL
+code 0
+$ sudo -l -U nobody2; echo "code $?"
+sudo: unknown user: nobody2
+code 1
+
+## stdin
+$ su - alice
+[[alice@web1 ~]$]
+$ echo alice-pass-1 | sudo -S id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+
+[sudo] password for alice: uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -k; printf 'x\ny\nz\n' | sudo -S id; echo "code $?"
+[sudo] password for alice: Sorry, try again.
+[sudo] password for alice: Sorry, try again.
+[sudo] password for alice: sudo: 3 incorrect password attempts
+code 1
+$ sudo -k; echo x | sudo id; echo "code $?"
+[[sudo] password for alice: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[[alice@web1 ~]$]
+$ sudo -k; sudo -p 'Secret of %u for %U on %h: ' id; echo "code $?"
+[Secret of alice for root on web1: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[[alice@web1 ~]$]
+
+## errors
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -u nobody2 id; echo "code $?"
+sudo: unknown user: nobody2
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ alice-pass-1
+bash: alice-pass-1: command not found
+$ sudo -Z; echo "code $?"
+sudo: invalid option -- 'Z'
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo nosuch; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ sudo cd /root; echo "code $?"
+Sorry, try again.
+$ sudo -u bob id; echo "code $?"
+Sorry, try again.
+$ sudo -g sudo id; echo "code $?"
+sudo: 3 incorrect password attempts
+code 1
+[[alice@web1 ~]$]
+$ sudo -u bob -g adm id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ sudo -g nogroupx id; echo "code $?"
+Sorry, try again.
+$ sudo -u '#1000' id; echo "code $?"
+Sorry, try again.
+$ sudo -u '#4242' id; echo "code $?"
+sudo: 3 incorrect password attempts
+code 1
+[[alice@web1 ~]$]
+$ sudo -V | head -5
+Sudo version 1.9.5p2
+Sudoers policy plugin version 1.9.5p2
+Sudoers file grammar version 48
+Sudoers I/O plugin version 1.9.5p2
+Sudoers audit plugin version 1.9.5p2
+$ sudo --version | head -2
+Sudo version 1.9.5p2
+Sudoers policy plugin version 1.9.5p2
+$ sudo -h | head -40
+sudo - execute a command as another user
+
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+
+Options:
+  -A, --askpass                 use a helper program for password prompting
+  -b, --background              run command in the background
+  -B, --bell                    ring bell when prompting
+  -C, --close-from=num          close all file descriptors >= num
+  -D, --chdir=directory         change the working directory before running
+                                command
+  -E, --preserve-env            preserve user environment when running command
+      --preserve-env=list       preserve specific environment variables
+  -e, --edit                    edit files instead of running a command
+  -g, --group=group             run command as the specified group name or ID
+  -H, --set-home                set HOME variable to target user's home dir
+  -h, --help                    display help message and exit
+  -h, --host=host               run command on host (if supported by plugin)
+  -i, --login                   run login shell as the target user; a command
+                                may also be specified
+  -K, --remove-timestamp        remove timestamp file completely
+  -k, --reset-timestamp         invalidate timestamp file
+  -l, --list                    list user's privileges or check a specific
+                                command; use twice for longer format
+  -n, --non-interactive         non-interactive mode, no prompts are used
+  -P, --preserve-groups         preserve group vector instead of setting to
+                                target's
+  -p, --prompt=prompt           use the specified password prompt
+  -R, --chroot=directory        change the root directory before running command
+  -r, --role=role               create SELinux security context with specified
+                                role
+  -S, --stdin                   read password from standard input
+
+## errors again
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo true
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ alice-pass-1
+[[alice@web1 ~]$]
+$ sudo; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -u nobody2 id; echo "code $?"
+sudo: unknown user: nobody2
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo nosuch; echo "code $?"
+sudo: nosuch: command not found
+code 1
+$ sudo cd /root; echo "code $?"
+ℹ sudo cd は別のプロセスの中だけで移動するので、いまの場所は変わりません。sudo -i で root のシェルに入ってから cd します。
+code 0
+$ sudo -u bob id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo -g sudo id; echo "code $?"
+sudo: unknown group: sudo
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo -u bob -g adm id; echo "code $?"
+Sorry, user alice is not allowed to execute '/bin/id' as bob:adm on web1.
+code 1
+$ sudo -g nogroupx id; echo "code $?"
+sudo: unknown group: nogroupx
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo -u '#1000' id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo -u '#4242' id; echo "code $?"
+sudo: unknown user: #4242
+code 1
+$ sudo -u; echo "code $?"
+sudo: option requires an argument -- 'u'
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -s -i; echo "code $?"
+sudo: you may not specify both the -i and -s options
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo -l -v; echo "code $?"
+sudo: Only one of the -e, -h, -i, -K, -l, -s, -v or -V options may be specified
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo ./nosuch; echo "code $?"
+sudo: ./nosuch: command not found
+code 1
+$ sudo /etc/passwd; echo "code $?"
+sudo: /etc/passwd: command not found
+code 1
+$ sudo /tmp; echo "code $?"
+sudo: /tmp: command not found
+code 1
+$ sudo -- id -un; echo "code $?"
+root
+code 0
+$ sudo FOO=1 env | grep -c FOO; echo "code $?"
+1
+code 0
+$ sudo FOO=1; echo "code $?"
+usage: sudo -h | -K | -k | -V
+usage: sudo -v [-AknS] [-g group] [-h host] [-p prompt] [-u user]
+usage: sudo -l [-AknS] [-g group] [-h host] [-p prompt] [-U user] [-u user]
+            [command]
+usage: sudo [-AbEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user]
+            [VAR=value] [-i|-s] [<command>]
+usage: sudo -e [-AknS] [-r role] [-t type] [-C num] [-D directory] [-g group]
+            [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] file ...
+code 1
+$ sudo bash -c 'exit 7'; echo "code $?"
+code 7
+$ sudo -k id; echo "code $?"
+[[sudo] password for alice: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[[alice@web1 ~]$]
+
+## env
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo env
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ alice-pass-1
+HOSTNAME=web1
+HISTSIZE=1000
+LANG=C.UTF-8
+TERM=xterm-256color
+MAIL=/var/spool/mail/alice
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+LOGNAME=root
+USER=root
+HOME=/root
+SHELL=/bin/bash
+SUDO_COMMAND=/bin/env
+SUDO_USER=alice
+SUDO_UID=1001
+SUDO_GID=1001
+[[alice@web1 ~]$]
+$ export FOO=bar
+$ sudo env | grep FOO; echo "code $?"
+code 1
+$ sudo -E env | grep FOO; echo "code $?"
+FOO=bar
+code 0
+$ sudo --preserve-env=FOO env | grep FOO; echo "code $?"
+FOO=bar
+code 0
+$ sudo -u bob env | grep -E '^(HOME|USER|LOGNAME|SHELL|MAIL|SUDO)'
+MAIL=/var/spool/mail/alice
+LOGNAME=bob
+USER=bob
+HOME=/home/bob
+SHELL=/bin/bash
+SUDO_COMMAND=/bin/env
+SUDO_USER=alice
+SUDO_UID=1001
+SUDO_GID=1001
+$ sudo -H -u bob env | grep HOME
+HOME=/home/bob
+$ sudo -i env | grep -E '^(HOME|USER|PWD|SHELL|SUDO)'
+SHELL=/bin/bash
+SUDO_GID=1001
+SUDO_COMMAND=/bin/bash -c env
+SUDO_USER=alice
+PWD=/root
+HOME=/root
+USER=root
+SUDO_UID=1001
+$ sudo -s pwd
+/home/alice
+$ sudo -i pwd
+/root
+$ sudo -iu bob pwd
+/home/bob
+$ sudo -s 'echo $HOME'; echo "code $?"
+/bin/bash: line 1: echo /root: No such file or directory
+code 127
+$ sudo -i 'echo $HOME'; echo "code $?"
+-bash: line 1: echo /root: No such file or directory
+code 127
+
+## remembers per target and per terminal
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo -u bob id -un
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ alice-pass-1
+bob
+[[alice@web1 ~]$]
+$ sudo id -un
+root
+$ su - alice
+[Password: ]
+$ alice-pass-1
+Last login: Wed Apr  1 09:00:00 UTC 2026 on pts/0
+[[alice@web1 ~]$]
+$ sudo -n id -un
+root
+
+## run as root
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -u bob id; echo "code $?"
+uid=1000(bob) gid=1000(bob) groups=1000(bob)
+code 0
+$ sudo -l; echo "code $?"
+Matching Defaults entries for root on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User root may run the following commands on web1:
+    (ALL) ALL
+code 0
+$ sudo -u nobody2 id; echo "code $?"
+sudo: unknown user: nobody2
+sudo: error initializing audit plugin sudoers_audit
+code 1
+$ sudo -v; echo "code $?"
+code 0
+$ sudo -k; echo "code $?"
+code 0
+$ sudo -l -U bob; echo "code $?"
+User bob is not allowed to run sudo on web1.
+code 0
+$ sudo -l -U alice; echo "code $?"
+Matching Defaults entries for alice on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User alice may run the following commands on web1:
+    (ALL) ALL
+code 0
+$ sudo -l -U alice id; echo "code $?"
+/bin/id
+code 0
+$ sudo -l -U bob id; echo "code $?"
+code 1
+
+## commands of a rule
+$ echo 'bob ALL=(root) /usr/bin/id, /usr/bin/cat /etc/shadow, !/usr/bin/whoami' > /etc/sudoers.d/bob
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ bob-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[[bob@web1 ~]$]
+$ sudo cat /etc/shadow | head -1; echo "code $?"
+root:*:20514:0:99999:7:::
+code 0
+$ sudo cat /etc/hosts; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/cat /etc/hosts' as root on web1.
+code 1
+$ sudo whoami; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/whoami' as root on web1.
+code 1
+$ sudo -u alice id; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/id' as alice on web1.
+code 1
+$ sudo -s; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/bash' as root on web1.
+code 1
+$ sudo -i; echo "code $?"
+Sorry, user bob is not allowed to execute '/bin/bash' as root on web1.
+code 1
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+    (root) /usr/bin/id, /usr/bin/cat /etc/shadow, !/usr/bin/whoami
+code 0
+$ sudo -l cat /etc/shadow; echo "code $?"
+/usr/bin/cat /etc/shadow
+code 0
+$ sudo -l cat /etc/hosts; echo "code $?"
+code 1
+$ sudo -v; echo "code $?"
+code 0
+$ sudo id -un; echo "code $?"
+root
+code 0
+
+## nopasswd for one
+$ printf 'bob ALL=(ALL:ALL) ALL\nbob ALL=(root) NOPASSWD: /usr/bin/id, /usr/bin/tail, PASSWD: /usr/bin/head\n' > /etc/sudoers.d/bob
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo whoami; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[[bob@web1 ~]$]
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+    (ALL : ALL) ALL
+    (root) NOPASSWD: /usr/bin/id, /usr/bin/tail, PASSWD: /usr/bin/head
+code 0
+$ bob-pass-1
+bash: bob-pass-1: command not found
+$ sudo -ll; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+
+Sudoers entry:
+    RunAsUsers: ALL
+    RunAsGroups: ALL
+    Commands:
+	ALL
+
+Sudoers entry:
+    RunAsUsers: root
+    Options: !authenticate
+    Commands:
+	/usr/bin/id
+	/usr/bin/tail
+
+Sudoers entry:
+    RunAsUsers: root
+    Options: authenticate
+    Commands:
+	/usr/bin/head
+code 0
+
+## nopasswd all, not asked for the list
+$ echo 'bob ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/bob
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+    (ALL) NOPASSWD: ALL
+code 0
+$ sudo -v; echo "code $?"
+code 0
+$ sudo -u alice whoami; echo "code $?"
+alice
+code 0
+$ sudo -g adm id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+
+## order: the last one counts
+$ printf 'bob ALL=(ALL) NOPASSWD: ALL\nbob ALL=(ALL) ALL\n' > /etc/sudoers.d/bob
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[[bob@web1 ~]$]
+
+## a rule for the group after the one of the user
+$ echo 'alice ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/alice
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -l
+Matching Defaults entries for alice on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User alice may run the following commands on web1:
+    (ALL) ALL
+    (ALL) NOPASSWD: ALL
+
+## aliases
+$ printf 'User_Alias OPS = bob, alice\nCmnd_Alias WEB = /usr/bin/systemctl restart nginx, /usr/bin/id\nRunas_Alias APP = www-data, daemon\nHost_Alias HERE = bastion, web1\nOPS HERE = (APP) NOPASSWD: WEB\n' > /etc/sudoers.d/ops
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[[bob@web1 ~]$]
+$ sudo -u daemon id; echo "code $?"
+uid=2(daemon) gid=2(daemon) groups=2(daemon)
+code 0
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+    (www-data, daemon) NOPASSWD: /usr/bin/systemctl restart nginx, /usr/bin/id
+code 0
+$ sudo -u daemon whoami; echo "code $?"
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for bob: ]
+$ ^D
+sudo: no password was provided
+sudo: a password is required
+code 1
+[[bob@web1 ~]$]
+
+## wildcards
+$ printf 'bob ALL=(root) NOPASSWD: /usr/bin/cat /var/log/*, /usr/bin/tail -n [0-9] *, /usr/bin/id ""\n' > /etc/sudoers.d/bob
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo cat /var/log/dpkg.log | head -1; echo "code $?"
+code 0
+$ sudo cat /var/log/../../etc/shadow | head -1; echo "code $?"
+root:*:20514:0:99999:7:::
+code 0
+$ sudo -n tail -n 5 /etc/hosts; echo "code $?"
+
+# The following lines are desirable for IPv6 capable hosts
+::1 ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
+code 0
+$ sudo -n tail -n 55 /etc/hosts; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -n id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -n id -u; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+    (root) NOPASSWD: /usr/bin/cat /var/log/*, /usr/bin/tail -n [0-9] *,
+        /usr/bin/id \"\"
+code 0
+
+## directory
+$ printf 'bob ALL=(root) NOPASSWD: /usr/bin/\n' > /etc/sudoers.d/bob
+$ su - bob
+[[bob@web1 ~]$]
+$ sudo id; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+$ sudo -n useradd x; echo "code $?"
+sudo: a password is required
+code 1
+$ sudo -l; echo "code $?"
+Matching Defaults entries for bob on web1:
+    !visiblepw, always_set_home, match_group_by_gid, always_query_group_plugin,
+    env_reset, env_keep="COLORS DISPLAY HOSTNAME HISTSIZE KDEDIR LS_COLORS",
+    env_keep+="MAIL PS1 PS2 QTDIR USERNAME LANG LC_ADDRESS LC_CTYPE",
+    env_keep+="LC_COLLATE LC_IDENTIFICATION LC_MEASUREMENT LC_MESSAGES",
+    env_keep+="LC_MONETARY LC_NAME LC_NUMERIC LC_PAPER LC_TELEPHONE",
+    env_keep+="LC_TIME LC_ALL LANGUAGE LINGUAS _XKB_CHARSET XAUTHORITY",
+    secure_path=/sbin\:/bin\:/usr/sbin\:/usr/bin
+
+User bob may run the following commands on web1:
+    (root) NOPASSWD: /usr/bin/
+code 0
+
+## broken file
+$ echo 'bob ALL=(ALL NOPASSWD: ALL' > /etc/sudoers.d/bob
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+$ alice-pass-1
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+[[alice@web1 ~]$]
+$ exit
+logout
+[[root@web1 /]#]
+$ visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+code 1
+$ visudo -cf /etc/sudoers.d/bob; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+code 1
+$ rm /etc/sudoers.d/bob; visudo -c; echo "code $?"
+[rm: remove regular file '/etc/sudoers.d/bob'? ]
+$ visudo -c -q; echo "code $?"
+/etc/sudoers.d/bob:1:14: syntax error
+bob ALL=(ALL NOPASSWD: ALL
+             ^~~~~~~~~
+code 1
+[[root@web1 /]#]
+
+## broken main file
+$ echo 'xyz' >> /etc/sudoers
+$ visudo -c; echo "code $?"
+/etc/sudoers:121:4: syntax error
+xyz
+   ^
+code 1
+$ su - alice
+[[alice@web1 ~]$]
+$ sudo id; echo "code $?"
+/etc/sudoers:121:4: syntax error
+xyz
+   ^
+
+We trust you have received the usual lecture from the local System
+Administrator. It usually boils down to these three things:
+
+    #1) Respect the privacy of others.
+    #2) Think before you type.
+    #3) With great power comes great responsibility.
+[[sudo] password for alice: ]
+
+## other faults
+$ printf 'bob ALL=(ALL) NOPASSWD ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:24: syntax error
+bob ALL=(ALL) NOPASSWD ALL
+                       ^~~
+code 1
+$ printf 'bob ALL=(ALL) ALL ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:19: syntax error
+bob ALL=(ALL) ALL ALL
+                  ^~~
+code 1
+$ printf 'bob (ALL) ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:5: syntax error
+bob (ALL) ALL
+    ^
+code 1
+$ printf 'bob ALL=(ALL) id\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:15: syntax error
+bob ALL=(ALL) id
+              ^~
+code 1
+$ printf 'bob ALL=(ALL) NOPASSWD:ALL,\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:28: syntax error
+bob ALL=(ALL) NOPASSWD:ALL,
+                           ^
+code 1
+$ printf 'Defaults nosuchoption\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+visudo: /etc/sudoers.d/bob:1:23: unknown defaults entry "nosuchoption"
+code 1
+$ printf 'Defaults timestamp_timeout=abc\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+visudo: /etc/sudoers.d/bob:1:28: value "abc" is invalid for option "timestamp_timeout"
+code 1
+$ printf 'bob ALL=(APP) ALL\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+Warning: /etc/sudoers.d/bob:2:18: Runas_Alias "APP" referenced but not defined
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'User_Alias OPS bob\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:16: syntax error
+User_Alias OPS bob
+               ^~~
+code 1
+$ printf 'bob\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:1:4: syntax error
+bob
+   ^
+code 1
+$ printf '%%ops ALL=(ALL) ALL\nbob ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'Cmnd_Alias A = /bin/ls\nCmnd_Alias A = /bin/id\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:2:23: Alias "A" already defined
+Cmnd_Alias A = /bin/id
+                      ^
+code 1
+$ printf 'Cmnd_Alias A = /bin/ls\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+Warning: /etc/sudoers.d/bob:1:12: unused Cmnd_Alias "A"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'ALL ALL=(ALL) NOPASSWD: ALL\n\n\nbob x y z\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers.d/bob:4:7: syntax error
+bob x y z
+      ^
+code 1
+$ printf 'bob ALL=(ALL) A\n' > /etc/sudoers.d/bob; visudo -c; echo "code $?"
+Warning: /etc/sudoers.d/bob:2:16: Cmnd_Alias "A" referenced but not defined
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ printf 'bob ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/bob.conf; rm /etc/sudoers.d/bob; visudo -c; su bob -c 'sudo -n id'; echo "code $?"
+[rm: remove regular file '/etc/sudoers.d/bob'? ]
+
+## modes
+$ printf 'bob ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/bob; chmod 666 /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ su bob -c 'sudo -n id'; echo "code $?"
+sudo: /etc/sudoers.d/bob is world writable
+sudo: a password is required
+code 1
+$ chmod 440 /etc/sudoers.d/bob; chown bob /etc/sudoers.d/bob; visudo -c; echo "code $?"
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: wrong owner (uid, gid) should be (0, 0)
+code 1
+$ su bob -c 'sudo -n id'; echo "code $?"
+sudo: /etc/sudoers.d/bob is owned by uid 1000, should be 0
+sudo: a password is required
+code 1
+$ chown root /etc/sudoers.d/bob; chmod 644 /etc/sudoers.d/bob; su bob -c 'sudo -n id'; echo "code $?"; visudo -c; echo "code $?"
+uid=0(root) gid=0(root) groups=0(root)
+code 0
+/etc/sudoers: parsed OK
+/etc/sudoers.d/bob: bad permissions, should be mode 0440
+code 1
+$ chmod 440 /etc/sudoers.d/bob; chmod 777 /etc/sudoers.d; su bob -c 'sudo -n id'; echo "code $?"
+sudo: /etc/sudoers.d is world writable
+sudo: a password is required
+code 1
+$ chmod 755 /etc/sudoers.d; chmod 666 /etc/sudoers; su bob -c 'sudo -n id'; echo "code $?"; visudo -c; echo "code $?"
+sudo: /etc/sudoers is world writable
+sudo: no valid sudoers sources found, quitting
+sudo: error initializing audit plugin sudoers_audit
+code 1
+/etc/sudoers: bad permissions, should be mode 0440
+/etc/sudoers.d/bob: parsed OK
+code 1
+
+## visudo by an ordinary user
+$ su - bob
+[[bob@web1 ~]$]
+$ visudo; echo "code $?"
+visudo: /etc/sudoers: Permission denied
+code 1
+$ visudo -c; echo "code $?"
+visudo: unable to open /etc/sudoers: Permission denied
+code 1
+$ visudo -x; echo "code $?"
+visudo: option requires an argument -- 'x'
+usage: visudo [-chqsV] [[-f] sudoers ]
+code 1
+$ visudo -c /tmp/x; echo "code $?"
+visudo: unable to open /tmp/x: No such file or directory
+code 1
+$ visudo -cf /tmp/nosuch; echo "code $?"
+visudo: unable to open /tmp/nosuch: No such file or directory
+code 1

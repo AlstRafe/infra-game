@@ -13,7 +13,7 @@ const scripts = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)]
   .map((m) => m[1])
   .filter((s) => !s.startsWith("js/ui/"));
 
-const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, setTimeout, clearTimeout });
+const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, TextEncoder, TextDecoder, setTimeout, clearTimeout });
 ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
 // the texts of kubectl explain and --help, which the browser fetches
@@ -160,6 +160,31 @@ if (!only || only === "rewind") {
   if (back.run("cat notes.txt").res.out !== "kept") {
     bad++;
     console.log("FAIL  rewind     the editor's save was lost");
+  }
+  // … and so are the answers to questions, an editor that a script waits for, a question whose time is over
+  const asked = new IG.Session(IG.mission("sandbox"));
+  asked.run("read -p 'Name? ' name; export EDITOR=vi; crontab -e; crontab -l | wc -l; echo \"$name\" > /tmp/name");
+  const list = asked.run("Alice").res.editor;
+  asked.saveFile(list, "0 3 * * * /usr/bin/true\n");
+  const counted = asked.closeEditor().res.out;
+  asked.run("sudo passwd operator");
+  asked.run("Training2026");
+  asked.run("Training2026");
+  asked.run("read -t 5 -p 'Go on? ' yes; echo $? >> /tmp/name");
+  const early = asked.shell.overdue();
+  IG.clock.offset += 5000;
+  const over = asked.shell.overdue() && asked.timeUp().res.out;
+  asked.run("rm /tmp/name");
+  const again = asked.rewind().session;
+  const kept = again.run("cat /tmp/name; crontab -l; sudo passwd -S operator | cut -c1-10; echo $name").res.out;
+  if (
+    !/\n1$/.test(counted) ||
+    early ||
+    over === false ||
+    kept !== "Alice\n142\n0 3 * * * /usr/bin/true\noperator P\nAlice"
+  ) {
+    bad++;
+    console.log(`FAIL  rewind     questions and answers: ${JSON.stringify([counted, early, over, kept])}`);
   }
   if (bad) failed += bad;
   else console.log("PASS  rewind     every mission solvable after 巻き戻し; answer steps for every objective");

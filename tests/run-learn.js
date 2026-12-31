@@ -14,7 +14,7 @@ const scripts = [...html.matchAll(/<script src="\.\/(js\/[^"]+)"/g)]
   .map((m) => m[1])
   .filter((s) => !s.startsWith("js/ui/"));
 
-const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, setTimeout, clearTimeout });
+const ctx = vm.createContext({ console, Buffer, Date, Math, JSON, TextEncoder, TextDecoder, setTimeout, clearTimeout });
 ctx.globalThis = ctx;
 for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), "utf8"), ctx, { filename: s });
 const IG = ctx.IG;

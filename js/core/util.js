@@ -142,6 +142,20 @@
       const block = part.map((c) => String.fromCharCode(c)).join("");
       return n > block.length ? block.repeat(Math.ceil(Math.min(n, 1 << 24) / block.length)).slice(0, n) : block;
     },
+    /** How many bytes a text has in a file (UTF-8). */
+    byteLength(text) {
+      let n = text.length;
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        if (c > 127) n += c > 0x7ff && (c < 0xd800 || c > 0xdfff) ? 2 : 1; // the two halves of a pair make four
+      }
+      return n;
+    },
+    /** The bytes from `from` to `to` of a text, as a text again. */
+    byteSlice(text, from, to) {
+      if (/^[\x00-\x7f]*$/.test(text)) return text.slice(from, to);
+      return new TextDecoder().decode(new TextEncoder().encode(text).slice(from, to));
+    },
     /** A random number from 0 to 1. It follows the lab's clock: a session that is played again (rewind) gets the same. */
     random() {
       const at = IG.clock.now();
@@ -266,6 +280,7 @@
       this.clock = spec.clock || (() => (IG.clock ? IG.clock.now() : Date.now()));
       this.ownerFor = spec.ownerFor || (() => ["root", "root"]);
       this.onMove = spec.onMove || null; // (moves: [path, node][]) before a rename (SELinux keeps labels)
+      this.locks = []; // what flock holds (cmd/launchers.js)
       this.nodes.set("/", {
         type: "d",
         mode: 0o755,
@@ -350,8 +365,26 @@
       const n = this.node(p);
       return n && n.type === "f" ? n.content : undefined;
     }
+    /** A second name for a file (ln, cp -l): both of them show the same node. */
+    hardlink(node, to) {
+      node.hard = true;
+      this.nodes.set(to, node);
+    }
+    /** How many names a file has. */
+    names(node) {
+      let count = 0;
+      if (node.hard) for (const n of this.nodes.values()) if (n === node) count++;
+      return count || 1;
+    }
     fileSize(n) {
-      return n.type === "f" ? (n.size ?? n.content.length) : n.type === "l" ? n.target.length : 4096;
+      if (n.type !== "f") return n.type === "l" ? n.target.length : 4096;
+      return n.size ?? (IG.packedSize ? IG.packedSize(n) : undefined) ?? util.byteLength(n.content);
+    }
+    /** How much room it takes on the disk, in KiB: the hole that `truncate` leaves takes none. */
+    blocks(n) {
+      if (n.type === "d") return 4;
+      if (n.type !== "f" || n.dev || n.fifo || n.socket) return 0;
+      return Math.ceil((n.hole ? util.byteLength(n.content) : this.fileSize(n)) / 4096) * 4;
     }
     size(p) {
       const r = this.real(p, false);
@@ -391,6 +424,7 @@
           : opt.append && prev && prev.size !== undefined
             ? prev.size + text.length
             : undefined;
+      if (!opt.append) node.hole = false;
       if (opt.mode !== undefined && prev) node.mode = opt.mode;
       node.mtime = opt.mtime || this.clock();
       this.nodes.set(r, node);
@@ -531,6 +565,7 @@
 
   /* ---------------------------------------------------------------- hashes (md5 / sha1 / sha256 over UTF-8) */
   function utf8(s) {
+    if (s instanceof Uint8Array) return s;
     return typeof TextEncoder !== "undefined" ? new TextEncoder().encode(s) : Uint8Array.from(Buffer.from(s, "utf8"));
   }
   function hexOf(words, le) {

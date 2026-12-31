@@ -215,7 +215,6 @@ IG.i18n.add({
   "Esc → :wq で保存して終了 / :q! で破棄 / Ctrl+S で保存": "Esc → :wq saves and quits / :q! discards / Ctrl+S saves",
   "E45: 読み取り専用です。システムファイルは sudo vi <file> で開いてください": "E45: read-only. Open system files with sudo vi <file>",
   "E212: 書き込みできません（ディレクトリが存在しない）": "E212: cannot write (the directory does not exist)",
-  "適用に失敗しました（ターミナルを確認）": "Could not apply (check the terminal)",
   "E37: 変更が保存されていません（:wq で保存 / :q! で破棄）": "E37: no write since last change (:wq saves / :q! discards)",
   "E492: エディタのコマンドではありません": "E492: not an editor command",
   "出てくるコマンド": "Commands in this mission",
@@ -668,6 +667,7 @@ IG.i18n.add({
   "解いた日": "practised",
   "解いていない日": "not practised",
   "A〜D のキーで答え、Enter で次へ進めます。": "Press A–D to answer and Enter for the next one.",
+  "表示されません": "Not shown",
   "入力した文字は表示されません": "What you type is not shown",
   "Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索 · Ctrl+L クリア · Ctrl+C 中断 · Ctrl+D 入力の終わり · 複数行は続けて入力（> 表示）": "Tab completes · ↑↓ history · Ctrl+R searches history · Ctrl+L clears · Ctrl+C interrupts · Ctrl+D ends the input · keep typing for more lines (shown as >)",
 });

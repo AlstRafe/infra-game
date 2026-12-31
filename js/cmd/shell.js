@@ -52,8 +52,17 @@
     return pkg ? `${name} ${pkg}` : "";
   }
 
+  // these answer --help themselves, or hand it on to the program that they start
+  const OWN_HELP = new Set(
+    `kubectl k oc docker docker-compose aws harbor bash sh helm kustomize terraform ansible ansible-playbook
+    ansible-inventory ansible-doc promtool psql sudo sudoedit visudo su runuser passwd chpasswd chage gpasswd newgrp sg
+    chsh chfn adduser useradd usermod userdel groupadd groupmod groupdel find xargs tar gzip gunzip bzip2 bunzip2 xz unxz
+    zstd unzstd zcat bzcat xzcat zstdcat zip unzip`.split(/\s+/),
+  );
   /* Commands that go on until somebody stops them. In the foreground the terminal shows what they print and comes
    * back; in the background they stay, and `timeout` ends them. */
+  const LATE = Symbol("late"); // no answer to a question, and its time is over
+  const CUT_OFF = () => Object.assign(new B.Flow("abort", 0, 255), { told: true });
   const has = (re) => (a) => a.some((x) => re.test(x));
   const not = (re) => (a) => !a.some((x) => re.test(x));
   const lone = (a) => a.filter((x) => /^\d+$/.test(x)).length === 1; // vmstat 1: an interval without a count
@@ -83,13 +92,17 @@
       this.n = n;
       this.cmd = cmd;
       this.proc = proc; // the process, as ps shows it
-      this.pid = 5000 + Math.floor(IG.util.random() * 4000);
+      this.pid = shell.inside ? shell.inside.nextPid() : ++shell.pids.last;
+      this.parent = shell.pid;
+      this.free = false; // the next program that it starts takes its place (newPid)
       this.shell = shell;
       this.host = shell.host.name;
+      this.tty = shell.pts;
       this.user = shell.user;
       this.depth = shell.stack.length;
       this.started = shell.time();
       this.log = null; // of a program in a container: all that it prints, {at, text, err}
+      this.fds = []; // the open files that it has from the shell
       // of a server: {procs, stops (its exit code at SIGTERM)}, or ask(signal): the code, null when it goes on
       this.server = null;
       this.ms = 0;
@@ -159,24 +172,48 @@
     return out;
   }
 
-  // what a login on a host starts with (~/.profile, ~/.bashrc)
-  const LOGIN = {
-    PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin",
-    SHELL: "/bin/bash",
-    LANG: "C.UTF-8",
-    TERM: "xterm-256color",
-    HISTSIZE: "1000",
-    EDITOR: "vi",
-    PS1: "\\u@\\h:\\w\\$ ",
+  /** What the programs of a login get: PAM, /etc/profile and ~/.profile set it. */
+  function loginVars(h, user) {
+    const { home, shell } = h.users[user] || { home: "/", shell: "/bin/bash" };
+    const root = user === "root";
+    const main = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin";
+    const vars = { SHELL: shell || "/bin/sh", LOGNAME: user, HOME: home, USER: user, TERM: "xterm-256color" };
+    if (h.inside && h.inside.image) {
+      const small = h.system.applets || root;
+      return {
+        ...vars,
+        PATH: small ? `${main}:/sbin:/bin` : "/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games",
+      };
+    }
+    vars.LANG = "C.UTF-8";
+    if (h.os !== "rhel") return { ...vars, PATH: `${main}:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin` };
+    const own = `${home}/.local/bin:${home}/bin:`;
+    const PATH = own + (root ? main : "/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin");
+    const more = { HISTSIZE: "1000", HISTCONTROL: "ignoredups", LESSOPEN: "||/usr/bin/lesspipe.sh %s" };
+    return { ...vars, PATH, HOSTNAME: h.name, MAIL: `/var/spool/mail/${user}`, ...more };
+  }
+  /** pathmunge of Red Hat's /etc/profile and ~/.bashrc: folders that are not in the PATH yet, in front or behind. */
+  const munged = (path, front, behind = []) => {
+    const there = path.split(":").filter(Boolean);
+    const missing = (l) => l.filter((d) => !there.includes(d));
+    return [...missing(front), ...there, ...missing(behind)].join(":");
   };
-  const ALIASES = {
-    ls: "ls --color=auto",
-    grep: "grep --color=auto",
-    ll: "ls -alF",
-    la: "ls -A",
-    l: "ls -CF",
-    k: "kubectl",
+  /** What Red Hat's ~/.bashrc does to the PATH in every shell that somebody types in. */
+  const bashrcPath = (h, user, path) => {
+    const { home } = h.users[user] || { home: "/" };
+    return h.os === "rhel" && !h.inside ? munged(path, [`${home}/.local/bin`, `${home}/bin`]) : path;
   };
+  /** The aliases of a shell that somebody types in: they come from ~/.bashrc, on Red Hat also through it from /etc. */
+  function aliasesOf(h, user) {
+    const { home } = h.users[user] || { home: "/" };
+    if (!h.vfs.exists(`${home}/.bashrc`)) return {};
+    const coloured = (names) => Object.fromEntries(names.split(" ").map((n) => [n, `${n} --color=auto`]));
+    const all = { ...coloured("egrep fgrep grep ls"), k: "kubectl" };
+    if (h.os !== "rhel") return { ...all, l: "ls -CF", la: "ls -A", ll: "ls -alF" };
+    Object.assign(all, coloured("xzegrep xzfgrep xzgrep zegrep zfgrep zgrep"));
+    Object.assign(all, { "l.": "ls -d .* --color=auto", "ll": "ls -l --color=auto" });
+    return user === "root" ? { ...all, cp: "cp -i", mv: "mv -i", rm: "rm -i" } : all;
+  }
   /** A table of names: one like "constructor" is in it only when somebody put it there. */
   const table = (...from) => Object.assign(Object.create(null), ...from);
   // the state of a shell of its own (see enter)
@@ -196,15 +233,31 @@
     umask: undefined,
     calls: [], // the functions that run now: {name, line and from (where it was called), file}
     where: "", // the script that runs now, as error messages name it
+    inline: false, // … and that is no file: sh -c '…'
     posStack: [[]],
     localStack: [],
     dirStack: [],
     lastCode: 0,
-    euid: null, // set by sudo during a command
-    homeOverride: false,
+    level: 1, // $SHLVL
     scriptName: undefined,
   });
+  /** A login shell with the variables `vars` (the programs get them all). */
+  const loginState = (vars, h, user) =>
+    fresh(h.inside ? vars : { HISTSIZE: "1000", ...vars }, Object.keys(vars), h.inside ? {} : aliasesOf(h, user));
 
+  /** What sshd adds to a login. before: how many are on the machine already. */
+  const comesFrom = (h, before) => ({
+    SSH_CLIENT: "198.51.100.20 51522 22",
+    SSH_CONNECTION: `198.51.100.20 51522 ${h.ip} 22`,
+    SSH_TTY: `/dev/pts/${before}`,
+  });
+
+  /** Where bash keeps a variable (its hash table has 1024 places): programs get them in this order. */
+  const place = (name) => {
+    let n = 0x811c9dc5;
+    for (let i = 0; i < name.length; i++) n = (Math.imul(n, 16777619) ^ name.charCodeAt(i)) >>> 0;
+    return n % 1024;
+  };
   /** Variables that every shell has without anybody setting them. */
   const PRESET = table({
     BASH: "/bin/bash",
@@ -222,7 +275,6 @@
   /* Programs that read the terminal when no file is named: how many words (besides options) they take before a file,
    * and the options that have a value of their own. */
   const READERS = {
-    cat: [0],
     tac: [0],
     nl: [0],
     rev: [0],
@@ -242,13 +294,15 @@
     jq: [1],
     tr: [2],
     tee: [Infinity],
-    xargs: [Infinity],
+    chpasswd: [0],
   };
   // options with which they read a file, or nothing at all
   const FILE_OR_NONE = {
     grep: /^(-[a-zA-Z]*[rRef]|--recursive|--(file|regexp)\b.*)$/,
     sed: /^(-[nErsz]*[ief].*|--(in-place|expression|file)\b.*)$/,
     awk: /^(-f.*|--file\b.*)$/,
+    wc: /^--files0-from\b/,
+    sort: /^--files0-from\b/,
     jq: /^(-[a-zA-Z]*[nfh][a-zA-Z]*|--(null-input|from-file|args|jsonargs)\b.*)$/,
   };
   /** The words of `read`: {names, r, s, p (the prompt) …}; bad: [letter, true when its value is missing]. */
@@ -271,42 +325,25 @@
     return f;
   }
   IG.readOptions = readOptions;
-  /** Does this line start with a program that waits for what is typed? {name, echo, one (one line is enough), prompt} */
-  function waitsForInput(ast) {
-    let n = ast;
-    let piped = false;
-    while (n && n.type !== "simple") {
-      if (n.type === "pipe") piped = true;
-      n =
-        n.type === "list" && n.items[0]
-          ? n.items[0].node
-          : n.type === "andor"
-            ? n.first
-            : n.type === "pipe"
-              ? n.cmds[0]
-              : null;
-    }
-    if (!n || n.redirs.some((r) => r.op.startsWith("<"))) return null;
-    let [name, ...args] = n.words;
-    while (name === "sudo" && args.length && !args[0].startsWith("-")) [name, ...args] = args;
-    if (/^(kubectl|k|oc)$/.test(name)) return /(^| )(-f|--filename)[ =]?-( |$)/.test(args.join(" ")) ? { name } : null;
-    if (name === "docker") return args.includes("--password-stdin") ? { name } : null;
-    if (name === "crontab") return args.join() === "-" ? { name } : null;
-    if (name === "read") {
-      const f = readOptions(args);
-      return f.bad ? null : { name, prompt: f.p, one: f.s ? "hidden" : "line" };
-    }
-    if (!Object.keys(READERS).includes(name)) return null;
+  /** Does this program read what is typed when the terminal is its input? argv: the words after its name */
+  function readsTerminal(name, argv) {
+    if (/^(kubectl|k|oc)$/.test(name)) return /(^| )(-f|--filename)[ =]?-( |$)/.test(argv.join(" "));
+    if (name === "docker") return argv.includes("--password-stdin");
+    if (name === "crontab") return argv.join() === "-";
+    if (name === "chpasswd" && argv.some((a) => /^-/.test(a) && !/^(-[emcs].*|--(enc|md5|cry|sha).*)$/.test(a)))
+      return false;
+    if (!Object.hasOwn(READERS, name)) return false;
     const [takes, valued] = READERS[name];
-    if (FILE_OR_NONE[name] && args.some((a) => FILE_OR_NONE[name].test(a))) return null;
-    const at = valued ? args.findIndex((a) => valued.test(a)) : -1;
-    if (at >= 0 && (args[at + 1] === undefined || (args[at] === "-v" && !args[at + 1].includes("=")))) return null;
-    const words = args.filter((a, i) => !(/^-./.test(a) || (valued && i && valued.test(args[i - 1]))) && a !== "-");
-    if (name === "awk" && /^['"]?\s*BEGIN\b/.test(words[0] || "") && !/\}\s*[^\s'"]/.test(words[0])) return null;
-    if (args.some((a) => /^--(help|version)$/.test(a)) || words.length > takes || (takes < 3 && words.length < takes))
-      return null;
-    const bare = !piped && !args.length && !n.redirs.length && ast.type === "list" && ast.items.length === 1;
-    return { name, echo: name === "cat" && bare };
+    if (FILE_OR_NONE[name] && argv.some((a) => FILE_OR_NONE[name].test(a))) return false;
+    const at = valued ? argv.findIndex((a) => valued.test(a)) : -1;
+    if (at >= 0 && (argv[at + 1] === undefined || (argv[at] === "-v" && !argv[at + 1].includes("=")))) return false;
+    const words = argv.filter((a, i) => !(/^-./.test(a) || (valued && i && valued.test(argv[i - 1]))));
+    if (name === "awk" && /^\s*BEGIN\b/.test(words[0] || "") && !/\}\s*\S/.test(words[0])) return false;
+    if (argv.some((a) => /^--(help|version)$/.test(a))) return false;
+    if (takes === Infinity) return true;
+    if (name === "tr") return words.length === (argv.some((a) => /^-[a-zA-Z]*[ds]/.test(a)) ? 1 : 2);
+    const files = words.slice(takes);
+    return words.length >= takes && (!files.length || files.includes("-"));
   }
 
   class Shell {
@@ -315,15 +352,22 @@
       const h = world.hosts.bastion;
       /* The shells that wait for this one to end: after ssh, su, sudo -i, bash, docker exec -it … sh. A frame says
        * where it runs: host, the container on it (inside), user, cwd; `kept` is the state of the one before. */
-      this.stack = [{ host: "bastion", user: h.user, cwd: h.home, prev: h.home }];
-      this.begin(fresh(LOGIN, ["PATH", "SHELL", "LANG", "TERM", "EDITOR"], ALIASES));
+      this.stack = [{ host: "bastion", user: h.user, cwd: h.home }];
+      this.begin(loginState({ ...loginVars(h, h.user), ...comesFrom(h, 0) }, h, h.user));
       this.history = [];
       this.interactive = true;
       this.columns = 100; // how many letters fit on a line of the terminal (ui/app.js measures it)
       this.jobs = [];
+      this.waiting = []; // the lines that wait for a program or another shell to end: {talk, depth}
+      this.editing = null; // the editor that is open: {req, close()}
+      this.lost = ""; // the host that has just gone (reboot)
+      this.handed = null; // see hand()
+      this.tty = { heard: 0 }; // how often somebody has answered a question
       this.job = null; // the job that this (sub)shell works for
+      this.pids = { last: 4300 }; // the process that has begun last
+      this.ownPid = 0; // $BASHPID of a ( )
       this.waited = {}; // process id → exit code of jobs that have ended
-      this.deadline = Infinity; // set by `timeout`
+      this.limits = []; // of each `timeout` around what runs now: {at, signal, kill, struck, tell(signal)}
       this.pipeCodes = ["0"]; // $PIPESTATUS
       this.lastWord = ""; // $_
       this.testIo = null; // of the [ ] that is asked now, for -t
@@ -348,13 +392,67 @@
       return this.frame.cwd;
     }
     get user() {
-      return this.euid || this.frame.user;
+      return this.frame.user;
     }
     get root() {
       return this.user === "root";
     }
-    set root(v) {
-      this.euid = v ? "root" : null;
+    /** The group that new files get: the one of the account, or that of newgrp and sudo -g. */
+    get group() {
+      return this.frame.group || this.host.primaryGroup(this.user);
+    }
+    /** The terminal: pts/0 of the first login on this machine, pts/1 of the next. */
+    get pts() {
+      const all = this.line();
+      return all.length ? all[all.length - 1].pts : "pts/0";
+    }
+    /* The processes from the login to what runs now, as ps lists them: {pid, user, cmd, pts, shell (it reads commands),
+     * login}. A frame of the stack has a shell, or the program that has started another one (`by`: sudo, timeout), and
+     * the scripts that run in it (`tasks`). */
+    line() {
+      const all = [];
+      let n = -1;
+      let sched = null; // of nice and so on: for all that they start
+      for (const [i, f] of this.stack.entries()) {
+        if ((f.inside || f.machine || this.world.hosts[f.host]) !== this.host) continue;
+        const base = 4200 + i * 11;
+        const before = this.stack[i - 1];
+        const add = (pid, user, cmd, more = {}) =>
+          all.push({ pid, user, cmd, pts: `pts/${Math.max(n, 0)}`, sched, frame: i, ...more });
+        if (f.inside) {
+          if (f.shell && !f.via && !f.started)
+            add(f.main ? 1 : 30 + i * 7, f.user, f.shell, { shell: true, login: true });
+        } else if (!f.via && !f.started) {
+          n++;
+          add(base, "root", `sshd: ${f.user} [priv]`, { pts: "?" });
+          add(base + 1, f.user, `sshd: ${f.user}@pts/${n}`, { pts: "?" });
+        } else if (f.by) {
+          if (f.by[0] === "sudo") n++; // it opens a terminal of its own
+          add(f.pid || base, f.via && before ? "root" : before ? before.user : f.user, f.by.join(" "));
+        }
+        if (!f.inside || f.via)
+          if (!f.started) add(base + 2, f.user, f.login || !f.via ? "-bash" : f.called || f.shell || "bash", { shell: true, login: !f.via || !!f.login }); // prettier-ignore
+        sched = f.sched || sched;
+        for (const t of f.tasks || []) add(t.pid, f.user, t.cmd, { shell: true, script: true });
+      }
+      return all;
+    }
+    /** $$: the shell that reads the commands. */
+    get pid() {
+      return (this.line().findLast((p) => p.shell) || { pid: 1 }).pid;
+    }
+    /** The number of the next process: a job is one itself. */
+    newPid() {
+      const { job, inside } = this;
+      if (!job || !job.free) return inside ? inside.nextPid() : ++this.pids.last;
+      job.free = false;
+      return job.pid;
+    }
+    /** The jobs of this shell and of those around it: what else runs here. */
+    allJobs() {
+      const all = new Set(this.job ? [this.job] : []);
+      for (let s = /** @type {any} */ (this); s; s = s.parentShell) for (const j of s.jobs) all.add(j);
+      return [...all];
     }
     home(user = this.user) {
       const u = this.host.users[user];
@@ -373,6 +471,7 @@
       this.heldTraps = s.heldTraps;
       this.calls = s.calls;
       this.where = s.where;
+      this.inline = s.inline;
       this.funcs = s.funcs;
       this.exportedFuncs = s.exportedFuncs;
       this.completions = s.completions;
@@ -383,33 +482,171 @@
       this.dirStack = s.dirStack;
       this.umask = s.umask;
       this.lastCode = s.lastCode;
-      this.euid = s.euid;
-      this.homeOverride = s.homeOverride;
+      this.level = s.level;
       this.scriptName = s.scriptName;
     }
     enter(frame, state) {
-      const next = state || fresh(LOGIN, ["PATH", "SHELL", "LANG", "TERM", "EDITOR"], ALIASES);
+      const h = frame.machine || this.world.hosts[frame.host];
+      const next = state || loginState(loginVars(h, frame.user), h, frame.user);
       const kept = {};
       for (const k of Object.keys(next)) kept[k] = this[k];
       const here = frame.host ? {} : { host: this.frame.host, machine: this.frame.machine };
-      this.stack.push(Object.assign(here, { prev: this.cwd, since: this.history.length }, frame, { kept }));
+      if (frame.inside && frame.inside !== this.inside) frame.inside.lastPid += 5; // docker exec needs some for itself
+      this.stack.push(Object.assign(here, { since: this.history.length }, frame, { kept }));
       this.begin(next);
     }
     /** Another machine: ssh, or a task of Ansible. */
     login(host, user) {
-      const { home } = host.users[user] || { home: "/" };
-      this.enter({ host: host.name, user, cwd: home, prev: home });
+      const vars = loginVars(host, user);
+      const before = this.stack.filter((s) => s.host === host.name && !s.via).length;
+      const state = loginState({ ...vars, ...comesFrom(host, before) }, host, user);
+      this.enter({ host: host.name, user, cwd: vars.HOME }, state);
     }
     leave() {
+      const last = this.frame;
+      if (last.fd && this.vfs().locks.length) this.letGo(B.opened({ stdin: null, fd: last.fd }));
       const f = this.stack.pop();
       if (f.kept) this.begin(f.kept);
       return f;
     }
-    // bash without a script, su user, sudo -s: a shell in the same place, with the exported variables
-    enterChild(frame) {
-      const vars = Object.fromEntries([...this.exported].filter((k) => k in this.vars).map((k) => [k, this.vars[k]]));
-      const aliases = this.inside || frame.shell === "sh" ? {} : ALIASES;
-      this.enter(Object.assign({ inside: this.inside }, frame), fresh(vars, this.exported, aliases));
+    /* The variables of a login shell of `user`: `given` with what /etc/profile makes of them, or those of a new login
+     * when it has no PATH (su -). */
+    loginEnv(user, given) {
+      const h = this.host;
+      if (!given.PATH && h.inside && h.system.applets)
+        return { ...loginVars(h, user), CHARSET: "UTF-8", LANG: "C.UTF-8", LC_COLLATE: "C", PAGER: "less", ...given };
+      if (!given.PATH) return { ...loginVars(h, user), ...given };
+      if (h.os !== "rhel" || h.inside) return given;
+      const more = ["/usr/local/sbin", "/usr/sbin"];
+      const path = user === "root" ? munged(given.PATH, more) : munged(given.PATH, [], more);
+      return { ...given, PATH: bashrcPath(h, user, path), MAIL: `/var/spool/mail/${user}` };
+    }
+    /** The exported variables: what every program gets. */
+    handedOn() {
+      return Object.fromEntries([...this.exported].filter((k) => k in this.vars).map((k) => [k, this.vars[k]]));
+    }
+    // bash without a script, su user, sudo -s: a shell in the same place, with the exported variables or those of `env`
+    enterChild(frame, env) {
+      const vars = env || this.handedOn();
+      const { prev, group } = this.frame;
+      const posix = frame.shell === "sh";
+      if (!posix) {
+        if (this.host.os !== "rhel") delete vars.PS1; // ~/.bashrc of Ubuntu sets it, Red Hat's leaves it alone
+        if (vars.PATH) vars.PATH = bashrcPath(this.host, frame.user, vars.PATH);
+      }
+      const state = fresh(vars, Object.keys(vars), this.inside || posix ? {} : aliasesOf(this.host, frame.user));
+      state.level = env && !env.SHLVL ? 1 : this.given + 1;
+      if (frame.user === this.user) state.umask = this.umask;
+      this.enter({ inside: this.inside, cwd: this.cwd, prev: env ? undefined : prev, group, ...frame }, state);
+    }
+    /* Somebody else's shell on this machine: su, sudo -i and -s, newgrp. login: as after a login, in the home folder;
+     * env: its variables, where they are not those of a login or what is exported here. */
+    open(user, { login = false, env = null, shell = "", ...frame }) {
+      const h = this.host;
+      const program = VFS.base(shell || (h.users[user] || {}).shell || "bash");
+      const kind = /^(da|a)?sh$/.test(program) ? "sh" : "bash";
+      if (!login) {
+        this.enterChild({ ...frame, user, shell: kind }, env);
+        this.begun(false);
+        return;
+      }
+      const vars = env || loginVars(h, user);
+      const { home } = h.users[user] || { home: "/" };
+      const place = { inside: this.inside, user, cwd: h.vfs.isDir(home) ? home : "/", login: true };
+      this.enter({ ...place, ...frame, shell: kind === "sh" ? "sh" : undefined }, loginState(vars, h, user));
+      this.begun(true);
+    }
+    /* What a shell does before its first prompt: Ubuntu greets those who may use sudo and have not done so, and the start
+     * files are read where somebody has changed them (loginVars and aliasesOf say what the others do). */
+    begun(login) {
+      const h = this.host;
+      if (this.shellKind !== "bash" || this.inside) return;
+      const v = h.vfs;
+      const home = this.vars.HOME || "/";
+      const io = { stdin: B.mkIn(""), fd: { 1: { term: "out" }, 2: { term: "err" } } };
+      const known = [".sudo_as_admin_successful", ".hushlogin"].some((n) => v.exists(`${home}/${n}`));
+      if (h.os !== "rhel" && !known && h.groupsOf(this.user).some((g) => /^(sudo|admin)$/.test(g)))
+        this.say('To run a command as administrator (user "root"), use "sudo <command>".\nSee "man sudo_root" for details.\n\n', "out"); // prettier-ignore
+      const own = (n) => (v.isFile(`${home}/${n}`) && this.canRead(`${home}/${n}`) ? v.read(`${home}/${n}`) : null);
+      const changed = (n) => own(n) !== null && !IG.linux.START.has(own(n));
+      const files = [];
+      if (login) {
+        for (const f of v.isDir("/etc/profile.d") ? v.children("/etc/profile.d") : [])
+          if (/\.sh$/.test(f.name) && this.canRead(f.path)) files.push(f.path);
+        const name = [".bash_profile", ".bash_login", ".profile"].find((n) => own(n) !== null);
+        if (name && (changed(name) || changed(".bashrc") || v.isDir(`${home}/bin`))) files.push(`${home}/${name}`);
+      } else if (changed(".bashrc")) files.push(`${home}/.bashrc`);
+      const depth = this.stack.length;
+      for (const f of files)
+        try {
+          if (this.stack.length === depth) B.through(this.interp.run(this.parse(`. '${f}'`), io));
+        } catch (e) {
+          if (!(e instanceof B.Flow)) this.say(`bash: ${f}: ${e.message}\n`, "err");
+          else if (e.kind === "exit") this.logoutFrame(e.code);
+        }
+      this.lastCode = 0;
+    }
+    /* One program for somebody else (sudo, su -c, sg): frame says what is different ({user, group, cwd, via}); env is
+     * what it gets, by default what is exported here. */
+    *as(frame, env, argv, io) {
+      const vars = env || this.handedOn();
+      const state = fresh(vars, Object.keys(vars), {});
+      if (frame.user === undefined || frame.user === this.user) state.umask = this.umask;
+      const { user, group, cwd, prev } = this.frame;
+      this.enter({ inside: this.inside, user, group, cwd, prev, pid: this.newPid(), ...frame, one: argv, started: true }, state); // prettier-ignore
+      try {
+        return yield* this.invoking(argv, io);
+      } finally {
+        this.leave();
+      }
+    }
+    /* A program that another one starts (env, nice, timeout, xargs): the functions, aliases and commands of this shell are
+     * nothing to it. no(why, code): what that one says when there is no such program. o: {env, cwd, by (the words of the
+     * first one, when it stays as a process), over (its name, when the program takes its place)} */
+    *launch(argv, io, no, { env = null, cwd = this.cwd, over = "", ...frame } = /** @type {any} */ ({})) {
+      const vars = env || this.envObj();
+      const state = fresh(vars, Object.keys(vars), {});
+      const names = env ? [] : [...this.exportedFuncs].filter((n) => n in this.funcs); // for a bash among its children
+      state.funcs = table(Object.fromEntries(names.map((n) => [n, this.funcs[n]])));
+      state.exportedFuncs = new Set(names);
+      state.umask = this.umask;
+      state.level = Number(vars.SHLVL) || 0;
+      const { user, group, prev } = this.frame;
+      if (this.job && over && this.job.proc.split(" ")[0] === over) this.job.proc = argv.join(" "); // it takes its place
+      if (this.job && frame.sched) this.host.sched = { ...this.host.sched, [this.job.pid]: frame.sched };
+      const pid = frame.by ? this.newPid() : 0;
+      this.enter({ inside: this.inside, user, group, prev, cwd, pid, ...frame, one: argv, started: true }, state); // prettier-ignore
+      try {
+        const why = this.lacks(argv[0]);
+        return why ? no(...why) : yield* this.invoking(argv, io);
+      } finally {
+        this.leave();
+      }
+    }
+    /** A program that goes on by itself (setsid): in no list of jobs, and it stays after the logout. */
+    detached(argv, io, no) {
+      const last = this.vars["!"];
+      const sub = this.subshell();
+      const job = this.addJob(argv.join(" "), argv.join(" "));
+      if (last === undefined) delete this.vars["!"];
+      else this.vars["!"] = last;
+      Object.assign(job, { disowned: true, nohup: true, fds: B.opened(io), free: true });
+      Object.assign(sub, { job, limits: [] });
+      try {
+        job.code = B.through(sub.launch(argv, { stdin: B.mkIn(""), fd: { ...io.fd } }, no));
+      } catch (e) {
+        if (!(e instanceof B.Flow)) throw e;
+        if (e.kind === "exit") job.code = e.code;
+        else job.ms = Infinity;
+      }
+    }
+    /** Why a program cannot be started: what the system says, and the exit code. null: it can. */
+    lacks(name) {
+      const fs = this.vfs();
+      const n = name.includes("/") ? fs.node(this.resolve(name)) : null;
+      if (n) return n.type === "f" && this.host.allowed(this.user, n, "x") ? null : ["Permission denied", 126];
+      const known = !name.includes("/") && (this.which(name) || (C[name] && !(name in IG.linux.CMD_PKG) && !BUILTINS[name] && this.host.hasCommand(name))); // prettier-ignore
+      return known ? null : ["No such file or directory", 127];
     }
     /* A container or a pod: env is what its programs get. o: {user, cwd, env, tty, shell, onExit, main (the shell is its
      * process 1: docker run -it)} */
@@ -432,21 +669,16 @@
       const u = h.users[user];
       return u ? u.home : "/";
     }
-    /* One command in a container: runs `fn` there and comes back, unless the command waits for more input
-     * (docker exec -it db psql): then the shell stays until that program ends. */
-    within(inside, o, fn) {
-      const before = this.repl;
+    /** One program in a container: runs it there, and comes back when it has ended. */
+    *within(inside, o, argv, io) {
       this.enterInside(inside, o);
-      const depth = this.stack.length;
+      this.frame.started = true;
       let code;
       try {
-        code = fn();
+        code = yield* this.invoking(argv, io);
       } finally {
-        if (this.stack.length > depth || (this.repl && this.repl !== before)) this.stack[depth - 1].through = true;
-        else {
-          const { onExit } = this.leave();
-          if (onExit && code !== undefined) onExit(code);
-        }
+        const { onExit } = this.leave();
+        if (onExit && code !== undefined) onExit(code);
       }
       return code;
     }
@@ -455,8 +687,8 @@
      * to tell somebody who gave -i without -t)} */
     execIn(inside, argv, io, o) {
       const place = { user: o.user, cwd: o.cwd, env: o.env, tty: !!o.tty, onExit: o.onExit };
-      if (o.tty && o.input && io.stdin.tty && IG.inside.reads(argv)) {
-        if (!IG.inside.isShell(argv)) return this.within(inside, place, () => this.invoke(argv, io)) || 0;
+      if (o.tty && o.input && io.stdin.tty) {
+        if (!IG.inside.isShell(argv)) return this.hand(this.within(inside, place, argv, io));
         this.enterInside(inside, Object.assign(place, { shell: /bash$/.test(argv[0]) ? "bash" : "sh" }));
         return 0;
       }
@@ -469,7 +701,7 @@
         if (o.input && !o.tty && o.say) o.say();
         return 0;
       }
-      return this.within(inside, place, () => this.invoke(argv, inner));
+      return B.through(this.within(inside, place, argv, inner));
     }
     /** What a program does later, when it is asked (a server): it runs where it was started. */
     back(frame, fn) {
@@ -499,33 +731,42 @@
           `bash: cd: can't cd to $1${kind === "ash" ? ": $2" : ""}`,
         )
         .replace(/^bash: (.*): command not found$/gm, "bash: $1: not found")
-        .replace(/^bash: /gm, () =>
-          kind === "dash"
-            ? `${where || "sh"}: ${line || 1}: `
-            : where && where !== "sh"
-              ? `${where}: line ${line}: `
-              : "sh: ",
+        .replace(
+          /^bash: (?:(cd|\.|source|read|export|unset|set|trap|umask|local|exec|type|wait|kill): )?/gm,
+          (_, own) => {
+            if (kind === "dash") return `${where || "sh"}: ${line || 1}: ${own ? `${own}: ` : ""}`;
+            // BusyBox knows the line of a file, and of sh -c only that there is one
+            const at = !where ? "" : this.inline ? own && "line 0: " : `line ${line}: `;
+            return `${where || "sh"}: ${own ? `${own}: ` : ""}${at || ""}`;
+          },
         );
     }
     prompt() {
       if (this.repl) return this.repl.prompt();
-      const f = this.frame,
-        h = this.host;
-      const home = this.home(f.user);
-      const p =
-        f.cwd === home ? "~" : f.cwd.startsWith(home + "/") && home !== "/" ? "~" + f.cwd.slice(home.length) : f.cwd;
-      const mark = f.user === "root" ? "#" : "$";
-      const kind = this.shellKind;
-      if (kind === "ash") return `${home === "/" ? f.cwd : p} ${mark}`;
-      if (kind === "dash") return mark;
-      if (h.os === "rhel") {
-        // without the ~/.bashrc of an account bash shows its name and version
-        const plain = f.shell === "sh" || (f.inside && (h.users[f.user] || {}).nameless);
-        if (plain) return `${f.shell === "sh" ? "sh" : "bash"}-5.1${mark}`;
-        return `[${f.user}@${h.name} ${p === "~" ? "~" : VFS.base(f.cwd)}]${mark}`;
+      const own = this.vars.PS1;
+      let text;
+      try {
+        text = own === undefined ? this.decoded(this.ps1.replace("${debian_chroot:+($debian_chroot)}", "")) : this.promptText(own); // prettier-ignore
+      } catch (e) {
+        text = own; // $( that never ends
       }
-      const nameless = f.inside && (h.users[f.user] || {}).nameless;
-      return `${nameless ? "I have no name!" : f.user}@${h.name}:${home === "/" ? f.cwd : p}${mark}`;
+      return text
+        .replace(/\x1b\][^\x07]*\x07?|\x1b\[[\d;?]*[A-Za-z]|\x07/g, "") // the title of the window, colours
+        .replace(/[\r\n]+/g, " ")
+        .replace(/ $/, "");
+    }
+    /** $PS1 where nobody has set it: as ~/.bashrc does, or the shell itself. */
+    get ps1() {
+      const { frame } = this;
+      const { inside, login, shell, user } = frame;
+      const kind = this.shellKind;
+      if (kind === "ash") return login ? "\\h:\\w\\$ " : "\\w \\$ ";
+      if (kind === "dash") return "\\$ ";
+      if (this.host.os !== "rhel") return "${debian_chroot:+($debian_chroot)}\\u@\\h:\\w\\$ ";
+      const who = this.host.users[user] || { home: "/" };
+      const bare = !inside && !login && frame.via && !this.host.vfs.exists(`${who.home}/.bashrc`); // sudo -u daemon -s
+      const plain = shell === "sh" || bare || (inside && who.nameless);
+      return plain ? "\\s-\\v\\$ " : "[\\u@\\h \\W]\\$ ";
     }
     resolve(p) {
       return VFS.norm(p, this.cwd, this.home());
@@ -562,30 +803,27 @@
         case "?":
           return String(this.lastCode);
         case "$":
-          return String(4242 + this.stack.length);
+          return String(this.pid);
         case "_":
           return this.lastWord;
         case "#":
           return String(this.positional().length);
         case "0":
-          return /** @type {any} */ (this).scriptName || f.shell || (f.inside ? "bash" : "-bash");
+          if (this.scriptName || f.called) return this.scriptName || f.called;
+          return (f.login || (!f.shell && !f.inside) ? "-" : "") + (f.shell || "bash");
         case "-":
           return this.flags();
         case "RANDOM":
           return String(Math.floor(IG.util.random() * 32768));
         case "SECONDS":
           return String(Math.floor((this.world.now() - this.started) / 1000));
+        case "PS1":
+          if (this.interactive && !(name in this.vars)) return this.ps1;
+          break;
         case "PWD":
           return this.cwd;
         case "OLDPWD":
           return f.prev;
-        case "HOME":
-          return this.vars.HOME !== undefined && (this.homeOverride || (f.inside && !f.via))
-            ? this.vars.HOME
-            : this.home(f.user);
-        case "USER":
-        case "LOGNAME":
-          return f.inside && !f.via ? this.vars[name] : f.user; // nobody logs in to a container
         case "HOSTNAME":
           return this.host.name;
         case "UID":
@@ -595,11 +833,15 @@
         case "BASH_VERSION":
           return "5.1.16(1)-release";
         case "SHLVL":
-          return String(this.stack.length);
-        case "PPID":
-          return "4211";
+          return String(this.level);
+        case "PPID": {
+          const all = this.line();
+          const at = all.findLastIndex((p) => p.shell);
+          return String(at > 0 ? all[at - 1].pid : 0);
+        }
         case "BASHPID":
-          return String(4242 + this.stack.length + this.depth);
+          if (!this.depth) return String(this.pid);
+          return String((this.ownPid ||= this.newPid()));
         case "BASH_SUBSHELL":
           return String(this.depth);
         case "LINENO":
@@ -668,7 +910,6 @@
         return;
       }
       if (this.readonly.has(n)) throw new B.Fault(`${n}: readonly variable`);
-      if (n === "HOME") this.homeOverride = true;
       if (n === "OPTIND") this.optAt = null;
       if (n === "SECONDS") this.started = this.world.now() - (Number(v) || 0) * 1000;
       const arr = this.arrays[n];
@@ -783,18 +1024,27 @@
     }
     /** ${x@P}: a text with \\u, \\h, \\w as in PS1. */
     promptText(text) {
+      return this.interp.expandText(this.decoded(text));
+    }
+    decoded(text) {
       const f = this.frame;
-      const home = this.home(f.user);
+      const home = this.vars.HOME || "/";
       const dir =
-        f.cwd === home ? "~" : f.cwd.startsWith(home + "/") && home !== "/" ? "~" + f.cwd.slice(home.length) : f.cwd;
+        home === "/"
+          ? f.cwd
+          : f.cwd === home
+            ? "~"
+            : f.cwd.startsWith(home + "/")
+              ? "~" + f.cwd.slice(home.length)
+              : f.cwd;
       const said = {
-        "u": f.user,
+        "u": f.inside && (this.host.users[f.user] || {}).nameless ? "I have no name!" : f.user,
         "h": this.host.name.split(".")[0],
         "H": this.host.name,
         "w": dir,
         "W": dir === "~" ? "~" : VFS.base(f.cwd),
         "$": this.root ? "#" : "$",
-        "s": this.scriptName || "bash",
+        "s": VFS.base(this.special("0")),
         "n": "\n",
         "r": "\r",
         "e": "\x1b",
@@ -809,10 +1059,17 @@
         "]": "",
         "\\": "\\",
       };
-      return this.interp.expandText(text.replace(/\\([a-zA-Z$[\]\\])/g, (m, c) => said[c] ?? m));
+      return text.replace(/\\(?:([0-7]{3})|([a-zA-Z$[\]\\]))/g, (m, octal, c) =>
+        octal ? String.fromCharCode(parseInt(octal, 8)) : (said[c] ?? m),
+      );
     }
     positional() {
       return this.posStack[this.posStack.length - 1];
+    }
+    /* $SHLVL as a program gets it. In a pipeline, in $( ) and in ( ) bash gives its place to the one command that stands
+     * there, and counts itself off before. */
+    get given() {
+      return this.level - (this.direct ? 1 : 0);
     }
     envObj() {
       const e = {};
@@ -820,17 +1077,15 @@
         const v = this.arrays[k] ? undefined : this.special(k); // an array is not handed on
         if (v !== undefined) e[k] = v;
       }
-      if (this.inside) {
-        // docker exec web env: what the container was given; a shell adds its own
-        if (this.frame.shell) Object.assign(e, { PWD: this.cwd, SHLVL: "1" });
-        return e;
-      }
-      for (const k of ["HOME", "USER", "LOGNAME", "PWD", "HOSTNAME", "SHLVL", "OLDPWD"]) {
-        const v = this.special(k);
+      // docker exec web env, sudo env: what the program was given; a shell adds its own
+      const f = this.frame;
+      if (f.one || (f.inside && !f.shell && !f.via)) return e;
+      for (const k of ["PWD", "SHLVL", "OLDPWD"]) {
+        const v = k === "SHLVL" ? String(this.given) : this.special(k);
         if (v !== undefined) e[k] = v;
       }
-      e.SSH_CONNECTION = "198.51.100.20 51522 " + this.host.ip + " 22";
-      return e;
+      if (this.shellKind !== "bash") return e;
+      return Object.fromEntries(Object.entries(e).sort(([a], [b]) => place(a) - place(b)));
     }
 
     /* ---------------- time */
@@ -841,8 +1096,9 @@
     /* Time passes: for everybody in the foreground, only for the job in the background. Infinity stands for a
      * command that never ends by itself: a job goes on with it, `timeout` stops it, else nothing happens here. */
     pass(ms) {
-      const left = this.deadline - this.time();
-      const step = Math.min(ms, left);
+      const limit = this.limit();
+      const left = limit ? limit.at - this.time() : Infinity;
+      const step = Math.min(ms, Math.max(left, 0));
       if (this.job) {
         if (step === Infinity) throw new B.Flow("endless");
         this.job.ms += step;
@@ -851,7 +1107,39 @@
         this.world.reconcile();
         if (!this.interactive) this.tellJobs();
       }
-      if (ms > left) throw new B.Flow("timeout");
+      if (ms <= left) return;
+      // the time of `timeout` is up: a shell with trap '' TERM takes no notice, the rest ends
+      const signal = limit.struck ? "KILL" : limit.signal;
+      limit.tell(signal);
+      limit.at = !limit.struck && limit.kill ? limit.at + limit.kill : Infinity;
+      limit.struck = true;
+      if (signal !== "KILL" && (this.traps[signal] === "" || /^(CONT|CHLD|WINCH|URG)$/.test(signal)))
+        this.pass(ms - step); // prettier-ignore
+      else throw Object.assign(new B.Flow("timeout"), { limit, signal });
+    }
+    /** The `timeout` that ends first of those around what runs now. */
+    limit() {
+      return this.limits.reduce((a, b) => (a && a.at <= b.at ? a : b), null);
+    }
+    /** When it ends what runs now. */
+    get deadline() {
+      return this.limits.length ? this.limit().at : Infinity;
+    }
+    /** A program has died of a signal: "Killed" at the prompt, and in a script which line it was. */
+    tellDied(io, name, words) {
+      const said = this.inWords(
+        `bash: ${String(this.special("$")).padStart(5)} ${name.padEnd(24)}${words.join(" ")}\n`,
+      );
+      this.writeTo(io, 2, said.startsWith("bash: ") && !this.where ? `${name}\n` : said);
+    }
+    /* Files were closed (the end of a script, exec 9>&-): what flock has locked through them is free again, unless a job
+     * still has them. */
+    letGo(had, still = []) {
+      for (const lock of this.vfs().locks) {
+        if (lock.closed !== Infinity || !had.includes(lock.on) || still.includes(lock.on)) continue;
+        lock.closed = this.time();
+        lock.jobs = this.jobs.filter((j) => !j.done && j.fds.includes(lock.on));
+      }
     }
     // what `time` says about a command that took `ms`
     timing(ms, posix) {
@@ -901,9 +1189,10 @@
     writeErr(text) {
       this.say(text, "err");
     }
-    /** The umask. */
+    /** The umask: an ordinary user of Ubuntu lets the own group write. */
     mask() {
-      return this.umask ?? (this.user === "root" ? 0o022 : 0o002);
+      const own = !this.inside && this.host.os !== "rhel" && this.host.primaryGroup(this.user) === this.user;
+      return this.umask ?? (own && !this.root ? 0o002 : 0o022); // who has a group of its own lets it write
     }
     openFile(target, append, overwrite = true) {
       if (target === "/dev/null") return { null: true };
@@ -928,21 +1217,25 @@
       if (/i/.test(attrs) || (/a/.test(attrs) && !append)) return why("Operation not permitted"); // chattr +i / +a
       if (!this.canWrite(real)) return why(this.refusal(real));
       if (!fs.exists(real) || !append)
-        fs.write(
-          real,
-          "",
-          fs.exists(real)
-            ? {}
-            : { owner: this.user, group: this.host.primaryGroup(this.user), mode: 0o666 & ~this.mask() },
-        );
+        fs.write(real, "", fs.exists(real) ? {} : { owner: this.user, group: this.group, mode: 0o666 & ~this.mask() });
       return { file: real, fs };
     }
 
     /* ---------------- top level */
-    // Run a full command line. Returns {out, code, err, chunks, clear?, editor?, incomplete?}
-    exec(line) {
+    /* Run a full command line. Returns {out, code, err, chunks, clear?, editor?, incomplete?}. alone: nobody can answer
+     * a question (ssh web1 command); it reads `input`. */
+    exec(line, { alone = false, input = "" } = {}) {
       const raw = String(line);
       const key = KEYS[raw];
+      // the next command where an editor is still open: somebody without a screen (a test) did not close it. Or where a
+      // question has waited too long
+      if (this.editing || this.overdue()) {
+        const first = this.editing ? this.closeEditor() : this.late();
+        const r = this.exec(line, { alone, input });
+        r.chunks.unshift(...first.chunks);
+        r.out = [first.out, r.out].filter(Boolean).join("\n");
+        return r;
+      }
       // an interactive client (psql) reads the line instead of bash
       if (this.repl) {
         const { repl } = this;
@@ -952,19 +1245,13 @@
         const r = key ? (repl[key] ? repl[key]() : { done: key === "eof" }) : repl.line(raw);
         if (r.out) this.chunks.push({ text: r.out, stream: "out" });
         if (r.err) this.chunks.push({ text: r.err, stream: "err" });
-        const code = r.code || 0;
-        if (r.done) {
-          if (this.repl === repl) this.repl = null;
-          this.endThrough(code);
-        }
-        this.lastCode = code;
-        return this.finish(prev, code);
+        if (r.done && this.repl === repl) this.repl = null;
+        return this.wentOn(prev, r);
       }
       if (!raw.trim() || key === "stop") return { out: "", code: key ? 130 : 0, chunks: [] };
       const prev = this.chunks;
       this.chunks = [];
       this.pendingClear = false;
-      this.pendingEditor = null;
       this.reportJobs();
       const ended = raw.endsWith("\n\x04"); // Ctrl+D in the middle of a command
       const h = this.histExpand(key ? "exit" : ended ? raw.slice(0, -2) : raw);
@@ -1003,7 +1290,8 @@
         }
       }
       if (!key) this.pushHistory(src);
-      return this.finish(prev, key ? this.play(ast, B.mkIn("", true)) : this.proceed(ast));
+      const talk = this.playing(ast, B.mkIn(input, !alone));
+      return this.finish(prev, alone ? B.through(talk) : this.resume(this.goOn(talk)));
     }
     /** Does this command go on in the next line (an open quote, a here-document, `for … do`)? */
     unfinished(text) {
@@ -1014,65 +1302,217 @@
       }
       return false;
     }
-    /* Runs a line up to the first program that waits for what is typed (echo "Your name?"; read name). That one gets the
-     * terminal; what stands after it runs when it has ended. */
-    proceed(ast) {
-      const tty = () => B.mkIn("", true);
-      const items = ast.type === "list" ? ast.items : [];
-      const at = items.findIndex((x) => x.op !== "&" && waitsForInput({ type: "list", items: [x] }));
-      if (at < 0) {
-        const asks = !items.length && waitsForInput(ast);
-        if (!asks) return this.play(ast, tty());
-        this.repl = this.reader(ast, asks);
+    /* ---------------- a line that waits */
+    /* What runs a line is a generator (see bash.js). It stops with a question ({ask}: the text in front of what is
+     * typed), or when something else has the terminal ({shell, depth}: psql, or the shell of sudo -i and ssh). Goes on
+     * with it until the line has ended or waits again. Returns its exit code. */
+    goOn(talk, answer, stop = null) {
+      const now = stop ? talk.throw(stop) : talk.next(answer);
+      if (now.done) return now.value;
+      const wait = now.value;
+      if (wait.editor) {
+        this.editing = {
+          req: wait.editor,
+          close: () => {
+            const code = this.goOn(talk, wait.editor.written);
+            return { code, done: !this.repl && !this.editing };
+          },
+        };
         return 0;
       }
-      const depth = this.stack.length;
-      if (at) this.play({ type: "list", items: items.slice(0, at) }, tty());
-      if (this.stack.length < depth || this.repl) return this.lastCode; // exit; psql
-      const node = { type: "list", items: [items[at]] };
-      const rest = items.slice(at + 1);
-      this.repl = this.reader(node, waitsForInput(node), rest.length ? { type: "list", items: rest } : null);
+      if (wait.ask === undefined) {
+        const depth = wait.shell === this ? wait.depth : this.stack.length;
+        this.waiting.push({ talk, depth, host: this.stack[depth - 1].host });
+        if (wait.shell !== this) this.repl = this.deputy(wait);
+        return 0;
+      }
+      const reply = (...how) => {
+        this.repl = null;
+        const code = this.goOn(talk, ...how);
+        return { code, done: !this.repl && !this.editing };
+      };
+      this.repl = {
+        name: wait.name,
+        secret: true, // what is typed is no command: it does not go into the history
+        question: true,
+        hidden: !!wait.hidden,
+        prompt: () => wait.ask,
+        until: wait.until ?? Infinity, // so long it waits for an answer
+        late: () => reply(LATE),
+        line: (raw) => reply(raw),
+        eof: () => reply(null),
+        stop: () => reply(undefined, Object.assign(new B.Flow("abort", 0, 130), { told: true, typed: true })), // Ctrl+C
+      };
       return 0;
     }
-    /* A program that reads what is typed (cat > memo.txt): it runs when that has ended. */
-    reader(ast, /** @type {any} */ { name, prompt, one, echo }, rest = null) {
-      let text = "";
-      const shown = prompt ? this.interp.text(prompt) : ""; // read -p "Delete $file? " answer
-      const run = () => {
-        this.repl = null;
-        // cat has shown every line when it was typed
-        const code = echo ? 0 : this.play(ast, B.mkIn(text));
-        return { code: rest ? this.proceed(rest) : code, done: true };
+    /** What a line waited for has ended with `code`: the line goes on, and the one around it. */
+    resume(code) {
+      for (;;) {
+        const last = this.waiting[this.waiting.length - 1];
+        if (this.repl || this.editing || !last || this.stack.length > last.depth) {
+          this.lost = "";
+          return code;
+        }
+        this.waiting.pop();
+        code = this.goOn(last.talk, code, last.host === this.lost ? CUT_OFF() : null);
+        this.lastCode = code;
+      }
+    }
+    /** The host has gone (reboot): the lines on it end here, and the ssh that has led to it. text: what that says. */
+    cutOff(text) {
+      this.writeTo({ fd: { 2: { term: "err" } } }, 2, text);
+      throw Object.assign(CUT_OFF(), { gone: this.frame.host });
+    }
+    /** An answer was typed, or an editor was closed: the line that waited has printed something, and may have ended. */
+    wentOn(prev, { code = 0, done }) {
+      this.lastCode = code;
+      return this.finish(prev, done ? this.resume(code) : code);
+    }
+    /* An editor on a file (vi, crontab -e, kubectl edit): the line waits until somebody closes it. Returns whether the
+     * file was written. req: {path, kind: "vi" or "nano", readonly, and whose a new file is: owner, group, umask} */
+    *edit(io, req) {
+      const own = { owner: this.user, group: this.group, umask: this.mask() };
+      const { host } = this; // a container is not among the hosts of the world
+      return !!(yield { editor: { kind: "vi", readonly: false, ...own, ...req, host: host.name, on: host } });
+    }
+    /* The program that a variable names ($EDITOR), on a file: vi and nano are here, others are only run. usual: where
+     * nobody has chosen. */
+    *editorOf(io, path, names = ["VISUAL", "EDITOR"], usual = this.host.os === "rhel" || this.inside ? "vi" : "nano") {
+      const program = names.map((n) => this.special(n)).find((v) => v && v.trim()) || usual;
+      const word = VFS.base(program.trim().split(/\s+/)[0]);
+      if (!/^(vi|vim|vim\.\w+|view|vimdiff|nano|editor|sensible-editor)$/.test(word))
+        return yield* this.invoking(["sh", "-c", `${program} "$@"`, program, path], io);
+      yield* this.edit(io, { path, kind: /nano/.test(word === "editor" ? usual : word) ? "nano" : "vi" });
+      return 0;
+    }
+    /** Is the time over that the question on the screen has (read -t, timeout)? */
+    overdue() {
+      return !!this.repl && this.repl.until <= this.world.now();
+    }
+    /** Nobody has answered in time: goes on without. Returns the same as exec. */
+    late() {
+      const { repl } = this;
+      const prev = this.chunks;
+      this.chunks = [];
+      const r = repl.late();
+      if (r.done && this.repl === repl) this.repl = null;
+      return this.wentOn(prev, r);
+    }
+    /** What is typed after an editor was closed: returns the same as exec. */
+    closeEditor() {
+      const { close } = this.editing;
+      this.editing = null;
+      const prev = this.chunks;
+      this.chunks = [];
+      return this.wentOn(prev, close());
+    }
+    /** A script has started psql or a shell: what is typed goes there until that has ended. */
+    deputy({ shell, depth }) {
+      shell.interactive = true;
+      const after = (r) => {
+        this.chunks.push(...r.chunks);
+        if (shell.editing) this.editing = { req: shell.editing.req, close: () => after(shell.closeEditor()) };
+        const done = !shell.repl && !shell.editing && shell.stack.length <= depth;
+        if (done) {
+          shell.interactive = false;
+          this.repl = null;
+        }
+        return { code: r.code, done };
       };
-      if (!one)
-        this.chunks.push({
-          text: IG.t("ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。\n"),
-          stream: "err",
-        });
+      const pass = (raw) => after(shell.exec(raw));
       return {
-        name,
-        secret: true, // not a command: it does not go into the history
-        hidden: one === "hidden",
-        prompt: () => shown,
-        line: (raw) => {
-          text += raw + "\n";
-          return one ? run() : { out: echo ? raw + "\n" : "" };
+        get name() {
+          return shell.repl ? shell.repl.name : shell.shellKind;
         },
-        eof: run,
-        stop: () => ({ done: true, code: 130 }),
+        get hidden() {
+          return !!shell.repl && !!shell.repl.hidden;
+        },
+        secret: true, // the shell in between keeps the history
+        get question() {
+          return !!shell.repl && !!shell.repl.question;
+        },
+        get until() {
+          return shell.repl ? (shell.repl.until ?? Infinity) : Infinity;
+        },
+        late: () => after(shell.late()),
+        prompt: () => shell.prompt() + " ",
+        complete: (line) => shell.complete(line),
+        line: pass,
+        eof: () => pass("\x04"),
+        stop: () => pass("\x03"),
       };
+    }
+    /* A question of a program, and what is typed then: null when the input has ended (Ctrl+D), undefined where nobody
+     * sits at a terminal ($( ), cron), false after `within` ms without an answer. `to`: where the question stands.
+     * tty: for sudo and ssh, which ask the terminal whatever their input is. */
+    *ask(io, text, { hidden = false, to = 1, tty = false, name = "", within = Infinity } = {}) {
+      const { stdin } = io;
+      if (!tty && !(stdin && stdin.tty)) {
+        this.writeTo(io, to, text);
+        return B.nextLine(stdin);
+      }
+      const sink = (!tty && io.fd[to]) || { term: "out" };
+      const at = sink.term ? text.lastIndexOf("\n") + 1 : text.length;
+      this.sinkWrite(sink, text.slice(0, at));
+      let typed;
+      const own = this.time() + within;
+      for (;;) {
+        try {
+          const limit = this.limit(); // `timeout 5 cat` waits no longer
+          typed = yield { ask: text.slice(at), hidden, name, until: Math.min(own, limit ? limit.at : Infinity) };
+          if (typed !== LATE) break;
+          if (own <= this.time()) {
+            typed = false;
+            break;
+          }
+          this.pass(1);
+        } catch (e) {
+          if (!(e instanceof B.Flow) || !e.typed || this.traps.INT !== "") throw e; // trap '' INT: Ctrl+C does nothing
+        }
+      }
+      if (typed === undefined) this.sinkWrite(sink, text.slice(at));
+      this.interp.steps = 0;
+      this.tty.heard++;
+      return typed;
+    }
+    /** Says how to end what is typed now. */
+    tellWaiting() {
+      if (this.job) return;
+      const text = IG.t("ℹ 入力を待っています。1 行ずつ打って Enter。終わりは Ctrl+D、やめるときは Ctrl+C です。\n");
+      this.writeTo({ fd: { 2: { term: "err" } } }, 2, text);
+    }
+    /** sort > names.txt: the lines that are typed until Ctrl+D, as the input of the program. */
+    *typedIn(name, args, io) {
+      const echo = name === "tee" && io.fd[1].term;
+      this.tellWaiting();
+      let text = "";
+      for (;;) {
+        const line = yield* this.ask(io, "", { name });
+        if (typeof line !== "string") break;
+        text += line + "\n";
+        if (echo) this.writeTo(io, 1, line + "\n"); // tee shows a line when it has been typed
+      }
+      return { ...io, stdin: B.mkIn(text), echoed: !!echo };
+    }
+    /* The command that runs now gives the terminal to another program (docker exec -it db psql): that one runs when the
+     * command itself has returned, and its exit code counts. */
+    hand(talk) {
+      this.handed = talk;
+      return 0;
     }
     tellStopped() {
       const text = IG.t("ℹ 実行ステップ数か出力量の上限に達したため中断しました（無限ループの可能性）。\n");
       this.chunks.push({ text, stream: "err" });
     }
     /** Runs a parsed line. Returns its exit code. */
-    play(ast, stdin) {
+    *playing(ast, stdin) {
       let code;
       const old = this.jobs.slice();
       this.interp.steps = 0;
+      const { frame } = this;
+      const io = { stdin, fd: { 1: { term: "out" }, 2: { term: "err" }, ...frame.fd } };
       try {
-        code = this.interp.lines(ast, { stdin, fd: { 1: { term: "out" }, 2: { term: "err" } } });
+        code = yield* this.interp.lines(ast, io);
       } catch (e) {
         if (e instanceof B.Flow) {
           if (e.kind === "exit") {
@@ -1081,6 +1521,8 @@
           } else if (e.kind === "abort") {
             if (!e.told) this.tellStopped();
             code = e.told ? e.code : 130;
+            this.lost = e.gone || "";
+            while (e.gone && this.stack.length > 1 && this.frame.host === e.gone) this.leave();
           } else if (e.kind === "return") code = e.code;
           else code = 0;
         } else {
@@ -1089,8 +1531,9 @@
           code = 1;
         }
       }
+      // exec > log, exec 9> lock: for the next lines as well
+      frame.fd = Object.fromEntries(Object.entries(io.fd).filter(([, to]) => to && !to.term));
       this.lastCode = code;
-      this.euid = null;
       this.reportJobs(old);
       return code;
     }
@@ -1105,9 +1548,8 @@
         chunks,
       };
       if (this.pendingClear) res.clear = true;
-      if (this.pendingEditor) res.editor = this.pendingEditor;
+      if (this.editing) res.editor = this.editing.req;
       this.pendingClear = false;
-      this.pendingEditor = null;
       return res;
     }
     pushHistory(line) {
@@ -1162,6 +1604,8 @@
         } else if ((m = rest.match(/^[A-Za-z_][\w./-]*/))) {
           rep = [...H].reverse().find((h) => h.startsWith(m[0]));
           len = m[0].length;
+        } else if (/^[;&|<>)]/.test(rest)) {
+          len = 0; // nothing to look for
         } else {
           out += c;
           continue;
@@ -1189,14 +1633,6 @@
       const text = f.host !== this.frame.host && !inner ? `logout\nConnection to ${f.host} closed.\n` : bye;
       if (text) this.chunks.push({ text, stream: "out" });
       if (f.onExit) f.onExit(code);
-      this.endThrough(code);
-    }
-    // the frames that only held the program that has just ended: docker exec -it web sh, docker exec -it db psql
-    endThrough(code) {
-      while (this.frame.through) {
-        const { onExit } = this.leave();
-        if (onExit) onExit(code);
-      }
     }
     // child=true models a new process (bash script / bash -c): only exported variables survive,
     // functions and aliases are not inherited. child=false is a ( ) / $( ) subshell.
@@ -1222,12 +1658,19 @@
       s.heldTraps = child ? null : table(this.shownTraps());
       s.calls = child ? [] : this.calls.slice();
       s.depth = child ? 0 : this.depth + 1;
+      s.level = child ? this.given + 1 : this.level;
+      s.direct = false;
+      if (child && s.frame.one) s.stack[s.stack.length - 1].one = null; // a shell: it has a folder and so on
       if (child)
         Object.assign(s, { lastCode: 0, pipeCodes: ["0"], traced: 1, lastWord: "", optAt: null, readonlyFuncs: null });
       s.posStack = [this.positional().slice()];
       s.localStack = child ? [] : this.localStack.map((o) => table(o));
       s.dirStack = child ? [] : this.dirStack.slice();
       s.jobs = [];
+      s.ownPid = 0;
+      s.waiting = [];
+      s.repl = null;
+      s.editing = null;
       s.interactive = false;
       s.parentShell = this;
       s.interp = new B.Interp(s);
@@ -1246,6 +1689,7 @@
     addJob(cmd, proc) {
       const job = new Job(Math.max(0, ...this.myJobs().map((j) => j.n)) + 1, cmd, proc, this);
       this.jobs.push(job);
+      IG.schedJob(this, job);
       this.vars["!"] = String(job.pid);
       return job;
     }
@@ -1336,31 +1780,49 @@
     }
 
     /* ---------------- dispatch */
+    /** Runs a command for another program, where nobody can answer a question (else: yield* sh.invoking). */
     invoke(argv, io) {
+      return B.through(this.invoking(argv, io));
+    }
+    /** Runs a command. The next one waits until what it has opened (psql, the shell of sudo -i or ssh) has ended. */
+    *invoking(argv, io) {
+      const depth = this.stack.length;
+      const code = yield* this.starting(argv, io);
+      if (!this.repl && this.stack.length <= depth) return code;
+      const end = yield { shell: this, depth };
+      if (end !== undefined) return end;
+      this.repl = null; // nobody is there
+      while (this.stack.length > depth) this.leave();
+      return code;
+    }
+    *starting(argv, io) {
       const [name, ...args] = argv;
       if (name === undefined) return 0;
       this.lastWord = argv[argv.length - 1];
-      if (this.funcs[name] && !name.includes("/")) return this.callFunc(name, args, io);
-      if (BUILTINS[name]) return BUILTINS[name](args, io, this);
+      const launched = this.frame.one === argv;
+      if (this.funcs[name] && !name.includes("/") && !launched) return yield* this.callFunc(name, args, io);
+      if (BUILTINS[name]) return yield* finished(BUILTINS[name](args, io, this));
       const served = this.inside ? IG.servers.run(this, argv, io) : null;
       if (served !== null) return served;
       // explicit path → script or /usr/bin/<cmd>
-      if (name.includes("/")) return this.execPath(name, args, io);
+      if (name.includes("/")) return yield* this.execPath(name, args, io);
       // PATH lookup for user scripts (e.g. ~/bin, /usr/local/bin)
       const found = this.which(name);
-      if (found && !found.registered) return this.execPath(found.path, args, io, name);
+      if (found && !found.registered) return yield* this.execPath(found.path, args, io, name);
       const fn = C[name];
       if (!fn || !this.host.hasCommand(name)) {
-        const code = this.notFound(name, io);
+        const code = yield* this.notFound(name, io);
         this.outside(name, io);
         return code;
       }
-      return this.runCommand(name, fn, args, io, found && found.path);
+      return yield* this.runCommand(name, fn, args, io, found && found.path);
     }
     /** What a command gets: its words, files, input and output, and the machine it runs on. */
-    contextOf(name, args, io, path = null) {
+    contextOf(name, args, io, path = null, typed = name) {
       const self = this;
       const stdin = io.stdin;
+      let ended = false;
+      let pid = 0;
       return {
         world: this.world,
         shell: this,
@@ -1369,6 +1831,7 @@
         cwd: this.cwd,
         io,
         name,
+        typed, // the same as somebody has typed it: /bin/sh
         exe: path,
         argv: args,
         get stdin() {
@@ -1377,47 +1840,53 @@
         hasStdin: !!(stdin && !stdin.tty && stdin.data.length > stdin.pos),
         env: this.envObj(),
         resolve: (p) => this.resolve(p),
+        /** The number of its process: that of the shell where it takes its place (bash -c "ps"). */
+        get pid() {
+          const { tail, current } = self.interp;
+          return (pid ||= tail && tail === current ? self.pid : self.newPid());
+        },
         inside: this.inside, // the container or pod that the command runs in
         pod: this.inside && this.inside.inside.pod,
         root: this.root,
         user: this.user,
+        group: this.group,
         from: this.from(),
-        euid: this.user,
-        editor: (req) => {
-          self.pendingEditor = req;
-        },
         clear: () => {
           self.pendingClear = true;
         },
         out: (t) => this.writeTo(io, 1, t),
-        err: (t) => this.writeTo(io, 2, t),
+        err: (t) => this.writeTo(io, 2, this.inItsWords(name, t)),
+        /** const typed = yield* ctx.ask("Name: ") */
+        *ask(text, o = {}) {
+          // after Ctrl+D a program finds no more input; a password is read from the terminal itself
+          if (ended && !o.hidden && !o.tty) {
+            self.writeTo(io, o.to || 1, text);
+            return null;
+          }
+          const typed = yield* self.ask(io, text, { name, ...o });
+          ended = typed === null;
+          return typed;
+        },
+        /** const written = yield* ctx.edit({ path }) */
+        edit: (req) => this.edit(io, req),
+        /** The editor that somebody has chosen on a file (crontab -e, visudo). Returns its exit code. */
+        editor: (path, names, usual) => this.editorOf(io, path, names, usual),
       };
     }
-    // path: of the file that runs, where it is known (a Python of its own has other packages)
-    runCommand(name, fn, args, io, path) {
-      const ctx = this.contextOf(name, args, io, path);
+    /* Runs the program `fn`: it returns its text and exit code, or it is a generator that asks questions (ctx.ask).
+     * path: of the file that runs, where it is known (a Python of its own has other packages) */
+    *runCommand(name, fn, args, io, path, typed = name) {
+      const busy = this.busy();
+      const bad = !busy && IG.badOption(name, args);
+      const refused = bad || (name === "chpasswd" && !this.root && this.host.os === "rhel");
+      if (io.stdin && io.stdin.tty && !refused && readsTerminal(name, args)) {
+        const typed = yield* this.typedIn(name, args, io);
+        if (!typed) return 0;
+        io = typed;
+      }
+      const ctx = this.contextOf(name, args, io, path, typed);
       let r;
-      const selfHelp = [
-        "kubectl",
-        "k",
-        "oc",
-        "docker",
-        "docker-compose",
-        "aws",
-        "harbor",
-        "bash",
-        "sh",
-        "helm",
-        "kustomize",
-        "terraform",
-        "ansible",
-        "ansible-playbook",
-        "ansible-inventory",
-        "ansible-doc",
-        "promtool",
-        "psql",
-      ];
-      if (args.includes("--help") && !selfHelp.includes(name) && IG.manpages) {
+      if (args.includes("--help") && !OWN_HELP.has(name) && IG.manpages) {
         const help = IG.manpages.help(name);
         this.writeTo(
           io,
@@ -1430,42 +1899,49 @@
         );
         return 0;
       }
-      const version = args.includes("--version") && versionOf(name);
+      const version = args.includes("--version") && !OWN_HELP.has(name) && versionOf(name);
       if (version) {
         this.writeTo(io, name === "ssh" ? 2 : 1, version + "\n");
         return 0;
       }
-      const busy = !!this.inside && !!this.inside.system.applets && !this.host.pkgs.has("coreutils");
       try {
-        r = (!busy && IG.badOption(name, args)) || fn(args, ctx);
+        r = yield* finished(bad || fn(args, ctx));
       } catch (e) {
         if (e instanceof B.Flow) throw e;
         if (typeof console !== "undefined") console.error(e);
         r = { stdout: "", stderr: `${name}: internal simulator error: ${e.message}\n`, code: 1 };
       }
       const n = norm(r);
-      // files with chattr +i / +a fail with EPERM ("Operation not permitted"), not EACCES
-      if (n.stderr && n.stderr.includes("Permission denied"))
-        n.stderr = n.stderr.replace(/'?([^\s':]+)'?: Permission denied/g, (m, p) =>
+      if (n.stdout) this.writeTo(io, 1, n.stdout);
+      if (n.stderr) this.writeTo(io, 2, this.inItsWords(name, n.stderr));
+      if (n.clear) this.pendingClear = true;
+      if (n.endless || (n.code === 0 && ENDLESS[name] && ENDLESS[name](args))) this.pass(Infinity);
+      const { handed } = this;
+      this.handed = null;
+      return handed ? yield* handed : n.code;
+    }
+    /* What a command says on the error output, in the words of this system: files with chattr +i / +a fail with EPERM
+     * ("Operation not permitted"), not EACCES, and BusyBox says many things in its own way. */
+    inItsWords(name, text) {
+      if (text.includes("Permission denied"))
+        text = text.replace(/'?([^\s':]+)'?: Permission denied/g, (m, p) =>
           /[ia]/.test((this.vfs().lnode(this.resolve(p)) || {}).attrs || "")
             ? m.replace("Permission denied", "Operation not permitted")
             : m.replace("Permission denied", this.refusal(this.resolve(p))),
         );
-      if (n.stderr && busy) n.stderr = IG.inside.busyWords(name, n.stderr);
-      if (n.stdout) this.writeTo(io, 1, n.stdout);
-      if (n.stderr) this.writeTo(io, 2, n.stderr);
-      if (n.editor) this.pendingEditor = n.editor;
-      if (n.clear) this.pendingClear = true;
-      if (n.endless || (n.code === 0 && ENDLESS[name] && ENDLESS[name](args))) this.pass(Infinity);
-      return n.code;
+      return this.busy() ? IG.inside.busyWords(name, text) : text;
+    }
+    /** The programs here are BusyBox. */
+    busy() {
+      return !!this.inside && !!this.inside.system.applets && !this.host.pkgs.has("coreutils");
     }
     from() {
       return this.inside ? this.inside.from : { kind: "host", host: this.host.name };
     }
-    notFound(name, io) {
+    *notFound(name, io) {
       const h = this.host;
       const handler = this.funcs.command_not_found_handle;
-      if (handler) return this.callFunc("command_not_found_handle", [name], io);
+      if (handler) return yield* this.callFunc("command_not_found_handle", [name], io);
       if (this.inside) {
         const hint = h.missing(name);
         this.writeTo(io, 2, this.inWords(`bash: ${B.shown(name)}: command not found\n`) + (hint ? `ℹ ${hint}\n` : ""));
@@ -1515,7 +1991,9 @@
     }
     which(name) {
       const fs = this.vfs();
-      for (const dir of (this.special("PATH") || "").split(":")) {
+      // a program that got no PATH: the C library looks into these two
+      const path = this.special("PATH") ?? (this.frame.one ? "/bin:/usr/bin" : "");
+      for (const dir of path.split(":")) {
         if (!dir) continue;
         const p = dir.replace(/\/$/, "") + "/" + name;
         const n = fs.node(p);
@@ -1524,7 +2002,7 @@
       }
       return null;
     }
-    execPath(path, args, io, asName) {
+    *execPath(path, args, io, asName) {
       const fs = this.vfs();
       const p = this.resolve(path);
       const n = fs.node(p);
@@ -1544,7 +2022,10 @@
       const base = VFS.base(p);
       if (n.content === "\x7fELF") {
         const fn = C[base] || (BUILTINS[base] && ((a, ctx) => ({ code: BUILTINS[base](a, ctx.io, this) })));
-        if (fn) return C[base] ? this.runCommand(base, fn, args, io, p) : BUILTINS[base](args, io, this);
+        if (fn)
+          return yield* C[base]
+            ? this.runCommand(base, fn, args, io, p, shown)
+            : finished(BUILTINS[base](args, io, this));
         // installed, but the lab has nothing that does its work
         this.writeTo(
           io,
@@ -1572,14 +2053,14 @@
         return seen ? 126 : 127;
       }
       if (/^\x7fELF\ngo:/.test(n.content))
-        return this.runCommand(base, (a, ctx) => IG.runGo(p, [shown, ...args], ctx), args, io, p);
+        return yield* this.runCommand(base, (a, ctx) => IG.runGo(p, [shown, ...args], ctx), args, io, p);
       if (!this.host.allowed(this.user, n, "r")) {
         this.writeTo(io, 2, `/bin/bash: ${shown}: Permission denied\n`);
         return 126;
       }
-      return this.runScript(n.content, [shown, ...args], io, { path: p });
+      return yield* this.runScript(n.content, [shown, ...args], io, { path: p });
     }
-    runScript(text, argv, io, opt = {}) {
+    *runScript(text, argv, io, opt = {}) {
       const first = text.split("\n")[0] || "";
       const wanted = /^#!\s*(\S*\/env)\s+(?:-S\s+)?([^ \t]+)/.exec(opt.path ? first : "");
       if (wanted && !this.which(wanted[2])) {
@@ -1605,14 +2086,14 @@
             this.writeTo(io, 2, `/usr/bin/env: ‘${name}’: No such file or directory\n`);
             return 127;
           }
-          return this.runCommand("python3", (a, ctx) => IG.runPython(opt.path, argv, ctx), argv.slice(1), io);
+          return yield* this.runCommand("python3", (a, ctx) => IG.runPython(opt.path, argv, ctx), argv.slice(1), io);
         }
         if (name === "node" && opt.path) {
           if (!interp.includes("/") && !this.which(name)) {
             this.writeTo(io, 2, `/usr/bin/env: ‘${name}’: No such file or directory\n`);
             return 127;
           }
-          return this.runCommand("node", (a, ctx) => IG.runNode(opt.path, argv, ctx), argv.slice(1), io);
+          return yield* this.runCommand("node", (a, ctx) => IG.runNode(opt.path, argv, ctx), argv.slice(1), io);
         }
         this.writeTo(
           io,
@@ -1629,10 +2110,12 @@
         return fault ? 2 : 0;
       }
       const sub = opt.source ? this : this.subshell(true);
+      if (!opt.source && !("PATH" in sub.vars)) sub.vars.PATH = this.host.os === "rhel" ? "/usr/local/bin:/usr/bin" : "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; // prettier-ignore
       const it = sub.interp;
-      const kept = { scriptName: sub.scriptName, where: sub.where };
+      const kept = { scriptName: sub.scriptName, where: sub.where, inline: sub.inline };
       const { line, base, read } = it;
       sub.where = argv[0];
+      sub.inline = !!opt.inline && !opt.source;
       it.base = 0;
       it.read = { lines: text.replace(/\n$/, "").split("\n"), shown: 0 };
       const args = argv.slice(1);
@@ -1643,6 +2126,13 @@
         sub.scriptName = argv[0];
         sub.interactive = false;
         Object.assign(sub.opts, opt.set);
+        // the process: "/bin/bash ./x.sh" of a script, or the words with which the shell was started
+        const by = (/^#!\s*(.*\S)/.exec(first) || [])[1];
+        const words = opt.words || [by ? by.replace(/^\/usr\/bin\/env\s+(-S\s+)?/, "") : "bash", ...argv];
+        const task = { pid: this.newPid(), cmd: words.join(" ") };
+        if (this.job && task.pid === this.job.pid) this.job.proc = task.cmd;
+        sub.frame.tasks = [...(sub.frame.tasks || []), task];
+        it.tail = opt.inline ? B.lastOf(ast) : null;
       }
       /** What was wrong in the text is said when the commands before it have run. */
       const last = () => {
@@ -1651,8 +2141,8 @@
         return 2;
       };
       try {
-        if (!opt.source) return it.whole(ast, io, last);
-        const code = it.lines(ast, io);
+        if (!opt.source) return yield* it.whole(ast, io, last);
+        const code = yield* it.lines(ast, io);
         return last() ?? code;
       } catch (e) {
         if (!(e instanceof B.Flow) || !(e.kind === "return" || (e.kind === "exit" && !opt.source))) throw e;
@@ -1663,6 +2153,10 @@
         Object.assign(sub, kept);
         Object.assign(it, { line, base, read });
         if (!opt.source) this.lastCode = sub.lastCode;
+        // what the script leaves behind in the background goes on without it
+        if (!opt.source)
+          for (const j of sub.jobs)
+            if (!j.done) this.jobs.push(Object.assign(j, { disowned: true, nohup: true, parent: 1 }));
       }
     }
     /** Another shell says that a script is wrong: `sh: 2: Syntax error: "(" unexpected` */
@@ -1675,12 +2169,13 @@
       this.writeTo(io, 2, IG.t("ℹ 関数 {0} が自分を呼び続けたため、中断しました。\n", { 0: name }));
       throw Object.assign(new B.Flow("abort", 0, 139), { told: true });
     }
-    callFunc(name, args, io) {
+    *callFunc(name, args, io) {
       const it = this.interp;
       const body = this.funcs[name];
       const kept = { line: it.line, base: it.base, loops: it.loops };
-      const { where } = this;
+      const { where, direct } = this;
       if (this.calls.length >= 400) this.tooDeep(name, io);
+      this.direct = false;
       const all = this.opts.functrace;
       const held = { DEBUG: all, RETURN: all, ERR: this.opts.errtrace };
       const traps = Object.entries(held).filter(([k, stays]) => !stays && this.traps[k] !== undefined);
@@ -1695,7 +2190,7 @@
       try {
         if (all) it.trapped("DEBUG", io, this.lastCode);
         try {
-          code = it.exec(body, io);
+          code = yield* it.exec(body, io);
         } catch (e) {
           // the browser's own limit; the message needs some room below it
           if (e instanceof RangeError && this.calls.length < 50) this.tooDeep(name, io);
@@ -1707,7 +2202,7 @@
       } finally {
         this.posStack.pop();
         this.calls.pop();
-        this.where = where;
+        Object.assign(this, { where, direct });
         Object.assign(it, kept);
         for (const [k, was] of Object.entries(this.localStack.pop())) this.restore(k, was);
         for (const [k, was] of outer) if (this.traps[k] === undefined) this.traps[k] = was;
@@ -1886,7 +2381,7 @@
 
     /* ---------------- completion */
     complete(line) {
-      if (this.repl) return { line, options: [] };
+      if (this.repl) return this.repl.complete ? this.repl.complete(line) : { line, options: [] };
       const endsSpace = /\s$/.test(line);
       const parts = line.trim() ? line.trim().split(/\s+/) : [];
       const cur = endsSpace ? "" : parts.pop() || "";
@@ -2135,6 +2630,11 @@
     }
   }
 
+  /** What a command returns, when it has ended: some of them ask questions first. */
+  function* finished(r) {
+    return B.isTalk(r) ? yield* r : r;
+  }
+
   /* ================================================================ builtins */
   const ok = (sh, io, text) => {
     sh.writeTo(io, 1, text);
@@ -2222,7 +2722,9 @@
       a = a.filter((x) => x !== "-P" && x !== "-L" && x !== "--");
       if (a.length > 1) return er(sh, io, "bash: cd: too many arguments");
       let target = a[0];
-      if (target === undefined || target === "~") target = sh.special("HOME");
+      if (target === undefined) target = sh.special("HOME");
+      if (target === undefined) return er(sh, io, "bash: cd: HOME not set");
+      if (target === "-" && sh.frame.prev === undefined) return er(sh, io, "bash: cd: OLDPWD not set");
       if (target === "-") target = sh.frame.prev;
       const p = sh.resolve(target);
       const fs = sh.vfs();
@@ -2360,7 +2862,7 @@
       }
       return code;
     },
-    "command"(a, io, sh) {
+    *"command"(a, io, sh) {
       if (a[0] === "-v" || a[0] === "-V") {
         let code = 0;
         for (const x of a.slice(1)) {
@@ -2385,11 +2887,11 @@
       }
       const [name, ...rest] = a;
       if (!name) return 0;
-      if (BUILTINS[name]) return BUILTINS[name](rest, io, sh);
+      if (BUILTINS[name]) return yield* finished(BUILTINS[name](rest, io, sh));
       const saved = sh.funcs[name];
       delete sh.funcs[name];
       try {
-        return sh.invoke(a, io);
+        return yield* sh.invoking(a, io);
       } finally {
         if (saved) sh.funcs[name] = saved;
       }
@@ -2426,7 +2928,7 @@
     ":"() {
       return 0;
     },
-    "eval"(a, io, sh) {
+    *"eval"(a, io, sh) {
       const src = a.join(" ");
       if (!src.trim()) return 0;
       const it = sh.interp;
@@ -2435,7 +2937,7 @@
       it.base = line - 1;
       sh.traced = (traced || 1) + 1;
       try {
-        return it.exec(sh.parse(src), io);
+        return yield* it.exec(sh.parse(src), io);
       } catch (e) {
         if (e instanceof B.Flow || !(e instanceof B.Incomplete || e instanceof B.BashSyntax)) throw e;
         for (const text of mistake(e, src)) er(sh, io, `bash: ${sh.where ? "" : "eval: line 1: "}${text}`);
@@ -2445,11 +2947,11 @@
         sh.traced = traced;
       }
     },
-    "exec"(a, io, sh) {
+    *"exec"(a, io, sh) {
       while (/^-[cl]$/.test(a[0] || "")) a = a.slice(1);
       if (a[0] === "-a") a = a.slice(2);
       if (!a.length) return 0;
-      const code = sh.invoke(a, io);
+      const code = yield* sh.invoking(a, io);
       throw new B.Flow("exit", 1, code);
     },
     "jobs"(a, io, sh) {
@@ -2602,22 +3104,20 @@
     Object.assign(sh, { interactive: false, job, rounds: 300 });
     const kind = o.tty ? "term" : "say";
     const io = { stdin: B.mkIn(o.stdin || ""), fd: { 1: { [kind]: "out" }, 2: { [kind]: "err" } } };
-    /** The first program is started without a shell: what the kernel refuses ends the container. */
-    const start = () => {
+    sh.enterInside(inside, o);
+    try {
+      // the first program is started without a shell: what the kernel refuses ends the container
       const at = argv[0].includes("/") ? sh.resolve(argv[0]) : (sh.which(argv[0]) || {}).path;
       const n = at && inside.vfs.node(at);
-      const why = n && n.type === "f" ? IG.startError(inside, n) : null;
-      if (!why) return sh.invoke(argv, io);
-      job.refused = why;
-      sh.writeTo(io, 2, `exec ${argv[0].includes("/") ? argv[0] : at}: ${why.text}\n`);
-      return 255;
-    };
-    try {
-      job.code = sh.within(inside, o, start);
+      job.refused = (n && n.type === "f" && IG.startError(inside, n)) || undefined;
+      if (job.refused) sh.writeTo(io, 2, `exec ${argv[0].includes("/") ? argv[0] : at}: ${job.refused.text}\n`);
+      job.code = job.refused ? 255 : sh.invoke(argv, io);
     } catch (e) {
       if (!(e instanceof B.Flow)) throw e;
       if (e.kind === "exit") job.code = e.code;
       else job.ms = Infinity; // it goes on until somebody stops it
+    } finally {
+      sh.leave();
     }
     return job;
   };

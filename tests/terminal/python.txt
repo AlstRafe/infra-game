@@ -39,7 +39,7 @@ $ cat > app.py <<'END'
 >     app.run(host="0.0.0.0", port=5000)
 > END
 $ python app.py &
-[1] 7064
+[1] 4305
  * Serving Flask app 'app'
  * Debug mode: off
 WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
@@ -88,19 +88,19 @@ $ kill %1
 $ curl localhost:5000/
 curl: (7) Failed to connect to localhost port 5000 after 0 ms: Connection refused
 $ gunicorn -b 0.0.0.0:8000 app:app &
-[1] 7257
-[2026-04-01 09:00:04 +0000] [7257] [INFO] Starting gunicorn 23.0.0
-[2026-04-01 09:00:04 +0000] [7257] [INFO] Listening at: http://0.0.0.0:8000 (7257)
-[2026-04-01 09:00:04 +0000] [7257] [INFO] Using worker: sync
-[2026-04-01 09:00:04 +0000] [7263] [INFO] Booting worker with pid: 7263
+[1] 4306
+[2026-04-01 09:00:04 +0000] [4306] [INFO] Starting gunicorn 23.0.0
+[2026-04-01 09:00:04 +0000] [4306] [INFO] Listening at: http://0.0.0.0:8000 (4306)
+[2026-04-01 09:00:04 +0000] [4306] [INFO] Using worker: sync
+[2026-04-01 09:00:04 +0000] [4312] [INFO] Booting worker with pid: 4312
 $ curl -s localhost:8000/items
 []
 $ fg
 gunicorn -b 0.0.0.0:8000 app:app
 ^C
-[2026-04-01 09:00:04 +0000] [7257] [INFO] Handling signal: int
-[2026-04-01 09:00:04 +0000] [7263] [INFO] Worker exiting (pid: 7263)
-[2026-04-01 09:00:04 +0000] [7257] [INFO] Shutting down: Master
+[2026-04-01 09:00:04 +0000] [4306] [INFO] Handling signal: int
+[2026-04-01 09:00:04 +0000] [4312] [INFO] Worker exiting (pid: 4312)
+[2026-04-01 09:00:04 +0000] [4306] [INFO] Shutting down: Master
 $ ^C
 $ deactivate; python3 -c 'import flask'
 Traceback (most recent call last):

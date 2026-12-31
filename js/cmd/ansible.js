@@ -717,7 +717,7 @@ Should be written as:
     const shl = ctx.shell;
     shl.login(t.host, user);
     try {
-      const r = shl.exec(cmd);
+      const r = shl.exec(cmd, { alone: true });
       const pick = (s) =>
         r.chunks
           .filter((c) => c.stream === s)
