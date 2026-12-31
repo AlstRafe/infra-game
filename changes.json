@@ -2,6 +2,33 @@
   "changes": [
     {
       "day": "2026-12-31",
+      "kind": "fix",
+      "pr": [60],
+      "ja": "幅の狭いウィンドウで、ターミナルに入力している間だけボタンやタブが消えていたのを直しました。隠れるのは、スマホの画面のキーボードが出ている間だけです。",
+      "ko": "폭이 좁은 창에서 터미널에 입력하는 동안 버튼과 탭이 사라지던 문제를 고쳤습니다. 휴대폰의 화면 키보드가 나와 있는 동안에만 숨습니다.",
+      "en-GB": "In a narrow window, buttons and tabs vanished while you typed in the terminal. They now hide only while a phone’s on-screen keyboard is open.",
+      "zh-TW": "修正在較窄的視窗中，於終端機輸入時按鈕與分頁消失的問題。現在只有手機螢幕鍵盤出現時才會隱藏。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "fix",
+      "pr": [60],
+      "ja": "無くなったミッションや問題のリンクを開いた後、ブラウザの「戻る」を押しても前のページへ戻れなかったのを直しました。",
+      "ko": "없어진 미션이나 문제의 링크를 연 뒤, 브라우저의 ‘뒤로’를 눌러도 이전 페이지로 돌아갈 수 없던 문제를 고쳤습니다.",
+      "en-GB": "After opening a link to a mission or question that no longer exists, the browser’s Back button could not get you out. It now leads to the page you came from.",
+      "zh-TW": "修正開啟已不存在的任務或題目連結後，按瀏覽器的「上一頁」無法回到前一頁的問題。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "fix",
+      "pr": [60],
+      "ja": "リリースノートの GitHub へのリンクは新しいタブで開きます。",
+      "ko": "릴리스 노트의 GitHub 링크는 새 탭에서 열립니다.",
+      "en-GB": "Links to GitHub in the release notes open in a new tab.",
+      "zh-TW": "版本資訊中的 GitHub 連結改以新分頁開啟。"
+    },
+    {
+      "day": "2026-12-31",
       "kind": "better",
       "pr": [59],
       "ja": "`aws` コマンドを作り直しました。`--output table`・`text`・`yaml` と `--query` の結果は本物の AWS CLI と同じで、`--filters`、`aws s3 sync`・`mv`・`rm`、バケットポリシー、プロファイル、質問に答えて進む `aws configure` が使えます。打ち間違いのエラーも本物の文面です。",
