@@ -13,5 +13,6 @@ find.json
 # The fields of the objects of Kubernetes and OpenShift, written by tools/kube.js.
 kube.json
 oc.json
-# Answers of the real kubectl: one case per line.
+# Answers of the real kubectl and of the AWS CLI's libraries: one case per line.
 tests/manifests/
+tests/aws/*.json

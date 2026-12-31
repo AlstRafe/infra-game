@@ -1931,30 +1931,9 @@
           const ctx = this.contextOf(cmd, prev.slice(1), { stdin: B.mkIn(""), fd: {} });
           cands = IG.dockerWords((cmd === "docker" ? [] : ["compose"]).concat(prev.slice(1)), cur, ctx);
           if (cands && !cands.some((c) => c.startsWith(cur))) cands = null;
-        } else if (cmd === "aws" && !cur.startsWith("-")) {
-          const ops = {
-            ec2: [
-              "describe-instances",
-              "describe-security-groups",
-              "authorize-security-group-ingress",
-              "revoke-security-group-ingress",
-              "start-instances",
-              "stop-instances",
-            ],
-            s3: ["ls", "cp", "mb"],
-            s3api: [
-              "get-public-access-block",
-              "put-public-access-block",
-              "get-bucket-policy",
-              "get-bucket-policy-status",
-              "delete-bucket-policy",
-              "list-buckets",
-            ],
-            eks: ["list-clusters", "describe-cluster", "update-kubeconfig"],
-            sts: ["get-caller-identity"],
-            configure: ["list", "get", "set"],
-          };
-          cands = !pos.length ? Object.keys(ops) : pos.length === 1 ? ops[pos[0]] || [] : null;
+        } else if (cmd === "aws") {
+          const ctx = this.contextOf(cmd, prev.slice(1), { stdin: B.mkIn(""), fd: {} });
+          cands = IG.awsWords(prev.slice(1), cur, ctx);
         } else if (cmd === "harbor") {
           const sub = {
             project: ["list", "create", "view"],

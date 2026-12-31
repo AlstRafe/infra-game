@@ -3,6 +3,15 @@
     {
       "day": "2026-12-31",
       "kind": "better",
+      "pr": [59],
+      "ja": "`aws` コマンドを作り直しました。`--output table`・`text`・`yaml` と `--query` の結果は本物の AWS CLI と同じで、`--filters`、`aws s3 sync`・`mv`・`rm`、バケットポリシー、プロファイル、質問に答えて進む `aws configure` が使えます。打ち間違いのエラーも本物の文面です。",
+      "ko": "`aws` 명령을 다시 만들었습니다. `--output table`·`text`·`yaml`과 `--query`의 결과가 실제 AWS CLI와 같고, `--filters`, `aws s3 sync`·`mv`·`rm`, 버킷 정책, 프로필, 질문에 답하며 진행하는 `aws configure`를 쓸 수 있습니다. 잘못 입력했을 때의 오류도 실제 문구 그대로입니다.",
+      "en-GB": "The `aws` command has been rebuilt. `--output table`, `text` and `yaml` and what `--query` finds are the same as in the real AWS CLI, and `--filters`, `aws s3 sync`, `mv` and `rm`, bucket policies, profiles and the questions of `aws configure` work. Mistakes are answered in the CLI’s own words.",
+      "zh-TW": "重新製作了 `aws` 指令。`--output table`、`text`、`yaml` 與 `--query` 的結果和真正的 AWS CLI 相同，並可使用 `--filters`、`aws s3 sync`、`mv`、`rm`、儲存貯體政策、設定檔，以及依提問設定的 `aws configure`。輸入錯誤時的訊息也與真正的 CLI 一致。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "better",
       "pr": [58],
       "ja": "シェルを本物の bash 5.1 と 245 本のスクリプトで見比べて書き直しました。配列、`trap`、`getopts`、`printf`、`set -euo pipefail`、`bash -x`、サブシェルやバックグラウンドの順番、書き間違えたときのメッセージまで本物どおりです。",
       "ko": "셸을 실제 bash 5.1과 스크립트 245개로 비교하며 다시 만들었습니다. 배열, `trap`, `getopts`, `printf`, `set -euo pipefail`, `bash -x`, 서브셸과 백그라운드의 순서, 잘못 썼을 때의 메시지까지 실제와 같습니다.",
