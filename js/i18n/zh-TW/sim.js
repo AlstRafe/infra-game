@@ -14,6 +14,8 @@ IG.i18n.add({
   "\n\nℹ --output table は未対応のため JSON で表示しました。": "\n\nℹ 不支援 --output table，因此以 JSON 顯示。",
   "AWS CLI (simulated subset)\n\n  aws sts get-caller-identity\n  aws configure list | get region | set region <r>\n  aws ec2 describe-instances | describe-security-groups | authorize-security-group-ingress | revoke-security-group-ingress | start-instances | stop-instances\n  aws s3 ls | cp | mb\n  aws s3api get-public-access-block | put-public-access-block | get-bucket-policy | get-bucket-policy-status | delete-bucket-policy\n  aws eks list-clusters | describe-cluster | update-kubeconfig\n\n共通: --query '<JMESPath>' --output json|text": "AWS CLI (simulated subset)\n\n  aws sts get-caller-identity\n  aws configure list | get region | set region <r>\n  aws ec2 describe-instances | describe-security-groups | authorize-security-group-ingress | revoke-security-group-ingress | start-instances | stop-instances\n  aws s3 ls | cp | mb\n  aws s3api get-public-access-block | put-public-access-block | get-bucket-policy | get-bucket-policy-status | delete-bucket-policy\n  aws eks list-clusters | describe-cluster | update-kubeconfig\n\n共通：--query '<JMESPath>' --output json|text",
   "ℹ aws s3 cp は <ローカル> → s3://… または s3://… → <ローカル> の形式のみ対応しています。": "ℹ aws s3 cp 只支援 <本機> → s3://… 或 s3://… → <本機> 的格式。",
+  "ℹ 関数 {0} が自分を呼び続けたため、中断しました。\n": "ℹ 函式 {0} 不斷呼叫自己，因此中斷。\n",
+  "ℹ coproc はこのシミュレータでは未対応です。名前付きパイプ（mkfifo）か、一時ファイルで代えられます。\n": "ℹ 此模擬器不支援 coproc。可以改用具名管道（mkfifo）或暫存檔。\n",
   "ℹ 実行ステップ数か出力量の上限に達したため中断しました（無限ループの可能性）。\n": "ℹ 已達執行步數或輸出量的上限而中斷（可能是無窮迴圈）。\n",
   "ℹ 踏み台（bastion）からはログアウトできません。\n": "ℹ 無法從跳板機（bastion）登出。\n",
   "Usage: {0} [OPTION]... [ARG]...\nℹ このシミュレータには {1} の詳しいヘルプを収録していません。": "Usage: {0} [OPTION]... [ARG]...\nℹ 這個模擬器沒有收錄 {1} 的詳細說明。",

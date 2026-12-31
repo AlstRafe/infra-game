@@ -3,6 +3,15 @@
     {
       "day": "2026-12-31",
       "kind": "better",
+      "pr": [58],
+      "ja": "シェルを本物の bash 5.1 と 245 本のスクリプトで見比べて書き直しました。配列、`trap`、`getopts`、`printf`、`set -euo pipefail`、`bash -x`、サブシェルやバックグラウンドの順番、書き間違えたときのメッセージまで本物どおりです。",
+      "ko": "셸을 실제 bash 5.1과 스크립트 245개로 비교하며 다시 만들었습니다. 배열, `trap`, `getopts`, `printf`, `set -euo pipefail`, `bash -x`, 서브셸과 백그라운드의 순서, 잘못 썼을 때의 메시지까지 실제와 같습니다.",
+      "en-GB": "The shell has been rewritten and compared with the real bash 5.1 on 245 scripts: arrays, `trap`, `getopts`, `printf`, `set -euo pipefail`, `bash -x`, the order of subshells and background jobs, and what you are told after a mistake.",
+      "zh-TW": "以 245 個指令碼對照真正的 bash 5.1，重新製作了 shell。陣列、`trap`、`getopts`、`printf`、`set -euo pipefail`、`bash -x`、子 shell 與背景工作的順序，連寫錯時的訊息都與真正的 bash 相同。"
+    },
+    {
+      "day": "2026-12-31",
+      "kind": "better",
       "pr": [57],
       "ja": "「端末間で同期」から、アカウントを作ったりログインしたりできるようにしました。ログインした端末では、同期コードは要りません。",
       "ko": "‘기기 간 동기화’에서 계정을 만들거나 로그인할 수 있습니다. 로그인한 기기에서는 동기화 코드가 필요 없습니다.",

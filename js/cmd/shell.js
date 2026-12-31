@@ -177,16 +177,25 @@
     l: "ls -CF",
     k: "kubectl",
   };
+  /** A table of names: one like "constructor" is in it only when somebody put it there. */
+  const table = (...from) => Object.assign(Object.create(null), ...from);
   // the state of a shell of its own (see enter)
   const fresh = (vars, exported, aliases) => ({
-    vars: Object.assign({}, vars),
+    vars: table(PRESET, vars),
     exported: new Set(exported),
     readonly: new Set(),
-    arrays: {},
-    funcs: {},
-    aliases: Object.assign({}, aliases),
+    arrays: table(), // name → an array, or a Map for declare -A
+    attrs: table(), // name → letters of declare: i, l, u, n, a, A; "" for a name that has no value yet
+    funcs: table(),
+    exportedFuncs: new Set(), // export -f
+    aliases: table(aliases),
     completions: new Map(), // of the builtin `complete`
-    opts: {},
+    opts: table({ extglob: true }), // of set and shopt; the bash-completion of Ubuntu turns extglob on
+    traps: table(), // signal → commands
+    heldTraps: null, // of the shell around a ( ) or $( ): only for `trap -p`
+    umask: undefined,
+    calls: [], // the functions that run now: {name, line and from (where it was called), file}
+    where: "", // the script that runs now, as error messages name it
     posStack: [[]],
     localStack: [],
     dirStack: [],
@@ -196,6 +205,18 @@
     scriptName: undefined,
   });
 
+  /** Variables that every shell has without anybody setting them. */
+  const PRESET = table({
+    BASH: "/bin/bash",
+    PS2: "> ",
+    PS4: "+ ",
+    IFS: " \t\n",
+    OPTIND: "1",
+    OPTERR: "1",
+    HOSTTYPE: "x86_64",
+    MACHTYPE: "x86_64-pc-linux-gnu",
+    OSTYPE: "linux-gnu",
+  });
   // what the terminal sends for Ctrl+D and Ctrl+C
   const KEYS = { "\x04": "eof", "\x03": "stop" };
   /* Programs that read the terminal when no file is named: how many words (besides options) they take before a file,
@@ -249,6 +270,7 @@
     f.names = words.slice(words[i] === "--" ? i + 1 : i);
     return f;
   }
+  IG.readOptions = readOptions;
   /** Does this line start with a program that waits for what is typed? {name, echo, one (one line is enough), prompt} */
   function waitsForInput(ast) {
     let n = ast;
@@ -302,6 +324,10 @@
       this.job = null; // the job that this (sub)shell works for
       this.waited = {}; // process id → exit code of jobs that have ended
       this.deadline = Infinity; // set by `timeout`
+      this.pipeCodes = ["0"]; // $PIPESTATUS
+      this.lastWord = ""; // $_
+      this.testIo = null; // of the [ ] that is asked now, for -t
+      this.depth = 0; // $BASH_SUBSHELL
       this.chunks = [];
       this.interp = new B.Interp(this);
       this.started = world.now();
@@ -342,13 +368,20 @@
       this.exported = s.exported;
       this.readonly = s.readonly;
       this.arrays = s.arrays;
+      this.attrs = s.attrs;
+      this.traps = s.traps;
+      this.heldTraps = s.heldTraps;
+      this.calls = s.calls;
+      this.where = s.where;
       this.funcs = s.funcs;
+      this.exportedFuncs = s.exportedFuncs;
       this.completions = s.completions;
       this.aliases = s.aliases;
       this.opts = s.opts;
       this.posStack = s.posStack;
       this.localStack = s.localStack;
       this.dirStack = s.dirStack;
+      this.umask = s.umask;
       this.lastCode = s.lastCode;
       this.euid = s.euid;
       this.homeOverride = s.homeOverride;
@@ -454,17 +487,25 @@
       if (inside && inside.system.applets && shell !== "bash") return "ash";
       return shell === "sh" && this.host.os !== "rhel" ? "dash" : "bash";
     }
-    // a message of bash in the words of the shell that runs
+    // a message of bash in the words of the shell that runs. In a script it says which line went wrong.
     inWords(text) {
       const kind = this.shellKind;
-      if (kind === "bash") return text;
+      const { where } = this;
+      const line = where && this.interp.now();
+      if (kind === "bash") return where ? text.replace(/^bash: /gm, () => `${where}: line ${line}: `) : text;
       return text
         .replace(
           /^bash: cd: (.*): ((?:No such|Not a|Permission).*)$/gm,
           `bash: cd: can't cd to $1${kind === "ash" ? ": $2" : ""}`,
         )
         .replace(/^bash: (.*): command not found$/gm, "bash: $1: not found")
-        .replace(/^bash: /gm, kind === "dash" ? "sh: 1: " : "sh: ");
+        .replace(/^bash: /gm, () =>
+          kind === "dash"
+            ? `${where || "sh"}: ${line || 1}: `
+            : where && where !== "sh"
+              ? `${where}: line ${line}: `
+              : "sh: ",
+        );
     }
     prompt() {
       if (this.repl) return this.repl.prompt();
@@ -512,17 +553,24 @@
     /* ---------------- variables */
     special(name) {
       const f = this.frame;
+      if (name in this.attrs && this.attrs[name].includes("n")) {
+        const to = this.real(name);
+        const m = /^(\w+)\[(.*)\]$/s.exec(to);
+        if (to !== name) return m ? this.interp.element(m[1], m[2]) : this.special(to);
+      }
       switch (name) {
         case "?":
           return String(this.lastCode);
         case "$":
           return String(4242 + this.stack.length);
+        case "_":
+          return this.lastWord;
         case "#":
           return String(this.positional().length);
         case "0":
           return /** @type {any} */ (this).scriptName || f.shell || (f.inside ? "bash" : "-bash");
         case "-":
-          return "himBHs";
+          return this.flags();
         case "RANDOM":
           return String(Math.floor(IG.util.random() * 32768));
         case "SECONDS":
@@ -551,29 +599,217 @@
         case "PPID":
           return "4211";
         case "BASHPID":
-          return String(4242 + this.stack.length);
+          return String(4242 + this.stack.length + this.depth);
+        case "BASH_SUBSHELL":
+          return String(this.depth);
         case "LINENO":
-          return "1";
+          return String(this.interp.now());
+        case "BASH_COMMAND":
+          return this.interp.shownCommand();
+        case "EPOCHSECONDS":
+          return String(Math.floor(this.world.now() / 1000));
+        case "EPOCHREALTIME":
+          return (this.world.now() / 1000).toFixed(6);
+        case "FUNCNAME":
+        case "BASH_SOURCE":
+        case "BASH_LINENO":
+        case "PIPESTATUS":
+        case "DIRSTACK":
+        case "GROUPS":
+        case "BASH_VERSINFO":
+          return this.arrayGet(name)[0];
+        case "COLUMNS":
+          if (this.interactive && !(name in this.vars)) return String(this.columns);
       }
       if (/^\d+$/.test(name)) return this.positional()[Number(name) - 1];
-      if (name in this.arrays) return this.arrays[name][0];
+      if (name in this.arrays) {
+        const arr = this.arrays[name];
+        return arr instanceof Map ? arr.get("0") : arr[0];
+      }
       return this.vars[name];
+    }
+    /** $-: the options of set as letters. */
+    flags() {
+      const on = (o) => !!this.opts[o];
+      const i = this.interactive;
+      const letters = [
+        ["a", on("allexport")],
+        ["b", on("notify")],
+        ["e", on("errexit")],
+        ["f", on("noglob")],
+        ["h", true],
+        ["i", i],
+        ["m", i || on("monitor")],
+        ["n", on("noexec")],
+        ["u", on("nounset")],
+        ["v", on("verbose")],
+        ["x", on("xtrace")],
+        ["B", true],
+        ["C", on("noclobber")],
+        ["E", on("errtrace")],
+        ["H", i],
+        ["T", on("functrace")],
+        ["s", i],
+      ];
+      return letters.map(([c, yes]) => (yes ? c : "")).join("");
     }
     getVar(n) {
       return this.special(n);
     }
-    setVar(n, v) {
-      if (this.readonly.has(n)) throw new Error(`${n}: readonly variable`);
+    /** The variable that a reference (declare -n) stands for. */
+    real(n) {
+      for (let k = 0; k < 10 && n in this.attrs && this.attrs[n].includes("n") && this.vars[n]; k++) n = this.vars[n];
+      return n;
+    }
+    setVar(name, v) {
+      const n = this.real(name);
+      if (n.includes("[")) {
+        this.interp.assign({ ...B.assignment(`${n}=`), value: String(v) });
+        return;
+      }
+      if (this.readonly.has(n)) throw new B.Fault(`${n}: readonly variable`);
       if (n === "HOME") this.homeOverride = true;
-      delete this.arrays[n];
+      if (n === "OPTIND") this.optAt = null;
+      if (n === "SECONDS") this.started = this.world.now() - (Number(v) || 0) * 1000;
+      const arr = this.arrays[n];
+      if (arr) {
+        // a=x for an array is a[0]=x
+        const next = arr instanceof Map ? new Map(arr) : arr.slice();
+        if (next instanceof Map) next.set("0", String(v));
+        else next[0] = String(v);
+        this.arrays[n] = next;
+        return;
+      }
+      if (this.attrs[n] === "") delete this.attrs[n];
       this.vars[n] = String(v);
+      if (this.opts.allexport) this.exported.add(n);
     }
-    arrayGet(n) {
-      return this.arrays[n] || (this.vars[n] !== undefined ? [this.vars[n]] : []);
+    /** The array with this name (never changed in place: a copy is set with arraySet). A plain value is its number 0. */
+    arrayGet(name) {
+      const n = this.real(name);
+      switch (n) {
+        case "PIPESTATUS":
+          return this.pipeCodes;
+        case "FUNCNAME":
+          return this.calls.some((c) => c.name !== "source")
+            ? [...this.calls.map((c) => c.name).reverse(), "main"]
+            : [];
+        case "BASH_SOURCE":
+          return this.where
+            ? [...this.calls.map((c) => c.file || c.from).reverse(), this.scriptName || this.where]
+            : [];
+        case "BASH_LINENO":
+          return [...this.calls.map((c) => String(c.line)).reverse(), "0"];
+        case "DIRSTACK":
+          return [this.cwd, ...this.dirStack];
+        case "GROUPS":
+          return this.host.groupsOf ? this.host.groupsOf(this.user).map((g) => String(g.gid ?? g)) : ["1000"];
+        case "BASH_VERSINFO":
+          return ["5", "1", "16", "1", "release", "x86_64-pc-linux-gnu"];
+      }
+      if (this.arrays[n]) return this.arrays[n];
+      const one = this.special(n);
+      return one !== undefined ? [one] : [];
     }
-    arraySet(n, vals) {
-      this.arrays[n] = vals.slice();
+    arraySet(name, vals) {
+      const n = this.real(name);
+      if (this.readonly.has(n)) throw new B.Fault(`${n}: readonly variable`);
+      this.arrays[n] = vals instanceof Map ? vals : vals.slice();
       delete this.vars[n];
+    }
+    /* A variable with all that belongs to it: kept before a command or a function gives the name another value. */
+    keep(n) {
+      return { v: this.vars[n], a: this.arrays[n], t: this.attrs[n], x: this.exported.has(n), r: this.readonly.has(n) };
+    }
+    restore(n, { v, a, t, x, r }) {
+      this.forget(n);
+      if (v !== undefined) this.vars[n] = v;
+      if (a) this.arrays[n] = a;
+      if (t !== undefined) this.attrs[n] = t;
+      if (x) this.exported.add(n);
+      if (r) this.readonly.add(n);
+    }
+    forget(n) {
+      delete this.vars[n];
+      delete this.arrays[n];
+      delete this.attrs[n];
+      this.exported.delete(n);
+      this.readonly.delete(n);
+    }
+    /** The attributes of a variable as declare -p lists them. */
+    attrsOf(n) {
+      const own = this.attrs[n] || "";
+      const arr = this.arrays[n];
+      const has = {
+        a: arr ? !(arr instanceof Map) : own.includes("a"),
+        A: arr ? arr instanceof Map : own.includes("A"),
+        r: this.readonly.has(n),
+        x: this.exported.has(n),
+      };
+      return [..."aAinrxlu"].filter((c) => (c in has ? has[c] : own.includes(c))).join("");
+    }
+    /** declare -a a=([0]="x"): the line of `declare -p`; "" for a name that nobody has declared. */
+    declared(n) {
+      const flags = this.attrsOf(n);
+      const arr = this.arrays[n];
+      const v = this.attrs[n] && this.attrs[n].includes("n") ? this.vars[n] : this.special(n);
+      if (!arr && v === undefined && !(n in this.attrs) && !flags) return "";
+      const value = arr ? (B.valuesOf(arr).length || !(n in this.attrs) ? "=" + B.listed(arr) : "=()") : v === undefined ? "" : "=" + B.inQuotes(v); // prettier-ignore
+      return `declare -${flags || "-"} ${n}${value}`;
+    }
+    /** a='x y': the line of `set`. */
+    setLine(n) {
+      const arr = this.arrays[n];
+      if (arr) return `${n}=${B.listed(arr)}\n`;
+      const v = this.vars[n];
+      return v === undefined ? "" : `${n}=${v === "" ? "" : B.shellWord(v)}\n`;
+    }
+    /** What `trap -p` shows: in $( ) the traps of the shell around it, until one is set here. */
+    shownTraps() {
+      return this.heldTraps || this.traps;
+    }
+    ownTraps() {
+      this.heldTraps = null;
+    }
+    /** ~1, ~-0: a directory of the stack of pushd. */
+    stackAt(word) {
+      const all = [this.cwd, ...this.dirStack];
+      const n = Number(word.replace(/^[-+]/, ""));
+      return all[word[0] === "-" ? all.length - 1 - n : n];
+    }
+    /** A line as this shell reads it. */
+    parse(text) {
+      return B.parse(text, { extglob: !!this.opts.extglob });
+    }
+    /** ${x@P}: a text with \\u, \\h, \\w as in PS1. */
+    promptText(text) {
+      const f = this.frame;
+      const home = this.home(f.user);
+      const dir =
+        f.cwd === home ? "~" : f.cwd.startsWith(home + "/") && home !== "/" ? "~" + f.cwd.slice(home.length) : f.cwd;
+      const said = {
+        "u": f.user,
+        "h": this.host.name.split(".")[0],
+        "H": this.host.name,
+        "w": dir,
+        "W": dir === "~" ? "~" : VFS.base(f.cwd),
+        "$": this.root ? "#" : "$",
+        "s": this.scriptName || "bash",
+        "n": "\n",
+        "r": "\r",
+        "e": "\x1b",
+        "a": "\x07",
+        "t": IG.strftime("%H:%M:%S", this.world.now()),
+        "A": IG.strftime("%H:%M", this.world.now()),
+        "d": IG.strftime("%a %b %d", this.world.now()),
+        "v": "5.1",
+        "V": "5.1.16",
+        "j": String(this.jobs.length),
+        "[": "",
+        "]": "",
+        "\\": "\\",
+      };
+      return this.interp.expandText(text.replace(/\\([a-zA-Z$[\]\\])/g, (m, c) => said[c] ?? m));
     }
     positional() {
       return this.posStack[this.posStack.length - 1];
@@ -581,7 +817,7 @@
     envObj() {
       const e = {};
       for (const k of this.exported) {
-        const v = this.special(k);
+        const v = this.arrays[k] ? undefined : this.special(k); // an array is not handed on
         if (v !== undefined) e[k] = v;
       }
       if (this.inside) {
@@ -613,6 +849,7 @@
       } else if (step !== Infinity) {
         IG.clock.offset += Math.min(step, 3600e3); // the missions' world is not made for more than an hour at once
         this.world.reconcile();
+        if (!this.interactive) this.tellJobs();
       }
       if (ms > left) throw new B.Flow("timeout");
     }
@@ -638,6 +875,11 @@
         return;
       }
       if (sink.null) return;
+      if (sink.late && sink.late.ms > 0) {
+        const { late: job, buf } = sink;
+        job.later.push({ at: job.started + job.ms, text, stream: "out", sink: { buf } });
+        return;
+      }
       if (sink.buf) {
         sink.buf.text += text;
         if (sink.buf.text.length > 2e6) throw new B.Flow("abort", 0, 1);
@@ -659,7 +901,11 @@
     writeErr(text) {
       this.say(text, "err");
     }
-    openFile(target, append) {
+    /** The umask. */
+    mask() {
+      return this.umask ?? (this.user === "root" ? 0o022 : 0o002);
+    }
+    openFile(target, append, overwrite = true) {
       if (target === "/dev/null") return { null: true };
       if (target === "/dev/stdout" || target === "/dev/tty") return { term: "out" };
       if (target === "/dev/stderr") return { term: "err" };
@@ -668,17 +914,16 @@
       const why = (text) => {
         const kind = this.shellKind;
         if (kind === "bash") return { error: `bash: ${target}: ${text}\n` };
-        if (kind === "ash")
-          return { error: `sh: can't create ${target}: ${text.replace(/^No such file.*/, "nonexistent directory")}\n` };
-        return {
-          error: `sh: 1: cannot create ${target}: ${text.replace(/^No such file.*/, "Directory nonexistent")}\n`,
-        };
+        const lost = kind === "ash" ? "nonexistent directory" : "Directory nonexistent";
+        const cannot = kind === "ash" ? "can't" : "cannot";
+        return { error: `bash: ${cannot} create ${target}: ${text.replace(/^No such file.*/, lost)}\n` };
       };
       if (fs.isDir(p)) return why("Is a directory");
       const real = fs.real(p) || p;
       if (real === "/dev/stdout" || /^\/proc\/self\/fd\/1$/.test(real)) return { term: "out" };
       if (real === "/dev/stderr" || /^\/proc\/self\/fd\/2$/.test(real)) return { term: "err" };
       if (!fs.isDir(VFS.parent(real))) return why("No such file or directory");
+      if (!overwrite && !append && (fs.node(real) || {}).type === "f") return why("cannot overwrite existing file");
       const attrs = (fs.lnode(real) || {}).attrs || "";
       if (/i/.test(attrs) || (/a/.test(attrs) && !append)) return why("Operation not permitted"); // chattr +i / +a
       if (!this.canWrite(real)) return why(this.refusal(real));
@@ -686,7 +931,9 @@
         fs.write(
           real,
           "",
-          fs.exists(real) ? {} : { owner: this.user, group: this.host.primaryGroup(this.user), mode: 0o664 & ~0o002 },
+          fs.exists(real)
+            ? {}
+            : { owner: this.user, group: this.host.primaryGroup(this.user), mode: 0o666 & ~this.mask() },
         );
       return { file: real, fs };
     }
@@ -729,11 +976,11 @@
       let src = h.line;
       let ast;
       try {
-        ast = B.parse(src);
+        ast = this.parse(src);
       } catch (e) {
         const [, end] = (ended && /<<-?\s*(['"]?)(\w+)\1/.exec(src) && /<<-?\s*['"]?(\w+)/.exec(src)) || [];
         try {
-          if (end) ast = B.parse((src += `\n${end}`));
+          if (end) ast = this.parse((src += `\n${end}`));
         } catch (again) {
           ast = null;
         }
@@ -750,7 +997,8 @@
           return { incomplete: true, out: "", code: 0, chunks: [] };
         } else {
           this.pushHistory(src);
-          this.chunks.push({ text: this.inWords(`bash: ${e.message}\n`), stream: "err" });
+          const text = [e.before, e.message].filter(Boolean).map((x) => `bash: ${x}\n`).join(""); // prettier-ignore
+          this.chunks.push({ text: this.inWords(text), stream: "err" });
           return this.finish(prev, 2);
         }
       }
@@ -760,7 +1008,7 @@
     /** Does this command go on in the next line (an open quote, a here-document, `for … do`)? */
     unfinished(text) {
       try {
-        B.parse(text);
+        this.parse(text);
       } catch (e) {
         return e instanceof B.Incomplete;
       }
@@ -789,7 +1037,7 @@
     /* A program that reads what is typed (cat > memo.txt): it runs when that has ended. */
     reader(ast, /** @type {any} */ { name, prompt, one, echo }, rest = null) {
       let text = "";
-      const shown = prompt ? this.interp.expand(prompt).join(" ") : ""; // read -p "Delete $file? " answer
+      const shown = prompt ? this.interp.text(prompt) : ""; // read -p "Delete $file? " answer
       const run = () => {
         this.repl = null;
         // cat has shown every line when it was typed
@@ -814,24 +1062,25 @@
         stop: () => ({ done: true, code: 130 }),
       };
     }
+    tellStopped() {
+      const text = IG.t("ℹ 実行ステップ数か出力量の上限に達したため中断しました（無限ループの可能性）。\n");
+      this.chunks.push({ text, stream: "err" });
+    }
     /** Runs a parsed line. Returns its exit code. */
     play(ast, stdin) {
       let code;
       const old = this.jobs.slice();
       this.interp.steps = 0;
       try {
-        code = this.interp.run(ast, { stdin, fd: { 1: { term: "out" }, 2: { term: "err" } } });
+        code = this.interp.lines(ast, { stdin, fd: { 1: { term: "out" }, 2: { term: "err" } } });
       } catch (e) {
         if (e instanceof B.Flow) {
           if (e.kind === "exit") {
-            code = e.code;
+            code = this.interp.atExit({ stdin: B.mkIn(""), fd: { 1: { term: "out" }, 2: { term: "err" } } }, e.code);
             this.logoutFrame(code);
           } else if (e.kind === "abort") {
-            this.chunks.push({
-              text: IG.t("ℹ 実行ステップ数か出力量の上限に達したため中断しました（無限ループの可能性）。\n"),
-              stream: "err",
-            });
-            code = 130;
+            if (!e.told) this.tellStopped();
+            code = e.told ? e.code : 130;
           } else if (e.kind === "return") code = e.code;
           else code = 0;
         } else {
@@ -889,7 +1138,9 @@
           i + 1 >= line.length ||
           /[\s=(]/.test(line[i + 1]) ||
           line[i - 1] === "\\" ||
-          line[i - 1] === "["
+          line[i - 1] === "[" ||
+          line[i - 1] === "$" || // $!
+          (line[i - 1] === "{" && line[i - 2] === "$") // ${!name}
         ) {
           out += c;
           continue;
@@ -953,21 +1204,35 @@
       const s = Object.create(Shell.prototype);
       Object.assign(s, this);
       s.stack = this.stack.map((f) => Object.assign({}, f));
-      s.vars = child
-        ? Object.fromEntries([...this.exported].filter((k) => k in this.vars).map((k) => [k, this.vars[k]]))
-        : Object.assign({}, this.vars);
+      const given = (names, from) => Object.fromEntries([...names].filter((k) => k in from).map((k) => [k, from[k]]));
+      s.vars = child ? table(PRESET, given(this.exported, this.vars)) : table(this.vars);
       s.exported = new Set(this.exported);
-      s.arrays = child ? {} : Object.assign({}, this.arrays);
-      s.funcs = child ? {} : Object.assign({}, this.funcs);
-      s.aliases = child ? {} : Object.assign({}, this.aliases);
-      s.opts = child ? {} : Object.assign({}, this.opts);
+      s.readonly = new Set(child ? [] : this.readonly);
+      s.arrays = table(child ? {} : this.arrays);
+      s.attrs = table(child ? {} : this.attrs);
+      s.funcs = table(child ? given(this.exportedFuncs, this.funcs) : this.funcs);
+      s.exportedFuncs = new Set(this.exportedFuncs);
+      s.aliases = table(child ? {} : this.aliases);
+      s.opts = table(child ? {} : this.opts);
+      // only signals that are ignored stay so; ERR and DEBUG with set -E and set -T
+      const kept = Object.entries(this.traps).filter(
+        ([k, v]) => v === "" || (!child && ((k === "ERR" && this.opts.errtrace) || (/^(DEBUG|RETURN)$/.test(k) && this.opts.functrace))), // prettier-ignore
+      );
+      s.traps = table(Object.fromEntries(kept));
+      s.heldTraps = child ? null : table(this.shownTraps());
+      s.calls = child ? [] : this.calls.slice();
+      s.depth = child ? 0 : this.depth + 1;
+      if (child)
+        Object.assign(s, { lastCode: 0, pipeCodes: ["0"], traced: 1, lastWord: "", optAt: null, readonlyFuncs: null });
       s.posStack = [this.positional().slice()];
-      s.localStack = [];
+      s.localStack = child ? [] : this.localStack.map((o) => table(o));
+      s.dirStack = child ? [] : this.dirStack.slice();
       s.jobs = [];
       s.interactive = false;
       s.parentShell = this;
       s.interp = new B.Interp(s);
       s.interp.steps = this.interp.steps;
+      s.interp.inTrap = this.interp.inTrap;
       Object.defineProperty(s, "chunks", {
         get: () => this.chunks,
         set: (v) => {
@@ -1022,9 +1287,23 @@
       due.sort((a, b) => a.at - b.at);
       for (const x of due) {
         if (x.job) this.waited[x.job.pid] = x.job.result; // `wait` may still ask for it
-        if (x.text) this.say(x.text, x.stream);
+        this.sayLater(x);
       }
       this.jobs = this.jobs.filter((j) => !due.some((x) => x.job === j));
+    }
+    sayLater({ text, stream, sink }) {
+      if (sink) this.sinkWrite(sink, text);
+      else if (text) this.say(text, stream);
+    }
+    /** What the jobs of a script have printed until now, or (Infinity) all that they still print when it is over. */
+    tellJobs(until = this.time()) {
+      const due = [];
+      for (const j of this.jobs) {
+        if (j.shell !== this) continue;
+        due.push(...j.later.filter((x) => x.at <= until));
+        j.later = j.later.filter((x) => x.at > until);
+      }
+      for (const x of due.sort((a, b) => a.at - b.at)) this.sayLater(x);
     }
 
     /* ---------------- one command for another program (xargs, find -exec, watch) */
@@ -1060,6 +1339,7 @@
     invoke(argv, io) {
       const [name, ...args] = argv;
       if (name === undefined) return 0;
+      this.lastWord = argv[argv.length - 1];
       if (this.funcs[name] && !name.includes("/")) return this.callFunc(name, args, io);
       if (BUILTINS[name]) return BUILTINS[name](args, io, this);
       const served = this.inside ? IG.servers.run(this, argv, io) : null;
@@ -1184,14 +1464,17 @@
     }
     notFound(name, io) {
       const h = this.host;
+      const handler = this.funcs.command_not_found_handle;
+      if (handler) return this.callFunc("command_not_found_handle", [name], io);
       if (this.inside) {
         const hint = h.missing(name);
-        this.writeTo(io, 2, this.inWords(`bash: ${name}: command not found\n`) + (hint ? `ℹ ${hint}\n` : ""));
+        this.writeTo(io, 2, this.inWords(`bash: ${B.shown(name)}: command not found\n`) + (hint ? `ℹ ${hint}\n` : ""));
         return 127;
       }
       const pkg = IG.linux.packageOf(name, h.os);
-      if (h.os === "rhel") {
-        this.writeTo(io, 2, `bash: ${name}: command not found\n`);
+      // the help of Ubuntu ("can be installed with") is only for somebody who types
+      if (h.os === "rhel" || this.where) {
+        this.writeTo(io, 2, this.inWords(`bash: ${B.shown(name)}: command not found\n`));
         return 127;
       }
       if (pkg) {
@@ -1280,9 +1563,11 @@
         this.writeTo(
           io,
           2,
-          seen
-            ? `bash: ${shown}: ${seen}: bad interpreter: No such file or directory\n`
-            : `bash: ${shown}: cannot execute: required file not found\n`,
+          this.inWords(
+            seen
+              ? `bash: ${shown}: ${seen}: bad interpreter: No such file or directory\n`
+              : `bash: ${shown}: cannot execute: required file not found\n`,
+          ),
         );
         return seen ? 126 : 127;
       }
@@ -1338,51 +1623,99 @@
         );
         return 126;
       }
-      let ast;
-      try {
-        ast = B.parse(text);
-      } catch (e) {
-        const msg = e instanceof B.Incomplete ? "syntax error: unexpected end of file" : e.message;
-        this.writeTo(io, 2, `${argv[0]}: line ${text.split("\n").length}: ${msg}\n`);
-        return 2;
+      const { ast, fault } = B.parseScript(text, argv[0], { extglob: opt.source && this.opts.extglob });
+      if (opt.noexec) {
+        if (fault) this.writeTo(io, 2, fault);
+        return fault ? 2 : 0;
       }
-      if (opt.noexec) return 0;
       const sub = opt.source ? this : this.subshell(true);
-      const prevName = sub.scriptName;
-      sub.scriptName = argv[0];
-      sub.posStack.push(argv.slice(1));
-      if (opt.xtrace) sub.opts.xtrace = true;
+      const it = sub.interp;
+      const kept = { scriptName: sub.scriptName, where: sub.where };
+      const { line, base, read } = it;
+      sub.where = argv[0];
+      it.base = 0;
+      it.read = { lines: text.replace(/\n$/, "").split("\n"), shown: 0 };
+      const args = argv.slice(1);
+      const own = !opt.source || args.length > 0; // `. lib.sh` alone keeps $1
+      if (own) sub.posStack.push(args);
+      if (opt.source) sub.calls.push({ name: "source", line, from: kept.where || "bash", file: argv[0] });
+      else {
+        sub.scriptName = argv[0];
+        sub.interactive = false;
+        Object.assign(sub.opts, opt.set);
+      }
+      /** What was wrong in the text is said when the commands before it have run. */
+      const last = () => {
+        if (!fault) return null;
+        this.writeTo(io, 2, sub.inFile(fault));
+        return 2;
+      };
       try {
-        return sub.interp.run(ast, io);
+        if (!opt.source) return it.whole(ast, io, last);
+        const code = it.lines(ast, io);
+        return last() ?? code;
       } catch (e) {
-        if (e instanceof B.Flow && (e.kind === "exit" || e.kind === "return")) return e.code;
-        throw e;
+        if (!(e instanceof B.Flow) || !(e.kind === "return" || (e.kind === "exit" && !opt.source))) throw e;
+        return e.code;
       } finally {
-        sub.posStack.pop();
-        sub.scriptName = prevName;
+        if (opt.source) sub.calls.pop();
+        if (own) sub.posStack.pop();
+        Object.assign(sub, kept);
+        Object.assign(it, { line, base, read });
         if (!opt.source) this.lastCode = sub.lastCode;
       }
     }
+    /** Another shell says that a script is wrong: `sh: 2: Syntax error: "(" unexpected` */
+    inFile(text) {
+      const kind = this.shellKind;
+      return kind === "dash" ? text.replace(/^(.*?): line (\d+): syntax error near unexpected token `(.*)'\n.*\n/gm, "$1: $2: Syntax error: \"$3\" unexpected\n").replace(/^(.*?): line (\d+): syntax error: unexpected end of file/gm, "$1: $2: Syntax error: end of file unexpected") : text; // prettier-ignore
+    }
+    /** A function that calls itself without an end: bash would be killed when its memory is full. */
+    tooDeep(name, io) {
+      this.writeTo(io, 2, IG.t("ℹ 関数 {0} が自分を呼び続けたため、中断しました。\n", { 0: name }));
+      throw Object.assign(new B.Flow("abort", 0, 139), { told: true });
+    }
     callFunc(name, args, io) {
+      const it = this.interp;
+      const body = this.funcs[name];
+      const kept = { line: it.line, base: it.base, loops: it.loops };
+      const { where } = this;
+      if (this.calls.length >= 400) this.tooDeep(name, io);
+      const all = this.opts.functrace;
+      const held = { DEBUG: all, RETURN: all, ERR: this.opts.errtrace };
+      const traps = Object.entries(held).filter(([k, stays]) => !stays && this.traps[k] !== undefined);
+      const outer = traps.map(([k]) => [k, this.traps[k]]);
+      for (const [k] of outer) delete this.traps[k];
       this.posStack.push(args);
-      this.localStack.push({});
+      this.localStack.push(table());
+      this.calls.push({ name, line: it.now(), from: where || "main", file: body.from });
+      Object.assign(it, { base: 0, loops: 0 });
+      if (body.from) this.where = body.from;
+      let code;
       try {
-        return this.interp.exec(this.funcs[name], io);
-      } catch (e) {
-        if (e instanceof B.Flow && e.kind === "return") return e.code;
-        throw e;
+        if (all) it.trapped("DEBUG", io, this.lastCode);
+        try {
+          code = it.exec(body, io);
+        } catch (e) {
+          // the browser's own limit; the message needs some room below it
+          if (e instanceof RangeError && this.calls.length < 50) this.tooDeep(name, io);
+          if (!(e instanceof B.Flow) || e.kind !== "return") throw e;
+          code = e.code;
+        }
+        it.trapped("RETURN", io, code);
+        return code;
       } finally {
         this.posStack.pop();
-        const locals = this.localStack.pop();
-        for (const [k, v] of Object.entries(locals)) {
-          if (v === undefined) delete this.vars[k];
-          else this.vars[k] = v;
-        }
+        this.calls.pop();
+        this.where = where;
+        Object.assign(it, kept);
+        for (const [k, was] of Object.entries(this.localStack.pop())) this.restore(k, was);
+        for (const [k, was] of outer) if (this.traps[k] === undefined) this.traps[k] = was;
       }
     }
 
     /* ---------------- tests ([ ], [[ ]]) */
-    unaryTest(op, a) {
+    unaryTest(op, a, io = this.testIo) {
       const fs = this.vfs();
       const p = this.resolve(a);
       const n = fs.node(p);
@@ -1416,13 +1749,22 @@
         case "-S":
           return false;
         case "-t":
-          return a === "0" || a === "1";
+          return a === "0" ? !!io && !!io.stdin && !!io.stdin.tty : !!io && !!(io.fd[a] || {}).term;
         case "-O":
           return !!n && n.owner === this.user;
         case "-G":
           return !!n && this.host.inGroup(this.user, n.group);
-        case "-v":
-          return this.special(a) !== undefined;
+        case "-v": {
+          const m = /^([A-Za-z_]\w*)\[(.*)\]$/s.exec(a);
+          if (m && /^[@*]$/.test(m[2])) return B.valuesOf(this.arrayGet(m[1])).length > 0;
+          return (m ? this.interp.element(m[1], m[2]) : this.special(a)) !== undefined;
+        }
+        case "-R":
+          return (this.attrs[a] || "").includes("n");
+        case "-o":
+          return !!this.opts[a];
+        case "-N":
+          return !!n && n.type === "f" && n.mtime > (n.atime ?? 0);
         case "-k":
           return !!n && !!(n.mode & 0o1000);
         case "-u":
@@ -1472,68 +1814,74 @@
       }
       throw new Error(`${op}: binary operator expected`);
     }
-    // POSIX test / [ evaluation
+    /** test and [: what they take depends on the number of words, as POSIX says. */
     test(args) {
+      const binary = (w) => /^(=|==|!=|<|>|-(eq|ne|lt|le|gt|ge|nt|ot|ef))$/.test(w);
+      const unary = (w) => /^-[a-hknoprstuvwxzGLNORS]$/.test(w);
+      const need = (w, kind) => {
+        throw new Error(`${w}: ${kind} operator expected`);
+      };
+      const one = (w) => w !== "";
+      const two = ([a, b]) => (a === "!" ? b === "" : unary(a) ? this.unaryTest(a, b) : need(a, "unary"));
+      const three = ([a, op, b]) => {
+        if (binary(op)) return this.binaryTest(op, a, b);
+        if (op === "-a") return one(a) && one(b);
+        if (op === "-o") return one(a) || one(b);
+        if (a === "!") return !two([op, b]);
+        if (a === "(" && b === ")") return one(op);
+        return need(op, "binary");
+      };
+      if (args.length < 2) return args.length === 1 && one(args[0]);
+      if (args.length === 2) return two(args);
+      if (args.length === 3) return three(args);
+      if (args.length === 4 && args[0] === "!") return !three(args.slice(1));
+      if (args.length === 4 && args[0] === "(" && args[3] === ")") return two(args.slice(1, 3));
       let i = 0;
-      const self = this;
-      function orE() {
-        let v = andE();
-        while (args[i] === "-o") {
-          i++;
-          v = andE() || v;
-        }
-        return v;
-      }
-      function andE() {
-        let v = notE();
-        while (args[i] === "-a") {
-          i++;
-          v = notE() && v;
-        }
-        return v;
-      }
-      function notE() {
+      const many = () => {
+        throw new Error("too many arguments");
+      };
+      const term = () => {
+        if (i >= args.length) throw new Error("argument expected");
         if (args[i] === "!") {
           i++;
-          return !notE();
+          return !term();
         }
-        return prim();
-      }
-      function prim() {
-        if (args[i] === "(") {
+        if (args[i] === "(" && !(i + 2 < args.length && binary(args[i + 1]))) {
           i++;
-          const v = orE();
-          if (args[i] !== ")") throw new Error("`)' expected");
+          const v = or();
+          if (args[i] === undefined) throw new Error("`)' expected");
+          if (args[i] !== ")") throw new Error(`\`)' expected, found ${args[i]}`);
           i++;
           return v;
         }
-        const a = args[i];
-        if (a === undefined) return false;
-        if (
-          /^-[a-zA-Z]$/.test(a) &&
-          i + 1 < args.length &&
-          !["=", "!=", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef", "<", ">", "=="].includes(
-            args[i + 1],
-          )
-        ) {
-          i += 2;
-          return self.unaryTest(a, args[i - 1]);
-        }
-        if (
-          i + 2 <= args.length - 1 &&
-          ["=", "==", "!=", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef", "<", ">"].includes(
-            args[i + 1],
-          )
-        ) {
+        if (i + 3 <= args.length && binary(args[i + 1])) {
           i += 3;
-          return self.binaryTest(args[i - 2], a, args[i - 1]);
+          return this.binaryTest(args[i - 2], args[i - 3], args[i - 1]);
         }
-        i++;
-        return a !== "";
-      }
-      const v = orE();
-      if (i < args.length) throw new Error(`${args[i]}: unexpected operator`);
-      return v;
+        if (i + 2 <= args.length && unary(args[i])) {
+          i += 2;
+          return this.unaryTest(args[i - 2], args[i - 1]);
+        }
+        return one(args[i++]);
+      };
+      const and = () => {
+        let v = term();
+        while (args[i] === "-a") {
+          i++;
+          v = term() && v;
+        }
+        return v;
+      };
+      const or = () => {
+        let v = and();
+        while (args[i] === "-o") {
+          i++;
+          v = and() || v;
+        }
+        return v;
+      };
+      const v = or();
+      return i < args.length ? many() : v;
     }
 
     /* ---------------- completion */
@@ -1808,148 +2156,6 @@
     }
   }
 
-  /* ================================================================ printf / echo escapes */
-  const ESCAPE = /\\(0[0-7]{0,3}|[0-7]{1,3}|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|[abefnrtv\\c'"])/g;
-  // backslash escapes of echo -e, printf's format and %b. \c: nothing after it is printed (stop: no more output)
-  function escapes(s, forEcho) {
-    const cut = [...s.matchAll(ESCAPE)].find((m) => m[1] === "c");
-    const out = (cut ? s.slice(0, cut.index) : s).replace(ESCAPE, (m, e) => {
-      if (e[0] === "x") return String.fromCharCode(parseInt(e.slice(1), 16));
-      if (e[0] === "u") return String.fromCharCode(parseInt(e.slice(1), 16));
-      if (/^[0-7]/.test(e))
-        return forEcho && e[0] !== "0" ? m : String.fromCharCode(parseInt(e.replace(/^0/, "") || "0", 8));
-      return {
-        "a": "\x07",
-        "b": "\b",
-        "e": "\x1b",
-        "f": "\f",
-        "n": "\n",
-        "r": "\r",
-        "t": "\t",
-        "v": "\v",
-        "\\": "\\",
-        "'": "'",
-        '"': '"',
-      }[e];
-    });
-    return { text: out, stop: !!cut };
-  }
-  function printf(fmt, args) {
-    let out = "";
-    let ai = 0;
-    const errs = [];
-    const next = () => (ai < args.length ? args[ai++] : undefined);
-    let stopped = false; // \c in the format or in a %b argument
-    const once = () => {
-      let i = 0;
-      while (i < fmt.length) {
-        const c = fmt[i];
-        if (c === "\\") {
-          const m = fmt.slice(i).match(/^\\(0[0-7]{0,3}|[0-7]{1,3}|x[0-9a-fA-F]{1,2}|.|$)/);
-          const e = m[1] ? escapes(m[0]) : { text: "\\", stop: false }; // a lone \ at the end stays
-          out += e.text;
-          if ((stopped = e.stop)) return;
-          i += m[0].length;
-          continue;
-        }
-        if (c !== "%") {
-          out += c;
-          i++;
-          continue;
-        }
-        const m = fmt.slice(i).match(/^%([-+ 0#]*)(\*|\d+)?(?:\.(\*|\d+))?([sdiufFeEgGxXocb%q])/);
-        if (!m) {
-          out += c;
-          i++;
-          continue;
-        }
-        i += m[0].length;
-        let [, flags, width, prec, conv] = m;
-        if (conv === "%") {
-          out += "%";
-          continue;
-        }
-        if (width === "*") width = next();
-        if (prec === "*") prec = next();
-        const raw = next();
-        let v;
-        switch (conv) {
-          case "s":
-            v = raw ?? "";
-            if (prec !== undefined) v = v.slice(0, Number(prec));
-            break;
-          case "q":
-            v = raw === undefined ? "''" : /^[\w./:@-]+$/.test(raw) ? raw : "'" + raw.replace(/'/g, "'\\''") + "'";
-            break;
-          case "b": {
-            const e = escapes(raw ?? "");
-            v = e.text;
-            stopped = e.stop;
-            break;
-          }
-          case "c":
-            v = (raw ?? "").charAt(0);
-            break;
-          case "d":
-          case "i":
-          case "u": {
-            const s = raw ?? "0";
-            let n = /^'./.test(s) ? s.charCodeAt(1) : parseInt(s, /^0x/i.test(s) ? 16 : 10);
-            if (isNaN(n)) {
-              errs.push(`printf: ${s}: invalid number`);
-              n = 0;
-            }
-            v = String(Math.trunc(n));
-            if (flags.includes("+") && n >= 0) v = "+" + v;
-            else if (flags.includes(" ") && n >= 0) v = " " + v;
-            break;
-          }
-          case "x":
-          case "X":
-          case "o": {
-            const n = parseInt(raw ?? "0", 10) || 0;
-            v = n.toString(conv === "o" ? 8 : 16);
-            if (conv === "X") v = v.toUpperCase();
-            if (flags.includes("#") && n) v = (conv === "o" ? "0" : conv === "x" ? "0x" : "0X") + v;
-            break;
-          }
-          default: {
-            const n = parseFloat(raw ?? "0") || 0;
-            const p = prec === undefined ? 6 : Number(prec);
-            v =
-              conv === "f" || conv === "F"
-                ? n.toFixed(p)
-                : conv === "e" || conv === "E"
-                  ? n.toExponential(p).replace(/e([+-])(\d)$/, "e$10$2")
-                  : String(Number(n.toPrecision(p || 1)));
-            if (conv === "E" || conv === "G") v = v.toUpperCase();
-            if (flags.includes("+") && n >= 0) v = "+" + v;
-          }
-        }
-        const W = Number(width || 0);
-        if (v.length < W)
-          v = flags.includes("-")
-            ? v.padEnd(W)
-            : flags.includes("0") && /[diufFeEgGxXo]/.test(conv)
-              ? v[0] === "-"
-                ? "-" + v.slice(1).padStart(W - 1, "0")
-                : v.padStart(W, "0")
-              : v.padStart(W);
-        out += v;
-        if (stopped) return;
-      }
-    };
-    // The format is used again while arguments are left, but only if it takes some: printf '%%d' 5 prints once.
-    let used;
-    do {
-      used = ai;
-      once();
-    } while (!stopped && ai < args.length && ai > used);
-    return { out, errs };
-  }
-  IG.printfFmt = printf;
-  IG.escapes = escapes;
-
   /* ================================================================ builtins */
   const ok = (sh, io, text) => {
     sh.writeTo(io, 1, text);
@@ -1972,7 +2178,7 @@
     const last = jobs[jobs.length - 1];
     if (waiting) sh.reportJobs(jobs);
     else {
-      for (const j of jobs) for (const x of j.later.splice(0)) sh.say(x.text, x.stream);
+      for (const j of jobs) for (const x of j.later.splice(0)) sh.sayLater(x);
       sh.jobs = sh.jobs.filter((j) => !jobs.includes(j));
     }
     for (const j of jobs) sh.waited[j.pid] = j.result;
@@ -2013,6 +2219,25 @@
       }`,
       2,
     );
+  /** What bash says about a text that it cannot read: the mistake and the line with it. */
+  const mistake = (e, src) => {
+    const line = src.slice(0, e.at || 0).split("\n").length - 1;
+    const said = [e.before, e.message].filter(Boolean);
+    return e instanceof B.BashSyntax ? [...said, `\`${src.split("\n")[line]}'`] : said;
+  };
+  function leaveLoop(name, a, io, sh) {
+    const n = Number(a[0] ?? 1);
+    if (!sh.interp.loops)
+      return er(sh, io, `bash: ${name}: only meaningful in a \`for', \`while', or \`until' loop`, 0);
+    if (!Number.isInteger(n)) {
+      er(sh, io, `bash: ${name}: ${a[0]}: numeric argument required`);
+      throw new B.Flow("exit", 0, 128);
+    }
+    if (n < 1) return er(sh, io, `bash: ${name}: ${a[0]}: loop count out of range`);
+    throw new B.Flow(name, Math.min(n, sh.interp.loops));
+  }
+  const KEYWORDS =
+    "if then elif else fi for while until do done case esac function select time in { } ! [[ ]] coproc".split(" ");
   const BUILTINS = {
     "cd"(a, io, sh) {
       a = a.filter((x) => x !== "-P" && x !== "-L" && x !== "--");
@@ -2022,7 +2247,7 @@
       if (target === "-") target = sh.frame.prev;
       const p = sh.resolve(target);
       const fs = sh.vfs();
-      if (!fs.exists(p)) return er(sh, io, `bash: cd: ${a[0]}: No such file or directory`);
+      if (!fs.exists(p)) return er(sh, io, `bash: cd: ${B.shown(a[0])}: No such file or directory`);
       if (!fs.isDir(p)) return er(sh, io, `bash: cd: ${a[0]}: Not a directory`);
       const n = fs.node(p);
       if (!sh.host.traversable(sh.user, p + "/x") || !sh.host.allowed(sh.user, n, "x"))
@@ -2035,202 +2260,48 @@
     "pwd"(a, io, sh) {
       return ok(sh, io, (a.includes("-P") ? sh.vfs().real(sh.cwd) : sh.cwd) + "\n");
     },
-    "echo"(a, io, sh) {
-      let n = false,
-        e = false;
-      while (a.length && /^-[neE]+$/.test(a[0])) {
-        if (a[0].includes("n")) n = true;
-        if (a[0].includes("e")) e = true;
-        if (a[0].includes("E")) e = false;
-        a = a.slice(1);
-      }
-      let t = a.join(" ");
-      if (e) {
-        const r = escapes(t, true);
-        t = r.text;
-        if (r.stop) n = true;
-      }
-      return ok(sh, io, t + (n ? "" : "\n"));
-    },
-    "printf"(a, io, sh) {
-      if (a[0] === "-v") {
-        const r = printf(a[2] || "", a.slice(3));
-        sh.setVar(a[1], r.out);
-        return 0;
-      }
-      if (!a.length) return er(sh, io, "printf: usage: printf [-v var] format [arguments]", 2);
-      const r = printf(a[0], a.slice(1));
-      sh.writeTo(io, 1, r.out);
-      if (r.errs.length) {
-        er(sh, io, r.errs.join("\n"));
-        return 1;
-      }
-      return 0;
-    },
-    "export"(a, io, sh) {
-      if (!a.length || a[0] === "-p") {
-        return ok(
-          sh,
-          io,
-          [...sh.exported]
-            .sort()
-            .map((k) => `declare -x ${k}="${sh.special(k) ?? ""}"`)
-            .join("\n") + "\n",
-        );
-      }
-      for (const kv of a.filter((x) => x !== "-n")) {
-        const i = kv.indexOf("=");
-        const k = i > 0 ? kv.slice(0, i) : kv;
-        if (!/^[A-Za-z_]\w*$/.test(k)) {
-          er(sh, io, `bash: export: \`${kv}': not a valid identifier`);
-          continue;
-        }
-        if (i > 0) sh.setVar(k, kv.slice(i + 1));
-        if (a.includes("-n")) sh.exported.delete(k);
-        else sh.exported.add(k);
-      }
-      return 0;
-    },
-    "unset"(a, io, sh) {
-      for (const k of a.filter((x) => !/^-[fv]$/.test(x))) {
-        if (sh.readonly.has(k)) {
-          er(sh, io, `bash: unset: ${k}: cannot unset: readonly variable`);
-          continue;
-        }
-        if (a.includes("-f")) delete sh.funcs[k];
-        else {
-          delete sh.vars[k];
-          delete sh.arrays[k];
-          sh.exported.delete(k);
-          delete sh.funcs[k];
-        }
-      }
-      return 0;
-    },
-    "set"(a, io, sh) {
-      if (!a.length)
-        return ok(
-          sh,
-          io,
-          Object.keys(sh.vars)
-            .sort()
-            .map((k) => `${k}=${/[\s'"$]/.test(sh.vars[k]) ? `'${sh.vars[k]}'` : sh.vars[k]}`)
-            .join("\n") + "\n",
-        );
-      const map = { e: "errexit", x: "xtrace", u: "nounset", f: "noglob", v: "verbose" };
-      for (let i = 0; i < a.length; i++) {
-        const x = a[i];
-        if (x === "--") {
-          sh.posStack[sh.posStack.length - 1] = a.slice(i + 1);
-          break;
-        }
-        if (x === "-o" || x === "+o") {
-          const name = a[++i];
-          if (!name)
-            return ok(
-              sh,
-              io,
-              ["errexit", "nounset", "pipefail", "xtrace", "noglob"]
-                .map((o) => `${o.padEnd(15)}${sh.opts[o] ? "on" : "off"}`)
-                .join("\n") + "\n",
-            );
-          sh.opts[name] = x === "-o";
-          continue;
-        }
-        if (/^[-+][euxfv]+$/.test(x)) {
-          for (const ch of x.slice(1)) sh.opts[map[ch]] = x[0] === "-";
-          continue;
-        }
-        sh.posStack[sh.posStack.length - 1] = a.slice(i);
-        break;
-      }
-      return 0;
-    },
     "shift"(a, io, sh) {
-      const n = Number(a[0] || 1);
+      const n = Number(a[0] ?? 1);
       const p = sh.positional();
+      if (!Number.isInteger(n)) return er(sh, io, `bash: shift: ${a[0]}: numeric argument required`);
+      if (n < 0) return er(sh, io, `bash: shift: ${a[0]}: shift count out of range`);
       if (n > p.length) return 1;
       sh.posStack[sh.posStack.length - 1] = p.slice(n);
       return 0;
     },
-    "local"(a, io, sh) {
-      const scope = sh.localStack[sh.localStack.length - 1];
-      if (!scope) return er(sh, io, "bash: local: can only be used in a function");
-      for (const kv of a.filter((x) => !x.startsWith("-"))) {
-        const i = kv.indexOf("=");
-        const k = i > 0 ? kv.slice(0, i) : kv;
-        if (!(k in scope)) scope[k] = sh.vars[k];
-        sh.vars[k] = i > 0 ? kv.slice(i + 1) : "";
-      }
-      return 0;
-    },
-    "declare"(a, io, sh) {
-      const flags = a.filter((x) => /^[-+]\w+$/.test(x)).join("");
-      const rest = a.filter((x) => !/^[-+]\w+$/.test(x));
-      if (flags.includes("f") && !rest.length)
-        return ok(
-          sh,
-          io,
-          Object.keys(sh.funcs)
-            .map((f) => `${f} () \n{ ... }`)
-            .join("\n") + "\n",
-        );
-      if (!rest.length)
-        return ok(
-          sh,
-          io,
-          Object.entries(sh.vars)
-            .map(([k, v]) => `declare ${sh.exported.has(k) ? "-x" : "--"} ${k}="${v}"`)
-            .join("\n") + "\n",
-        );
-      for (const kv of rest) {
-        const i = kv.indexOf("=");
-        const k = i > 0 ? kv.slice(0, i) : kv;
-        const scope = sh.localStack[sh.localStack.length - 1];
-        if (scope && !(k in scope) && !flags.includes("g")) scope[k] = sh.vars[k];
-        if (i > 0) sh.setVar(k, flags.includes("i") ? String(sh.interp.arith(kv.slice(i + 1))) : kv.slice(i + 1));
-        else if (!(k in sh.vars) && !flags.includes("a")) sh.vars[k] = "";
-        if (flags.includes("a") && i < 0) sh.arraySet(k, []);
-        if (flags.includes("x")) sh.exported.add(k);
-        if (flags.includes("r")) sh.readonly.add(k);
-      }
-      return 0;
-    },
-    "readonly"(a, io, sh) {
-      for (const kv of a) {
-        const i = kv.indexOf("=");
-        const k = i > 0 ? kv.slice(0, i) : kv;
-        if (i > 0) sh.setVar(k, kv.slice(i + 1));
-        sh.readonly.add(k);
-      }
-      return 0;
-    },
     "return"(a, io, sh) {
-      throw new B.Flow("return", 1, a[0] !== undefined ? Number(a[0]) & 255 : sh.lastCode);
+      const wrong = a[0] !== undefined && !/^[-+]?\d+$/.test(a[0]);
+      if (!sh.calls.length)
+        return er(sh, io, "bash: return: can only `return' from a function or sourced script", sh.where ? 2 : 1);
+      if (wrong) er(sh, io, `bash: return: ${a[0]}: numeric argument required`);
+      throw new B.Flow("return", 1, wrong ? 2 : a[0] !== undefined ? Number(a[0]) & 255 : sh.lastCode);
     },
     "exit"(a, io, sh) {
-      const code = a[0] !== undefined ? Number(a[0]) & 255 : sh.lastCode;
-      throw new B.Flow("exit", 1, code);
+      const wrong = a[0] !== undefined && !/^[-+]?\d+$/.test(a[0]);
+      if (wrong) er(sh, io, `bash: exit: ${a[0]}: numeric argument required`);
+      else if (a.length > 1) return er(sh, io, "bash: exit: too many arguments");
+      throw new B.Flow("exit", 1, wrong ? 2 : a[0] !== undefined ? Number(a[0]) & 255 : sh.lastCode);
     },
     "logout"(a, io, sh) {
       return BUILTINS.exit(a, io, sh);
     },
-    "break"(a) {
-      throw new B.Flow("break", Number(a[0] || 1));
+    "break"(a, io, sh) {
+      return leaveLoop("break", a, io, sh);
     },
-    "continue"(a) {
-      throw new B.Flow("continue", Number(a[0] || 1));
+    "continue"(a, io, sh) {
+      return leaveLoop("continue", a, io, sh);
     },
     "source"(a, io, sh) {
+      if (a[0] === "--") a = a.slice(1);
       if (!a[0])
         return er(sh, io, "bash: source: filename argument required\nsource: usage: source filename [arguments]", 2);
-      const p = sh.resolve(a[0]);
       const fs = sh.vfs();
-      if (!fs.isFile(p)) return er(sh, io, `bash: ${a[0]}: No such file or directory`);
+      // a name without a / is looked for in $PATH first
+      const inPath = a[0].includes("/") ? undefined : (sh.special("PATH") || "").split(":").map((d) => `${d}/${a[0]}`).find((x) => fs.isFile(x)); // prettier-ignore
+      const p = inPath || sh.resolve(a[0]);
+      if (!fs.isFile(p)) return er(sh, io, `bash: ${B.shown(a[0])}: No such file or directory`);
       if (!sh.canRead(p)) return er(sh, io, `bash: ${a[0]}: Permission denied`);
-      let text = fs.read(p);
-      text = text.replace(/case \$- in[\s\S]*?esac\n/, ""); // interactive guard in .bashrc
-      return sh.runScript(text, [a[0], ...a.slice(1)], io, { source: true });
+      return sh.runScript(fs.read(p) || "", a, io, { source: true });
     },
     "alias"(a, io, sh) {
       if (!a.length || a[0] === "-p")
@@ -2283,35 +2354,26 @@
     },
     "type"(a, io, sh) {
       let code = 0;
-      const tflag = a.includes("-t"),
-        all = a.includes("-a");
+      const has = (c) => a.some((y) => /^-[afptP]+$/.test(y) && y.includes(c));
+      const tflag = has("t"),
+        all = has("a");
       for (const x of a.filter((y) => !y.startsWith("-"))) {
         const lines = [];
+        if (has("p") || has("P")) {
+          const w = sh.which(x);
+          if (w && (has("P") || !(sh.aliases[x] || sh.funcs[x] || BUILTINS[x]))) ok(sh, io, w.path + "\n");
+          else if (!w) code = 1;
+          continue;
+        }
         if (sh.aliases[x]) lines.push(tflag ? "alias" : `${x} is aliased to \`${sh.aliases[x]}'`);
-        if (
-          [
-            "if",
-            "then",
-            "else",
-            "fi",
-            "for",
-            "while",
-            "do",
-            "done",
-            "case",
-            "esac",
-            "function",
-            "until",
-            "[[",
-          ].includes(x)
-        )
-          lines.push(tflag ? "keyword" : `${x} is a shell keyword`);
-        if (sh.funcs[x]) lines.push(tflag ? "function" : `${x} is a function`);
+        if (KEYWORDS.includes(x)) lines.push(tflag ? "keyword" : `${x} is a shell keyword`);
+        if (sh.funcs[x])
+          lines.push(tflag ? "function" : `${x} is a function\n${B.printed(sh.funcs[x], x).replace(/\n$/, "")}`);
         if (BUILTINS[x]) lines.push(tflag ? "builtin" : `${x} is a shell builtin`);
         const w = sh.which(x);
         if (w && (!w.registered || sh.host.hasCommand(x))) lines.push(tflag ? "file" : `${x} is ${w.path}`);
         if (!lines.length) {
-          er(sh, io, `bash: type: ${x}: not found`);
+          if (!tflag) er(sh, io, `bash: type: ${x}: not found`);
           code = 1;
           continue;
         }
@@ -2327,8 +2389,12 @@
             ok(sh, io, a[0] === "-v" ? `alias ${x}='${sh.aliases[x]}'\n` : `${x} is aliased to \`${sh.aliases[x]}'\n`);
             continue;
           }
-          if (BUILTINS[x] || sh.funcs[x]) {
-            ok(sh, io, a[0] === "-v" ? x + "\n" : `${x} is a shell builtin\n`);
+          if (a[0] === "-V") {
+            code = BUILTINS.type([x], io, sh) || code;
+            continue;
+          }
+          if (KEYWORDS.includes(x) || BUILTINS[x] || sh.funcs[x]) {
+            ok(sh, io, x + "\n");
             continue;
           }
           const w = sh.which(x);
@@ -2357,6 +2423,7 @@
     },
     "test"(a, io, sh) {
       try {
+        sh.testIo = io;
         return sh.test(a) ? 0 : 1;
       } catch (e) {
         return er(sh, io, `bash: test: ${e.message}`, 2);
@@ -2365,6 +2432,7 @@
     "["(a, io, sh) {
       if (a[a.length - 1] !== "]") return er(sh, io, "bash: [: missing `]'", 2);
       try {
+        sh.testIo = io;
         return sh.test(a.slice(0, -1)) ? 0 : 1;
       } catch (e) {
         return er(sh, io, `bash: [: ${e.message}`, 2);
@@ -2379,78 +2447,28 @@
     ":"() {
       return 0;
     },
-    "read"(a, io, sh) {
-      const f = readOptions(a);
-      if (f.bad) {
-        const why = f.bad[1] ? "option requires an argument" : "invalid option";
-        const usage =
-          "read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]";
-        return er(sh, io, `bash: read: -${f.bad[0]}: ${why}\nread: usage: ${usage}`, 2);
-      }
-      const { names, p: prompt = "", a: arr = null } = f;
-      const raw = !!f.r;
-      const delim = f.d === undefined ? "\n" : f.d[0] || "\0";
-      const nchars = Number(f.n || f.N || 0);
-      const odd = names.find((n) => !/^[A-Za-z_]\w*(\[.*\])?$/.test(n));
-      if (odd) return er(sh, io, `bash: read: \`${odd}': not a valid identifier`, 1);
-      const s = io.stdin;
-      if (!s || (s.tty && s.pos >= s.data.length)) {
-        if (prompt) sh.writeTo(io, 2, prompt);
-        return er(
-          sh,
-          io,
-          IG.t(
-            '\nℹ 対話的な入力待ちは再現できません。パイプ・ヒアドキュメント・<<< で値を渡してください（例: read x <<< "value"）。',
-          ),
-        );
-      }
-      if (s.pos >= s.data.length) return 1;
-      let end = nchars ? Math.min(s.pos + nchars, s.data.length) : s.data.indexOf(delim, s.pos);
-      const eof = end < 0;
-      if (eof) end = s.data.length;
-      let line = s.data.slice(s.pos, end);
-      s.pos = end + (eof || nchars ? 0 : 1);
-      if (!raw) line = line.replace(/\\(.)/g, "$1");
-      const ifs = sh.special("IFS") ?? " \t\n";
-      if (arr) {
-        sh.arraySet(arr, line.trim().split(/\s+/).filter(Boolean));
-        return eof && !line ? 1 : 0;
-      }
-      if (!names.length) names.push("REPLY");
-      const fields =
-        names.length === 1
-          ? [ifs.includes(" ") ? line.replace(/^[ \t]+|[ \t]+$/g, "") : line]
-          : (() => {
-              const parts = [];
-              let rest = ifs.includes(" ") ? line.replace(/^[ \t]+/, "") : line;
-              const sep = new RegExp(`[${ifs.replace(/[\]\\^-]/g, "\\$&")}]${ifs.includes(" ") ? "+" : ""}`);
-              for (let k = 0; k < names.length - 1; k++) {
-                const m = rest.match(sep);
-                if (!m) {
-                  parts.push(rest);
-                  rest = "";
-                  continue;
-                }
-                parts.push(rest.slice(0, m.index));
-                rest = rest.slice(m.index + m[0].length);
-              }
-              parts.push(ifs.includes(" ") ? rest.replace(/[ \t]+$/, "") : rest);
-              return parts;
-            })();
-      names.forEach((n, k) => sh.setVar(n, fields[k] ?? ""));
-      return eof ? 1 : 0;
-    },
     "eval"(a, io, sh) {
       const src = a.join(" ");
       if (!src.trim()) return 0;
+      const it = sh.interp;
+      const { line, base } = it;
+      const { traced } = sh;
+      it.base = line - 1;
+      sh.traced = (traced || 1) + 1;
       try {
-        return sh.interp.exec(B.parse(src), io);
+        return it.exec(sh.parse(src), io);
       } catch (e) {
-        if (e instanceof B.Flow) throw e;
-        return er(sh, io, `bash: eval: ${e.message}`, 2);
+        if (e instanceof B.Flow || !(e instanceof B.Incomplete || e instanceof B.BashSyntax)) throw e;
+        for (const text of mistake(e, src)) er(sh, io, `bash: ${sh.where ? "" : "eval: line 1: "}${text}`);
+        return 2;
+      } finally {
+        Object.assign(it, { line, base });
+        sh.traced = traced;
       }
     },
     "exec"(a, io, sh) {
+      while (/^-[cl]$/.test(a[0] || "")) a = a.slice(1);
+      if (a[0] === "-a") a = a.slice(2);
       if (!a.length) return 0;
       const code = sh.invoke(a, io);
       throw new B.Flow("exit", 1, code);
@@ -2514,27 +2532,15 @@
       return 0;
     },
     "let"(a, io, sh) {
+      if (!a.length) return er(sh, io, "bash: let: expression expected");
       let v = 0;
       try {
-        for (const e of a) v = sh.interp.arith(e);
+        for (const e of a) v = sh.interp.arith(e, "let");
       } catch (e) {
-        return er(sh, io, `bash: let: ${e.message}`);
+        if (!(e instanceof B.Fault)) throw e;
+        return er(sh, io, `bash: ${e.message}`);
       }
       return v ? 0 : 1;
-    },
-    "umask"(a, io, sh) {
-      if (a[0] && /^[0-7]{3,4}$/.test(a[0])) {
-        sh.umask = parseInt(a[0], 8);
-        return 0;
-      }
-      return ok(
-        sh,
-        io,
-        (a.includes("-S") ? "u=rwx,g=rx,o=rx" : (sh.umask ?? 0o002).toString(8).padStart(4, "0")) + "\n",
-      );
-    },
-    "hash"() {
-      return 0;
     },
     "complete"(a, io, sh) {
       const specs = sh.completions;
@@ -2570,18 +2576,6 @@
       const found = sh.wordsOf(opts, start).filter((c) => c.startsWith(start));
       return found.length ? ok(sh, io, found.map((c) => (opts.P || "") + c + (opts.S || "") + "\n").join("")) : 1;
     },
-    "shopt"(a, io, sh) {
-      if (!a.length)
-        return ok(
-          sh,
-          io,
-          "autocd         \toff\ncdspell        \toff\nextglob        \ton\nglobstar       \toff\nnullglob       \toff\n",
-        );
-      return 0;
-    },
-    "trap"() {
-      return 0;
-    },
     "times"(a, io, sh) {
       return ok(sh, io, "0m0.012s 0m0.008s\n0m0.104s 0m0.061s\n");
     },
@@ -2593,23 +2587,6 @@
           "real-time non-blocking time  (microseconds, -R) unlimited\ncore file size              (blocks, -c) 0\ndata seg size               (kbytes, -d) unlimited\nscheduling priority                 (-e) 0\nfile size                   (blocks, -f) unlimited\npending signals                     (-i) 31335\nmax locked memory           (kbytes, -l) 1009212\nmax memory size             (kbytes, -m) unlimited\nopen files                          (-n) 1024\npipe size                (512 bytes, -p) 8\nPOSIX message queues         (bytes, -q) 819200\nreal-time priority                  (-r) 0\nstack size                  (kbytes, -s) 8192\ncpu time                   (seconds, -t) unlimited\nmax user processes                  (-u) 31335\nvirtual memory              (kbytes, -v) unlimited\nfile locks                          (-x) unlimited\n",
         );
       return ok(sh, io, a.includes("-n") ? "1024\n" : "unlimited\n");
-    },
-    "pushd"(a, io, sh) {
-      const prev = sh.cwd;
-      const code = BUILTINS.cd(a, { fd: { 1: { null: true }, 2: io.fd[2] } }, sh);
-      if (code) return code;
-      sh.dirStack.unshift(prev);
-      return ok(sh, io, [sh.cwd, ...sh.dirStack].join(" ") + "\n");
-    },
-    "popd"(a, io, sh) {
-      if (!sh.dirStack.length) return er(sh, io, "bash: popd: directory stack empty");
-      const d = sh.dirStack.shift();
-      sh.frame.prev = sh.frame.cwd;
-      sh.frame.cwd = d;
-      return ok(sh, io, [sh.cwd, ...sh.dirStack].join(" ") + "\n");
-    },
-    "dirs"(a, io, sh) {
-      return ok(sh, io, [sh.cwd, ...sh.dirStack].join(" ") + "\n");
     },
     "help"(a, io, sh) {
       if (a[0]) {
@@ -2630,7 +2607,6 @@
   };
   // the shells have it, so that it is there in images without procps
   BUILTINS.kill = (a, io, sh) => sh.runCommand("kill", C.kill, a, io);
-  BUILTINS.typeset = BUILTINS.declare;
   BUILTINS["."] = BUILTINS.source;
 
   /* A program in a container, as a process of its own: it runs at once while the clock of the lab stands still. The
@@ -2703,6 +2679,7 @@
     daemons.push(Object.assign(job, { ms: Infinity, log: [], pid: 61 + 24 * daemons.length }));
     return job;
   };
+  Object.setPrototypeOf(BUILTINS, null);
   Shell.BUILTINS = BUILTINS; // read by tests/run-ref.js (every command has a dictionary entry)
   IG.Shell = Shell;
   /** "Ctrl+D" for the character that the terminal sends for it; "" for a line of text. */

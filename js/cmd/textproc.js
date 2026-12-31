@@ -1543,7 +1543,7 @@
   const toStr = (v, fmt = "%.6g") => {
     if (typeof v !== "number") return v === undefined ? "" : String(v);
     if (Number.isInteger(v)) return String(v);
-    return IG.printfFmt(fmt, [String(v)]).out;
+    return IG.printfFmt(fmt, [v], { awk: true }).out;
   };
   class AwkExit {
     constructor(code) {
@@ -1883,7 +1883,8 @@
         case "sprintf":
           return IG.printfFmt(
             s(0),
-            a.slice(1).map((x) => toStr(ev(x))),
+            a.slice(1).map((x) => ev(x)),
+            { awk: true },
           ).out;
         case "tolower":
           return s(0).toLowerCase();
@@ -1976,8 +1977,8 @@
         }
         case "printf": {
           if (!s.args.length) return;
-          const vals = s.args.map((a) => toStr(ev(a)));
-          emit(IG.printfFmt(vals[0], vals.slice(1)).out, s.redir);
+          const vals = s.args.map((a) => ev(a));
+          emit(IG.printfFmt(toStr(vals[0]), vals.slice(1), { awk: true }).out, s.redir);
           return;
         }
         case "if":
@@ -3670,6 +3671,13 @@
       verbose = false,
       delim = null,
       byLine = false; // -L: n input lines per run (-n: n words)
+    // said before anything runs
+    const other = (one, two, lost) =>
+      ctx.shell.writeTo(
+        ctx.io,
+        2,
+        `xargs: warning: options ${one} and ${two} are mutually exclusive, ignoring previous ${lost} value\n`,
+      );
     // -n / -L: a whole number of at least 1 (0 would never use up the input); -P: at least 0
     const count = (flag, v) => {
       const min = flag === "P" ? 0 : 1;
@@ -3683,15 +3691,27 @@
       for (; i < argv.length; i++) {
         const a = argv[i];
         // -P (parallel runs) is checked and otherwise ignored: every run here is instant
-        if (a === "-n" || a === "-L" || a === "-P") {
-          const v = count(a[1], argv[++i]);
-          if (a !== "-P") [n, byLine] = [v, a === "-L"];
-        } else if (/^-[nLP]./.test(a)) {
-          const v = count(a[1], a.slice(2));
-          if (a[1] !== "P") [n, byLine] = [v, a[1] === "L"];
-        } else if (a === "-I") rep = argv[++i];
-        else if (/^-I./.test(a)) rep = a.slice(2);
-        else if (a === "-i") rep = "{}";
+        const long = /^--(max-args|max-lines|max-procs|replace|delimiter|arg-file)(?:=(.*))?$/.exec(a);
+        const short = { "max-args": "n", "max-lines": "L", "max-procs": "P", "replace": "I", "delimiter": "d" };
+        const flag = long ? short[long[1]] : /^-[nLPIi]/.test(a) ? a[1] : "";
+        if (/^[nLP]$/.test(flag)) {
+          const v = count(flag, long ? (long[2] ?? argv[++i]) : a.length > 2 ? a.slice(2) : argv[++i]);
+          if (flag === "P") continue;
+          // of these the last one counts
+          if (rep && (flag === "L" || v > 1)) {
+            other("--replace", flag === "L" ? "-L" : "--max-args/-n", "--replace");
+            rep = null;
+          } else if (n !== Infinity && byLine !== (flag === "L"))
+            other(byLine ? "--max-lines" : "--max-args", flag === "L" ? "-L" : "--max-args/-n", byLine ? "--max-lines" : "--max-args"); // prettier-ignore
+          [n, byLine] = [v, flag === "L"];
+        } else if (/^[Ii]$/.test(flag)) {
+          if (n !== Infinity) {
+            const name = byLine ? "--max-lines" : "--max-args";
+            other(name, "--replace/-I/-i", name);
+            [n, byLine] = [Infinity, false];
+          }
+          rep = long ? long[2] || "{}" : a.length > 2 ? a.slice(2) : flag === "i" ? "{}" : argv[++i];
+        } else if (flag === "d") delim = long[2] ?? argv[++i];
         else if (a === "-0" || a === "--null") nul = true;
         else if (a === "-r" || a === "--no-run-if-empty") noRun = true;
         else if (a === "-t" || a === "--verbose") verbose = true;

@@ -1,0 +1,3232 @@
+=== arrays 1
+declare -A cap; cap[web]=3; cap[db]=1; for k in "${!cap[@]}"; do echo "$k=${cap[$k]}"; done; echo ${#cap[@]}; declare -p cap
+---
+db=1
+web=3
+2
+declare -A cap=([db]="1" [web]="3" )
+[0]
+
+=== arrays 2
+declare -A m=([a]=1 [b]="x y" ["c d"]=3); echo "${m[b]}" "${m[c d]}"; echo "${!m[@]}"; echo "${m[@]}"; declare -p m
+---
+x y 3
+c d b a
+3 x y 1
+declare -A m=(["c d"]="3" [b]="x y" [a]="1" )
+[0]
+
+=== arrays 3
+declare -A m; m[a]=1; m[a]+=2; echo ${m[a]}; m+=([z]=9 [a]=5); echo ${#m[@]} ${m[z]} ${m[a]}; unset 'm[a]'; echo ${#m[@]}; unset m; echo "${#m[@]}"
+---
+12
+2 9 5
+1
+0
+[0]
+
+=== arrays 4
+declare -A n; for w in a b a c b a; do ((n[$w]++)); done; for k in a b c; do echo "$k ${n[$k]}"; done
+---
+a 3
+b 2
+c 1
+[0]
+
+=== arrays 5
+declare -A n; for w in a b a c b a; do n[$w]=$((${n[$w]:-0}+1)); done; for k in "${!n[@]}"; do echo "$k ${n[$k]}"; done | sort
+---
+a 3
+b 2
+c 1
+[0]
+
+=== arrays 6
+declare -A m=([x]=1); if [[ -v m[x] ]]; then echo yes; fi; [[ -v m[y] ]] || echo no; [[ -n ${m[x]} ]] && echo set; [ -z "${m[q]}" ] && echo empty; echo ${m[x]+there} ${m[q]+there}
+---
+yes
+no
+set
+empty
+there
+[0]
+
+=== arrays 7
+a=(x "y z" w); echo "${!a[@]}" "${#a[@]}" "${#a[1]}" "${a[-1]}" "${a[@]:1}" "${a[@]:0:2}"; for v in "${a[@]:1}"; do echo "[$v]"; done; declare -p a
+---
+0 1 2 3 3 w y z w x y z
+[y z]
+[w]
+declare -a a=([0]="x" [1]="y z" [2]="w")
+[0]
+
+=== arrays 8
+a=(1 2 3); a+=(4 5); a[9]=x; echo ${#a[@]} ${!a[@]}; unset 'a[1]'; echo "${a[@]}" "${!a[@]}"; declare -p a
+---
+6 0 1 2 3 4 9
+1 3 4 5 x 0 2 3 4 9
+declare -a a=([0]="1" [2]="3" [3]="4" [4]="5" [9]="x")
+[0]
+
+=== arrays 9
+a=(foo.txt bar.txt); echo "${a[@]%.txt}" "${a[@]/o/0}" "${a[@]//o/0}" "${a[@]^^}" "${a[@]#f}"
+---
+foo bar f0o.txt bar.txt f00.txt bar.txt FOO.TXT BAR.TXT oo.txt bar.txt
+[0]
+
+=== arrays 10
+x="a b"; y=$x; arr=(one two); z="${arr[@]}"; w="$*"; echo "$y|$z|$w"; IFS=,; echo "${arr[*]}"; j="${arr[*]}"; echo "$j"
+---
+a b|one two|
+one,two
+one,two
+[0]
+
+=== arrays 11
+f() { local -a l=(a b c); local x="$*" y=$1; echo "${l[1]} $x $y"; l[1]=B; echo "${l[*]}"; }; f p "q r"; echo "[${l[*]}]"
+---
+b p q r p
+a B c
+[]
+[0]
+
+=== arrays 12
+f() { local -A m=([k]=v); echo "${m[k]}"; }; f; echo "[${m[k]}]"
+---
+v
+[]
+[0]
+
+=== arrays 13
+f() { declare -A m; m[a]=1; g; }; g() { echo "${m[a]}"; }; f; echo "[${m[a]}]"
+---
+1
+[]
+[0]
+
+=== arrays 14
+readonly -a R=(a b); echo ${R[1]}; R[0]=x; echo $?
+---
+b
+x.sh: line 1: R: readonly variable
+[1]
+
+=== arrays 15
+declare -a a; a[3]=x; echo "${#a[@]}"; declare -p a; declare -i n=3+4; echo $n; n+=1; echo $n; declare -p n
+---
+1
+declare -a a=([3]="x")
+7
+8
+declare -i n="8"
+[0]
+
+=== arrays 16
+declare -r V=1; declare -x E=2; declare -p V E; declare -l low=ABC; declare -u up=abc; echo $low $up
+---
+declare -r V="1"
+declare -x E="2"
+abc ABC
+[0]
+
+=== arrays 17
+export A="x y"; B=$A; export C=$A; echo "$C"; readonly D=$A; echo "$D"; declare F=$A; echo "$F"; f(){ local g=$A; echo "$g"; }; f
+---
+x y
+x y
+x y
+x y
+[0]
+
+=== arrays 18
+mapfile -t L < <(printf 'a\nb c\nd\n'); echo ${#L[@]} "${L[1]}"; readarray -t M <<< $'1\n2'; echo "${M[@]}"; mapfile Q <<< "x"; printf '%q\n' "${Q[0]}"
+---
+3 b c
+1 2
+$'x\n'
+[0]
+
+=== arrays 19
+echo $'a\tb\n' $'\x41\u3042' $"hello" 'it'\''s'
+---
+a	b
+ Aあ hello it's
+[0]
+
+=== arrays 20
+v=hello; echo ${v:1:3} ${v: -3} ${v:(-3):2} ${v@U} ${v@Q} ${v@u} ${v^} ${v/l/L} ${v/%o/0} ${v/#h/H} ${v//l}
+---
+ell llo ll HELLO 'hello' Hello Hello heLlo hell0 Hello heo
+[0]
+
+=== arrays 21
+abc1=1; abc2=2; echo ${!abc*} ${!abc@}; p=abc1; echo ${!p}; echo ${!p:-zz}
+---
+abc1 abc2 abc1 abc2
+1
+1
+[0]
+
+=== arrays 22
+echo ${x:-"a  b"} ${x:=def} $x ${x:+alt} ${y-un} "${y:-"q r"}"
+---
+a  b def def alt un q r
+[0]
+
+=== arrays 23
+a=(3 1 2); IFS=$'\n' s=($(sort <<<"${a[*]}")); unset IFS; echo "${s[@]}"
+---
+1 2 3
+[0]
+
+=== arrays 24
+a=("$@"); echo ${#a[@]}; set -- p "q r"; a=("$@"); echo ${#a[@]} "${a[1]}"; echo "${@:2}" "${@: -1}" "${#}" "$#" "${1}"
+---
+0
+2 q r
+q r q r 2 2 p
+[0]
+
+=== arrays 25
+a=(1 2 3); for i in "${!a[@]}"; do echo "$i:${a[i]}"; done; echo $((a[0]+a[1])) $((a[2]*2)); let a[0]=9; echo ${a[0]}; ((a[1]+=5)); echo ${a[1]}
+---
+0:1
+1:2
+2:3
+3 6
+9
+7
+[0]
+
+=== arrays 26
+a=(b a c); for ((i=0;i<${#a[@]};i++)); do printf '%s ' "${a[$i]}"; done; echo; [[ " ${a[*]} " == *" a "* ]] && echo has
+---
+b a c 
+has
+[0]
+
+=== status 1
+x=$(false); echo $?; if ! out=$(ls /none 2>/dev/null); then echo failed; fi; x=$(echo a; exit 3) ; echo $? $x; y=1; echo $?
+---
+1
+failed
+3 a
+0
+[0]
+
+=== status 2
+n=0; printf 'a\nb\n' | while read l; do n=$((n+1)); done; echo $n; echo x | read v; echo "[$v]"; cd / | true; pwd | grep -c /
+---
+0
+[]
+1
+[0]
+
+=== status 3
+f=/var/log/app.log; d=/var/log; echo ${f#"$d/"} ${f##*/} ${f%/*} ${f%.*}; g="a*b"; echo "${g#"a*"}" "${g#a*}" "${g//"*"/+}"
+---
+app.log app.log /var/log /var/log/app
+b *b a+b
+[0]
+
+=== status 4
+case "*" in "*") echo star;; esac; case x in "*") echo no;; *) echo any;; esac; case 7 in [[:digit:]]) echo digit;; esac; case "ab" in a?) echo q;; esac
+---
+star
+any
+digit
+q
+[0]
+
+=== status 5
+x='a*'; [[ $x == "a*" ]] && echo 1; [[ abc == "a*" ]] || echo 2; [[ abc == a* ]] && echo 3; y='a*'; [[ abc == $y ]] && echo 4; [[ abc == "$y" ]] || echo 5
+---
+1
+2
+3
+4
+5
+[0]
+
+=== status 6
+s=2026-04-01; [[ $s =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] && echo ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} ${#BASH_REMATCH[@]}; [[ a1 =~ ^[[:alpha:]][[:digit:]]$ ]] && echo posix; r='^a.c$'; [[ abc =~ $r ]] && echo r; [[ "a.c" =~ ^"a.c"$ ]] && echo q; [[ "abc" =~ ^"a.c"$ ]] || echo nq
+---
+2026 04 4
+posix
+r
+q
+nq
+[0]
+
+=== status 7
+n=5; [[ n -gt 3 ]] && echo arith; [[ 2+3 -eq 5 ]] && echo sum; [ "$n" -gt 3 ] && echo t; [ a -gt 3 ]; echo $?; [ "" -eq 0 ]; echo $?
+---
+arith
+sum
+t
+x.sh: line 1: [: a: integer expression expected
+2
+x.sh: line 1: [: : integer expression expected
+2
+[0]
+
+=== status 8
+while getopts ":a:bc" o; do case $o in a) echo "a=$OPTARG";; b) echo b;; :) echo "need $OPTARG";; \?) echo "bad $OPTARG";; esac; done; shift $((OPTIND-1)); echo "rest: $*"
+#args -b -a 1 -x rest1 rest2
+---
+b
+a=1
+bad x
+rest: rest1 rest2
+[0]
+
+=== status 9
+while getopts "a:b" o; do echo "$o ${OPTARG-none}"; done; echo $OPTIND
+#args -z -a
+---
+x.sh: illegal option -- z
+? none
+x.sh: option requires an argument -- a
+? none
+3
+[0]
+
+=== status 10
+trap 'echo bye $?' EXIT; echo hi; false
+---
+hi
+bye 1
+[1]
+
+=== status 11
+trap 'echo cleanup' EXIT; f() { exit 3; }; f; echo no
+---
+cleanup
+[3]
+
+=== status 12
+trap 'echo "error on line $LINENO"' ERR; false; echo on; ls /none 2>/dev/null; if false; then :; fi; false || true
+---
+error on line 1
+on
+error on line 1
+[0]
+
+=== status 13
+set -e; trap 'echo cleanup' EXIT; echo a; false; echo b
+---
+a
+cleanup
+[1]
+
+=== status 14
+trap 'echo int' INT; trap; trap - INT; trap; trap -l | head -2
+---
+trap -- 'echo int' SIGINT
+ 1) SIGHUP	 2) SIGINT	 3) SIGQUIT	 4) SIGILL	 5) SIGTRAP
+ 6) SIGABRT	 7) SIGBUS	 8) SIGFPE	 9) SIGKILL	10) SIGUSR1
+[0]
+
+=== status 15
+set -euo pipefail; x=; echo "${x:-d}"; echo "$undefined"; echo no
+---
+d
+x.sh: line 1: undefined: unbound variable
+[1]
+
+=== status 16
+set -u; a=(); echo "${a[@]}"; echo "${a[@]:-none}"; b=("${a[@]}"); echo ${#b[@]}; echo ${c-unset}; f() { local z; echo "${z-un}"; }; f
+---
+
+none
+0
+unset
+un
+[0]
+
+=== status 17
+echo ${x!}; echo next
+---
+x.sh: line 1: ${x!}: bad substitution
+[1]
+
+=== status 18
+echo one
+echo $((1/0)); echo same line
+echo next line
+---
+one
+x.sh: line 2: 1/0: division by 0 (error token is "0")
+next line
+[0]
+
+=== status 19
+echo ${v:?must be set}; echo no
+---
+x.sh: line 1: v: must be set
+[1]
+
+=== status 20
+: ${v:=5}; echo $v; echo ${v:?x}; unset v; (echo ${v?}); echo $?
+---
+5
+5
+x.sh: line 1: v: parameter not set
+1
+[0]
+
+=== status 21
+f() { local x=1; g; echo $x; }; g() { x=2; }; f; echo "[$x]"
+---
+2
+[]
+[0]
+
+=== status 22
+f() { return 3; }; f; echo $?; f && echo no || echo yes; g() { echo "$# $1 $FUNCNAME"; }; g a b; echo ${FUNCNAME[0]-none}
+---
+3
+yes
+2 a g
+none
+[0]
+
+=== status 23
+foo
+echo $?
+---
+x.sh: line 1: foo: command not found
+127
+[0]
+
+=== status 24
+echo a
+if true; then
+  nosuch --x
+fi
+ls /none
+cd /none
+cat < /none
+echo x > /none/y
+---
+a
+x.sh: line 3: nosuch: command not found
+ls: cannot access '/none': No such file or directory
+x.sh: line 6: cd: /none: No such file or directory
+x.sh: line 7: /none: No such file or directory
+x.sh: line 8: /none/y: No such file or directory
+[1]
+
+=== status 25
+echo "unterminated
+echo b
+---
+x.sh: line 1: unexpected EOF while looking for matching `"'
+x.sh: line 3: syntax error: unexpected end of file
+[2]
+
+=== status 26
+echo a
+if true; then echo b
+---
+a
+x.sh: line 3: syntax error: unexpected end of file
+[2]
+
+=== status 27
+echo a
+fi
+echo b
+---
+a
+x.sh: line 2: syntax error near unexpected token `fi'
+x.sh: line 2: `fi'
+[2]
+
+=== status 28
+a=1
+a = 1
+[ $a = 1 ] && echo ok
+[ $b = 1 ] && echo ok
+[$a = 1 ]
+---
+x.sh: line 2: a: command not found
+ok
+x.sh: line 4: [: =: unary operator expected
+x.sh: line 5: [1: command not found
+[127]
+
+=== status 29
+for i in 1 2 3; do [ $i = 2 ] && continue; echo $i; done; for i in {1..3}; do for j in a b; do [ $j = b ] && continue 2; echo $i$j; done; done
+---
+1
+3
+1a
+2a
+3a
+[0]
+
+=== status 30
+for ((i=0, j=10; i<3; i++, j--)); do echo $i $j; done; i=5; while (( i > 3 )); do ((i--)); done; echo $i; until [ $i -ge 5 ]; do i=$((i+1)); done; echo $i
+---
+0 10
+1 9
+2 8
+3
+5
+[0]
+
+=== status 31
+case abc in a*) echo 1;& x) echo 2;; b) echo 3;; esac; case abc in a*) echo 1;;& *c) echo 2;; *) echo 3;; esac
+---
+1
+2
+1
+2
+[0]
+
+=== status 32
+echo $((2**10)) $((7/2)) $((-7/2)) $((-7%3)) $((1<<4)) $((0x1f)) $((010)) $((2#101)) $((5>3?1:2)) $((!0)) $((~5)) $(( (1+2)*3 )) $((1,2)) $((5&3|8^1))
+---
+1024 3 -3 -1 16 31 8 5 1 1 -6 9 2 9
+[0]
+
+=== status 33
+x=5; echo $((x++ + ++x)) $x $((x+=3)) $((x*=2)) $x $((-x)) $((y)) $((x>10&&x<30)) $((1||0)); a=(1 2 3); echo $((a[1]+a[2])) $((${#a[@]}*2))
+---
+12 7 10 20 20 -20 0 1 1
+5 6
+[0]
+
+=== status 34
+echo $((9223372036854775807+1)) $((2**63-1)) $((9007199254740993+2)) $((10/3*3)) $((36#zz)) $((16#FF))
+---
+-9223372036854775808 9223372036854775807 9007199254740995 9 1295 255
+[0]
+
+=== status 35
+echo $((1+)); echo $((a b)); echo $((08)); echo $((2#3))
+---
+x.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+[1]
+
+=== status 36
+((1/0)); echo $?; let "x=1+"; echo $?; let x=3 y=x*2; echo $x $y $?; let 0; echo $?
+---
+x.sh: line 1: ((: 1/0: division by 0 (error token is "0")
+1
+x.sh: line 1: let: x=1+: syntax error: operand expected (error token is "+")
+1
+3 6 0
+1
+[0]
+
+=== language 1
+declare -A m=([a]=1); m[b c]=2; m["d e"]=3; k=x; m[$k]=4; m[$k-1]=5; for q in "a" "b c" "d e" x x-1; do echo "$q=${m[$q]}"; done; echo "${m[*]}" | wc -w
+---
+a=1
+b c=2
+d e=3
+x=4
+x-1=5
+5
+[0]
+
+=== language 2
+arr=(
+  one   # don't break
+  "two three"
+  $(echo four five)
+)
+echo ${#arr[@]} "${arr[1]}" "${arr[3]}"
+---
+4 two three five
+[0]
+
+=== language 3
+arr=(*.sh); echo "${arr[@]}"; b=({1..3} x{a,b}); echo "${b[@]}"; c=([5]=a b [2]=c d); declare -p c
+---
+x.sh
+1 2 3 xa xb
+declare -a c=([2]="c" [3]="d" [5]="a" [6]="b")
+[0]
+
+=== language 4
+echo a=(1 2)
+---
+x.sh: line 1: syntax error near unexpected token `('
+x.sh: line 1: `echo a=(1 2)'
+[2]
+
+=== language 5
+declare "q=(x y)"; echo "$q"; declare -a "z=(x y)"; echo "${z[1]}"
+---
+(x y)
+y
+[0]
+
+=== language 6
+f() { local a=1 b=$1 c; echo "$a $b ${c-unset}"; }; f "x y"; local z=1; echo $?
+---
+1 x y unset
+x.sh: line 1: local: can only be used in a function
+1
+[0]
+
+=== language 7
+declare -p nope; echo $?; x=1; declare -p x; declare +x x; unset x; declare x; declare -p x; echo "${x-unset}"
+---
+x.sh: line 1: declare: nope: not found
+1
+declare -- x="1"
+declare -- x
+unset
+[0]
+
+=== language 8
+a=(1 2 3); a=9; echo "${a[@]}"; b=5; b[2]=7; echo "${b[@]}"; unset a; echo "${a[@]-gone}"
+---
+9 2 3
+5 7
+gone
+[0]
+
+=== language 9
+IFS=: read -r u p uid rest <<< "root:x:0:0:root:/root:/bin/bash"; echo "$u $uid $rest"; IFS=, read -ra parts <<< "a,b c,,d"; echo ${#parts[@]} "${parts[1]}" "[${parts[2]}]"
+---
+root 0 0:root:/root:/bin/bash
+4 b c []
+[0]
+
+=== language 10
+v="a:b::c:"; IFS=:; set -- $v; echo $#; for x in $v; do echo "[$x]"; done; unset IFS; v="  p  q "; set -- $v; echo $# "$1"
+---
+4
+[a]
+[b]
+[]
+[c]
+2 p
+[0]
+
+=== language 11
+IFS=" ,"; v=" a , b,,c "; set -- $v; echo $#; printf '[%s]' "$@"; echo
+---
+4
+[a][b][][c]
+[0]
+
+=== language 12
+x="1 2"; for i in $x"3 4" "$x"; do echo "[$i]"; done; for i in ""; do echo "[$i]"; done; for i in $none; do echo never; done; set -- "" ''; echo $#
+---
+[1]
+[23 4]
+[1 2]
+[]
+2
+[0]
+
+=== language 13
+exec 3>&1; echo hi >&3; exec 3>&-; exec 4<<< "l1"; read -u 4 z; echo $z; exec > out.txt; echo hidden; exec >&2; echo shown; cat out.txt
+---
+hi
+l1
+shown
+hidden
+[0]
+
+=== language 14
+{ echo a; echo b >&2; } 2>&1 | sort -r; (exit 4); echo $?; { false; }; echo $?; ! true; echo $?
+---
+b
+a
+4
+1
+1
+[0]
+
+=== language 15
+f() { echo "in $@"; return 7; }; f a b | cat; echo ${PIPESTATUS[0]} ${PIPESTATUS[1]}; true | false | true; echo "${PIPESTATUS[@]}"
+---
+in a b
+7 0
+0 1 0
+[0]
+
+=== language 16
+select x in a b c; do echo "got $x $REPLY"; break; done <<< 2
+---
+1) a
+2) b
+3) c
+#? got b 2
+[0]
+
+=== language 17
+PS3="pick: "; select x in one two; do [ -n "$x" ] && echo "$x" && break; echo bad; done <<< $'9\n1'
+---
+1) one
+2) two
+pick: bad
+pick: one
+[0]
+
+=== language 18
+printf '%s-%s\n' a b c; printf '%5.2f|%-5s|%05d\n' 3.14159 ab 42; printf '%q ' "a b" "x'y" '$z' ""; echo; printf -v t '%03d' 7; echo $t; printf '%(%Y)T\n' 0; printf '%x %o %c %b\n' 255 8 xyz 'a\tb'
+---
+a-b
+c-
+ 3.14|ab   |00042
+a\ b x\'y \$z '' 
+007
+1970
+ff 10 x a	b
+[0]
+
+=== language 19
+echo -e 'a\tb\\n\x41\u00e9'; echo -n x; echo; echo -E 'a\tb'; echo "a\tb"; echo -ne 'z\n'; echo -- -n
+---
+a	b\nAé
+x
+a\tb
+a\tb
+z
+-- -n
+[0]
+
+=== language 20
+#flags -x
+a=1; b="x y"; echo $a "$b"; for i in 1 2; do :; done; if [ $a = 1 ]; then echo $(echo in); fi; [[ $a == 1 ]]; ((a+1)); case $a in 1) true;; esac; arr=(1 "2 3"); f() { echo f; }; f; a=2 true; echo '$x' "it's"
+---
++ a=1
++ b='x y'
++ echo 1 'x y'
+1 x y
++ for i in 1 2
++ :
++ for i in 1 2
++ :
++ '[' 1 = 1 ']'
+++ echo in
++ echo in
+in
++ [[ 1 == 1 ]]
++ (( a+1 ))
++ case $a in
++ true
++ arr=(1 "2 3")
++ f
++ echo f
+f
++ a=2
++ true
++ echo '$x' 'it'\''s'
+$x it's
+[0]
+
+=== language 21
+set -x; ls /none; echo w | wc -l; { echo g; } >/dev/null; export Q=1; while false; do :; done; set +x; echo done
+---
++ ls /none
+ls: cannot access '/none': No such file or directory
++ echo w
++ wc -l
+1
++ echo g
++ export Q=1
++ Q=1
++ false
++ set +x
+done
+[0]
+
+=== language 22
+#args one "two three"
+echo "$0 $1 $2 $# $@"; shift; echo "$1"; for a; do echo "<$a>"; done; for a in "$@"; do echo "($a)"; done; echo "${@:1:1}" "${*:1}"
+---
+x.sh one two three 2 one two three
+two three
+<two three>
+(two three)
+two three two three
+[0]
+
+=== language 23
+x="hello world"; echo ${x^^} ${x^} ${x,,} "${x^^[eo]}" ${#x} "${x:0:5}" "${x: -5}" "${x:6}" "${x/world/there}" "${x//o/0}" "${x/#hello/bye}" "${x/%world/all}"
+---
+HELLO WORLD Hello world hello world hEllO wOrld 11 hello world world hello there hell0 w0rld bye world hello all
+[0]
+
+=== language 24
+p="/usr/local/bin:/usr/bin:/bin"; echo "${p//:/$'\n'}"; IFS=: read -ra d <<< "$p"; echo "${#d[@]} ${d[-1]}"; echo "${p%%:*}" "${p##*:}" "${p#*:}"
+---
+/usr/local/bin
+/usr/bin
+/bin
+3 /bin
+/usr/local/bin /bin /usr/bin:/bin
+[0]
+
+=== language 25
+cat <<EOF
+a $((1+2)) $(echo x) \$y "q" 'z' ${none:-"d f"} \\ `echo bt`
+EOF
+cat <<'EOF'
+$x `y`
+EOF
+cat <<-EOF
+	tab
+	EOF
+---
+a 3 x $y "q" 'z' d f \ bt
+$x `y`
+tab
+[0]
+
+=== language 26
+x=5; y=$x; readonly x; x=6; echo "$x $y"; echo after
+---
+x.sh: line 1: x: readonly variable
+[1]
+
+=== language 27
+readonly z=1; unset z; echo $?; z=2 true; echo $?
+---
+x.sh: line 1: unset: z: cannot unset: readonly variable
+1
+x.sh: line 1: z: readonly variable
+0
+[0]
+
+=== language 28
+eval 'x=1; echo $x'; eval "echo \"a b\""; cmd="ls -d /etc"; $cmd; c='echo "a b"'; $c; eval $c
+---
+1
+a b
+/etc
+"a b"
+a b
+[0]
+
+=== language 29
+echo $(( $(echo 3) + 4 )) $((RANDOM >= 0)) ; i=0; arr=(); arr[i++]=a; arr[i++]=b; echo "${arr[@]}" $i
+---
+7 1
+a b 2
+[0]
+
+=== language 30
+v=abc; echo "${v:1:1}${v:0:1}"; echo ${v:1:-1}; echo ${v:5}; n=1; echo ${v:n}; echo ${v:$n:n+1}; echo "${v:0:${#v}-1}"
+---
+ba
+b
+
+bc
+bc
+ab
+[0]
+
+=== language 31
+time_=1; if [ -z "$time_" ]; then echo; elif [[ -f /etc/passwd && ! -d /etc/passwd ]]; then echo elif; else echo else; fi; [ -f /etc/passwd -a -d /etc ] && echo and; [ ! -e /none ] && echo not; test -d /etc && echo dir
+---
+elif
+and
+not
+dir
+[0]
+
+=== language 32
+f() { echo out; echo err >&2; }; f > /dev/null; f 2>/dev/null; f &>/dev/null; x=$(f 2>&1); echo "$x"; f 2>&1 >/dev/null | tr a-z A-Z
+---
+err
+out
+out
+err
+ERR
+[0]
+
+=== language 33
+i=0; while true; do i=$((i+1)); [ $i -gt 3 ] && break; done; echo $i; while read -r a b; do echo "$b $a"; done < <(printf '1 2\n3 4 5\n'); j=0; until ((j>=2)); do ((j++)); done; echo $j
+---
+4
+2 1
+4 5 3
+2
+[0]
+
+=== language 34
+declare -f nof; echo $?; hi() { echo hello; if [ "$1" = x ]; then echo x; else echo y; fi; }; declare -f hi; type hi
+---
+1
+hi () 
+{ 
+    echo hello;
+    if [ "$1" = x ]; then
+        echo x;
+    else
+        echo y;
+    fi
+}
+hi is a function
+hi () 
+{ 
+    echo hello;
+    if [ "$1" = x ]; then
+        echo x;
+    else
+        echo y;
+    fi
+}
+[0]
+
+=== language 35
+a() { for i in 1 2; do echo $i; done; while true; do break; done; case $1 in a|b) echo 1;; *) echo 2;; esac; x=$(ls | wc -l) && echo ok || { echo no; }; ( cd / ); [[ -n $1 ]]; ((x++)); cat <<< "z" > /dev/null 2>&1; }; declare -f a
+---
+a () 
+{ 
+    for i in 1 2;
+    do
+        echo $i;
+    done;
+    while true; do
+        break;
+    done;
+    case $1 in 
+        a | b)
+            echo 1
+        ;;
+        *)
+            echo 2
+        ;;
+    esac;
+    x=$(ls | wc -l) && echo ok || { 
+        echo no
+    };
+    ( cd / );
+    [[ -n $1 ]];
+    ((x++));
+    cat <<< "z" > /dev/null 2>&1
+}
+[0]
+
+=== language 36
+set -- a b c; echo "${!#}" "${@: -2:1}"; echo "$*"; IFS=-; echo "$*" "$@"; unset IFS; echo $*; set --; echo $#
+---
+c b
+a b c
+a-b-c a b c
+a b c
+0
+[0]
+
+=== language 37
+shopt -s nullglob; for f in *.none; do echo "$f"; done; echo *.none; shopt -u nullglob; echo *.none; shopt nullglob; shopt -q nullglob; echo $?; shopt -s nope; echo $?
+---
+
+*.none
+nullglob       	off
+1
+x.sh: line 1: shopt: nope: invalid shell option name
+1
+[0]
+
+=== language 38
+shopt -s extglob
+touch a.txt b.log c.txt; echo !(*.txt); echo @(a|b)*; x=aaab; echo ${x##+(a)}; [[ foo == @(foo|bar) ]] && echo m; ls !(*.txt|x.sh)
+---
+b.log x.sh
+a.txt b.log
+b
+m
+b.log
+[0]
+
+=== language 39
+set -f; echo *; set +f; echo x.*; echo "*.sh" '*'; echo [x]*; echo \*; mkdir -p d/e; touch d/e/f.txt d/g.txt; echo d/*; echo d/*/*; echo d/{e,g.txt}
+---
+*
+x.sh
+*.sh *
+x.sh
+*
+d/e d/g.txt
+d/e/f.txt
+d/e d/g.txt
+[0]
+
+=== language 40
+x=10; f() { local x=20; echo $x; (( x++ )); echo $x; unset x; echo $x; }; f; echo $x
+---
+20
+21
+
+10
+[0]
+
+=== language 41
+false; echo "$?"; true && echo t || echo f; false && echo t || echo f; true; false | true; echo $?; set -o pipefail; false | true; echo $?
+---
+1
+t
+f
+0
+1
+[0]
+
+=== language 42
+exit 300
+---
+[44]
+
+=== language 43
+echo a; exit; echo b
+---
+a
+[0]
+
+=== language 44
+g() { echo "$1"; [ "$1" -le 0 ] && return; g $(($1-1)); }; g 3; fact() { [ $1 -le 1 ] && echo 1 || echo $(( $1 * $(fact $(($1-1))) )); }; fact 10
+---
+3
+2
+1
+0
+3628800
+[0]
+
+=== language 45
+trap 'rm -f t.tmp; echo removed' EXIT; touch t.tmp; ls t.tmp; echo end
+---
+t.tmp
+end
+removed
+[0]
+
+=== language 46
+f() { trap 'echo ret' RETURN; echo in; }; f; trap 'echo dbg' DEBUG; true; trap - DEBUG; echo z
+---
+in
+ret
+dbg
+dbg
+z
+[0]
+
+=== language 47
+(trap 'echo sub' EXIT; echo x); echo y; trap '' INT; trap -p; trap 'x=1' TERM HUP; trap -p TERM
+---
+x
+sub
+y
+trap -- '' SIGINT
+trap -- 'x=1' SIGTERM
+[0]
+
+=== language 48
+x=$'it\'s'; echo "$x" ${x@Q}; y=$'a\nb'; echo ${y@Q}; printf '%q\n' "$y"; declare -p y; set | grep -A1 '^y='
+---
+it's 'it'\''s'
+$'a\nb'
+$'a\nb'
+declare -- y="a
+b"
+y=$'a\nb'
+[0]
+
+=== language 49
+func() { echo "$1" | grep -q a && return 0; return 1; }; if func abc; then echo has; fi; func xyz; echo $?
+---
+has
+1
+[0]
+
+=== language 50
+a=(1 2 3 4 5); echo "${a[@]:1:3}" "${a[@]: -2}" "${a[*]:3}"; unset 'a[2]'; a=("${a[@]}"); echo ${#a[@]} "${a[2]}"; a=("${a[@]:1}"); echo "${a[0]}"; a=(0 "${a[@]}"); echo "${a[*]}"
+---
+2 3 4 4 5 4 5
+4 4
+2
+0 2 4 5
+[0]
+
+=== language 51
+s="k1=v1;k2=v2"; IFS=';' read -ra kv <<< "$s"; declare -A h; for p in "${kv[@]}"; do h[${p%%=*}]=${p#*=}; done; echo "${h[k1]} ${h[k2]} ${#h[@]}"; if [[ ${h[k3]+x} ]]; then echo yes; else echo no; fi
+---
+v1 v2 2
+no
+[0]
+
+=== language 52
+arr=("a b" c); cp_args=("${arr[@]}" d); printf '<%s>' "${cp_args[@]}"; echo; printf '<%s>' ${arr[@]}; echo; printf '<%s>' "x${arr[@]}y"; echo; printf '<%s>' "${arr[*]}"; echo
+---
+<a b><c><d>
+<a><b><c>
+<xa b><cy>
+<a b c>
+[0]
+
+=== language 53
+while IFS='=' read -r k v; do [[ $k =~ ^#|^$ ]] && continue; echo "$k -> $v"; done <<'E'
+# comment
+A=1
+
+B=two=2
+E
+---
+A -> 1
+B -> two=2
+[0]
+
+=== language 54
+f() { local IFS=,; echo "$*"; }; f a b c; echo "[$IFS]" | head -1; n=007; echo $((10#$n + 1)); m=3; m=$((m > 2 ? m : 2)); echo $m
+---
+a,b,c
+[ 	
+8
+3
+[0]
+
+=== language 55
+log() { printf '[%s] %s\n' "$1" "${*:2}"; }; log INFO hello big world; usage() { cat <<EOF >&2
+Usage: $0 [-h]
+EOF
+exit 1; }; usage; echo never
+---
+[INFO] hello big world
+Usage: x.sh [-h]
+[1]
+
+=== language 56
+x=1; { x=2; }; echo $x; (x=3); echo $x; y=$(x=4; echo $x); echo $x $y; x=5 bash -c 'echo $x'; echo $x; bash -c 'echo "$0 $1"' a b
+---
+2
+2
+2 4
+5
+2
+a b
+[0]
+
+=== language 57
+cnt=0; for f in a b c; do cnt=$((cnt+1)); done; echo total: $cnt; total=$(( cnt * 100 / 7 )); echo "$total%"; printf '%.1f\n' 2.25
+---
+total: 3
+42%
+2.2
+[0]
+
+=== language 58
+if [[ "abc" < "abd" ]]; then echo lt; fi; [[ -z "" && ( 1 -eq 1 || 2 -eq 3 ) ]] && echo grp; [[ ! -e /none ]] && echo ne; [[ a == b || c == c ]] && echo or; [ "a" \< "b" ] && echo bs
+---
+lt
+grp
+ne
+or
+bs
+[0]
+
+=== language 59
+set -e
+f() { false; echo "after false"; }
+if f; then echo ok; fi
+f || echo "or"
+x=$(false; echo sub)
+echo "$x"
+f
+echo never
+---
+after false
+ok
+after false
+sub
+[1]
+
+=== language 60
+set -e; x=$(false); echo never
+---
+[1]
+
+=== language 61
+set -e; local_test() { local x=$(false); echo "still"; }; local_test; false | true; echo p; ! true; echo q; ((0)) || echo r; ((0)); echo never
+---
+still
+p
+q
+r
+[1]
+
+=== language 62
+echo start
+cat <<EOF
+no end
+---
+start
+x.sh: line 3: warning: here-document at line 2 delimited by end-of-file (wanted `EOF')
+no end
+[0]
+
+=== language 63
+echo $(echo a; echo b) "$(echo a; echo b)"; echo $(<x.sh) | wc -c; echo "$(echo "nested $(echo "deep")")"; echo `echo \`echo old\``
+---
+a b a
+b
+132
+nested deep
+old
+[0]
+
+=== language 64
+a=5; b=3; if (( a > b && b > 0 )); then echo yes; fi; if ((a<b)); then :; else echo no; fi; (( c = a * b )); echo $c; (( a == 5 )) && echo five; echo $(( a > b ? a : b ))
+---
+yes
+no
+15
+five
+5
+[0]
+
+=== language 65
+[[ -v PATH ]] && echo set; [[ -v nono ]] || echo unset; [ -v PATH ] && echo t; x=; [[ -v x ]] && echo empty-set; [[ -o errexit ]] || echo noerr
+---
+set
+unset
+t
+empty-set
+noerr
+[0]
+
+=== language 66
+var=name; name=val; echo ${!var}; declare -n ref=name; echo $ref; ref=new; echo $name; f() { local -n r=$1; r=changed; }; f name; echo $name
+---
+val
+val
+new
+changed
+[0]
+
+=== language 67
+printf '%s\n' {a..e..2} {05..07} {3..1} a{b,c{d,e}}f {x} {1,2}{3,4}; echo {a,b c}; echo "{a,b}"; echo $((1)){,.bak}
+---
+a
+c
+e
+05
+06
+07
+3
+2
+1
+abf
+acdf
+acef
+{x}
+13
+14
+23
+24
+{a,b c}
+{a,b}
+1 1.bak
+[0]
+
+=== language 68
+echo "a
+b"; echo 'c\
+d'; echo e\
+f; echo "g\
+h"; echo "tab	x"
+---
+a
+b
+c\
+d
+ef
+gh
+tab	x
+[0]
+
+=== language 69
+kill -l | head -1; kill -l 9; kill -l TERM; umask 022; umask; umask 077; umask; umask -S; hash -r; echo $?; type -t ls cd if nofun; type -P bash >/dev/null && echo P; command -v cd
+---
+ 1) SIGHUP	 2) SIGINT	 3) SIGQUIT	 4) SIGILL	 5) SIGTRAP
+KILL
+15
+0022
+0077
+u=rwx,g=,o=
+0
+file
+builtin
+keyword
+P
+cd
+[0]
+
+=== language 70
+x=abc; case $x in ([a-c]*) echo r;; esac; case "" in "") echo e;; esac; case a.b in *.*) echo d;; esac; case -h in -h|--help) echo help;; esac; case 15 in 1[0-4]) echo lo;; 1[5-9]) echo hi;; esac
+---
+r
+e
+d
+help
+hi
+[0]
+
+=== language 71
+sleep 0.1 & p=$!; wait $p; echo "w $?"; (exit 5) & wait $!; echo $?; wait; echo $?; { sleep 0; echo bg; } & wait
+---
+w 0
+5
+0
+bg
+[0]
+
+=== language 72
+f() { echo "${FUNCNAME[0]} ${FUNCNAME[1]} ${BASH_SOURCE[0]} $LINENO"; }
+g() {
+  f
+}
+g
+echo "$LINENO ${BASH_LINENO[0]}"; caller; echo $?
+---
+f g x.sh 1
+6 0
+0 NULL
+0
+[0]
+
+=== scripts 1
+#!/bin/bash
+# a deploy script of the kind that people write
+set -euo pipefail
+readonly APP=web
+LOG=$(mktemp)
+trap 'rm -f "$LOG"; echo "cleaned"' EXIT
+log() { printf '[%s] %s\n' "$1" "${*:2}" | tee -a "$LOG"; }
+usage() { cat <<USAGE
+Usage: ${0##*/} [-e env] [-n] version
+USAGE
+exit 1; }
+dry=0 env=staging
+while getopts ":e:nh" opt; do
+  case $opt in
+    e) env=$OPTARG ;;
+    n) dry=1 ;;
+    h) usage ;;
+    \?) echo "bad option -$OPTARG" >&2; usage ;;
+    :) echo "-$OPTARG needs a value" >&2; usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+[[ $# -ge 1 ]] || usage
+version=$1
+log INFO "deploying $APP $version to $env (dry=$dry)"
+if [[ ! $version =~ ^v([0-9]+)\.([0-9]+)$ ]]; then log ERROR "bad version"; exit 2; fi
+log INFO "major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]}"
+wc -l < "$LOG"
+---
+Usage: x.sh [-e env] [-n] version
+cleaned
+[1]
+
+=== scripts 2
+#args -e prod -n v1.20
+set -euo pipefail
+readonly APP=web
+usage() { echo "Usage: ${0##*/} [-e env] version"; exit 1; }
+dry=0 env=staging
+while getopts ":e:nh" opt; do
+  case $opt in
+    e) env=$OPTARG ;;
+    n) dry=1 ;;
+    *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+[[ $# -ge 1 ]] || usage
+version=$1
+if [[ ! $version =~ ^v([0-9]+)\.([0-9]+)$ ]]; then echo bad; exit 2; fi
+echo "$APP $env $dry major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} left=$#"
+---
+web prod 1 major=1 minor=20 left=1
+[0]
+
+=== scripts 3
+# reading a list, counting
+cat > hosts.txt <<EOF
+# name ip role
+web1 10.0.0.1 web
+web2 10.0.0.2 web
+
+db1 10.0.0.5 db
+EOF
+declare -A count
+while read -r name ip role; do
+  [[ -z $name || $name == \#* ]] && continue
+  count[$role]=$(( ${count[$role]:-0} + 1 ))
+  printf '%-6s %-12s %s\n' "$name" "$ip" "$role"
+done < hosts.txt
+for r in "${!count[@]}"; do echo "$r ${count[$r]}"; done | sort
+rm hosts.txt
+---
+web1   10.0.0.1     web
+web2   10.0.0.2     web
+db1    10.0.0.5     db
+db 1
+web 2
+[0]
+
+=== scripts 4
+retry() {
+  local n=1 max=3 delay=0
+  until "$@"; do
+    if (( n >= max )); then echo "failed after $n" >&2; return 1; fi
+    echo "try $n failed"
+    ((n++))
+  done
+}
+c=0
+flaky() { c=$((c+1)); [ $c -ge 3 ]; }
+retry flaky && echo "ok after $c"
+retry false; echo "rc=$?"
+---
+try 1 failed
+try 2 failed
+ok after 3
+try 1 failed
+try 2 failed
+failed after 3
+rc=1
+[0]
+
+=== scripts 5
+backup() {
+  local src=$1 dst=${2:?destination missing}
+  echo "$src -> $dst"
+}
+backup a b
+backup a
+echo never
+---
+a -> b
+x.sh: line 2: 2: destination missing
+[1]
+
+=== scripts 6
+x=5
+case $x in
+  [0-4]) echo low ;;
+  5|6) echo mid ;;
+  *) echo high ;;
+esac
+while :; do
+  ((x--)) || break
+  [ $x -eq 2 ] && continue
+  echo $x
+done
+echo "x=$x"
+---
+mid
+4
+3
+1
+0
+x=-1
+[0]
+
+=== scripts 7
+files=(a.txt b.log c.txt "d e.txt")
+for f in "${files[@]}"; do
+  case "$f" in *.txt) n=$((${n:-0}+1));; esac
+done
+echo $n "${files[@]%.txt}"
+echo "${files[@]/#/pre-}"
+printf '<%s>' "${files[@]//[aeiou]/_}"; echo
+IFS=,; echo "${files[*]}"; unset IFS
+echo "${files[-1]}" "${#files[3]}" "${files[@]:1:2}"
+---
+3 a b.log c d e
+pre-a.txt pre-b.log pre-c.txt pre-d e.txt
+<_.txt><b.l_g><c.txt><d _.txt>
+a.txt,b.log,c.txt,d e.txt
+d e.txt 7 b.log c.txt
+[0]
+
+=== scripts 8
+f() {
+  cat <<EOF
+hello $1
+EOF
+  echo x
+}
+f you
+declare -f f
+type f
+---
+hello you
+x
+f () 
+{ 
+    cat <<EOF
+hello $1
+EOF
+
+    echo x
+}
+f is a function
+f () 
+{ 
+    cat <<EOF
+hello $1
+EOF
+
+    echo x
+}
+[0]
+
+=== scripts 9
+f() { while read -r a b; do echo "$b $a"; done <<< "$1"; (cd /; pwd); { echo a; echo b; } | sort -r; for ((i=0;i<2;i++)); do echo $i; done; if [ 1 = 1 ]; then echo y; elif false; then echo n; else echo z; fi; case $1 in a) echo a;; b*|c) echo b; echo c;; esac; until true; do :; done; x=1 y=2 env | grep -c nothing; ! false && echo ok || echo no; echo a & wait; [[ -f x && ! -d y ]]; ((1+1)); return 3; }
+declare -f f
+f "1 2"; echo $?
+---
+f () 
+{ 
+    while read -r a b; do
+        echo "$b $a";
+    done <<< "$1";
+    ( cd /;
+    pwd );
+    { 
+        echo a;
+        echo b
+    } | sort -r;
+    for ((i=0; i<2; i++))
+    do
+        echo $i;
+    done;
+    if [ 1 = 1 ]; then
+        echo y;
+    else
+        if false; then
+            echo n;
+        else
+            echo z;
+        fi;
+    fi;
+    case $1 in 
+        a)
+            echo a
+        ;;
+        b* | c)
+            echo b;
+            echo c
+        ;;
+    esac;
+    until true; do
+        :;
+    done;
+    x=1 y=2 env | grep -c nothing;
+    ! false && echo ok || echo no;
+    echo a & wait;
+    [[ -f x && ! -d y ]];
+    ((1+1));
+    return 3
+}
+2 1
+/
+b
+a
+0
+1
+y
+0
+ok
+a
+3
+[0]
+
+=== scripts 10
+declare -i n=5; n+=3; echo $n; n=2*4; echo $n; declare -r K=v; K=w; echo "after $?"; declare -l low=ABC; declare -u up=abc; echo $low $up; declare -x EX=1; env | grep ^EX; declare -p n K low up EX
+---
+8
+8
+x.sh: line 1: K: readonly variable
+[1]
+
+=== scripts 11
+a=(1 2 3); a+=(4); unset 'a[1]'; echo ${a[@]} ${!a[@]} ${#a[@]}; declare -p a; b=("${a[@]}"); declare -p b; readonly b; b+=(9); echo $?; echo ${b[@]}
+---
+1 3 4 0 2 3 3
+declare -a a=([0]="1" [2]="3" [3]="4")
+declare -a b=([0]="1" [1]="3" [2]="4")
+x.sh: line 1: b: readonly variable
+[1]
+
+=== scripts 12
+declare -A m=([one]=1 [two]=2); m[three]=3; for k in $(printf '%s\n' "${!m[@]}" | sort); do echo "$k=${m[$k]}"; done; [[ -v m[one] ]] && echo has; unset 'm[one]'; [[ -v m[one] ]] || echo gone; echo ${#m[@]}; m=(); echo ${#m[@]}
+---
+one=1
+three=3
+two=2
+has
+gone
+2
+0
+[0]
+
+=== scripts 13
+s="hello world"; echo ${s^} ${s^^} ${s#* } ${s%% *} ${s/o/0} ${s//o/0} ${#s} ${s:0:5} ${s: -5} ${s:6}; echo "${s/world/"$USER"}"; t=${s// /_}; echo $t; u=; echo "${u:-def}" "${u-unset}" "${u:+x}" "${v:=set}" $v
+---
+Hello world HELLO WORLD world hello hell0 world hell0 w0rld 11 hello world world
+hello operator
+hello_world
+def   set set
+[0]
+
+=== scripts 14
+path=/var/log/app/error.log.gz; echo ${path##*/} ${path%/*} ${path%.gz} ${path%%.*} ${path#*.}; dir=$(dirname $path); base=$(basename $path .gz); echo $dir $base
+---
+error.log.gz /var/log/app /var/log/app/error.log /var/log/app/error log.gz
+/var/log/app error.log
+[0]
+
+=== scripts 15
+set -e
+trap 'echo "error on line $LINENO: $BASH_COMMAND"' ERR
+echo one
+grep -q nothing /etc/hostname
+echo never
+---
+one
+error on line 4: grep -q nothing /etc/hostname
+[1]
+
+=== scripts 16
+set -u
+echo "${UNSET_VAR:-default}"
+echo $UNSET_VAR
+echo never
+---
+default
+x.sh: line 3: UNSET_VAR: unbound variable
+[1]
+
+=== scripts 17
+printf '%5d|%-5d|%05d|%x|%o|%e|%g\n' 42 42 42 255 8 12345.678 0.0001; printf '%s %s\n' a b c; printf '%.3s|%10.2f|\n' abcdef 3.14159; printf '%b' 'a\tb\n'; printf '%q ' "a b" 'c$d' "it's"; echo; printf '%%|%c|\n' xyz
+---
+   42|42   |00042|ff|10|1.234568e+04|0.0001
+a b
+c 
+abc|      3.14|
+a	b
+a\ b c\$d it\'s 
+%|x|
+[0]
+
+=== scripts 18
+printf '%.0f %.0f %.0f %.1f %.2f %.2f\n' 0.5 1.5 2.5 0.25 1.005 2.675; printf '%d\n' abc; echo $?; printf '%d %d\n' 12abc 0x1f; printf '%d\n' "'A"; printf '%s\n'; printf 'x\n' a b; printf '%5s|%-5s|\n' あ é
+---
+0 2 2 0.2 1.00 2.67
+x.sh: line 1: printf: abc: invalid number
+0
+1
+x.sh: line 1: printf: 12abc: invalid number
+12 31
+65
+
+x
+  あ|é   |
+[0]
+
+=== scripts 19
+printf '%d' ''; echo "[$?]"; printf '%i %u\n' -1 -1; printf '%+d % d\n' 5 5; printf '%#x %#o\n' 255 8; printf '%08.3f\n' 3.14159; printf '%-8s|%8s|\n' ab cd; printf '%*d|%-*d|\n' 5 42 5 42; printf '%.5d\n' 42; printf "%s\n" "a\nb"; printf "a\x41\101\u3042\n"; printf '%y\n' 1; echo $?
+---
+0[0]
+-1 18446744073709551615
++5  5
+0xff 010
+0003.142
+ab      |      cd|
+   42|42   |
+00042
+a\nb
+aAAあ
+x.sh: line 1: printf: `y': invalid format character
+1
+[0]
+
+=== functions as text 1
+f() { if a; b; then cat <<EOF
+x
+EOF
+fi; echo z; }
+g() { cat <<EOF | grep x
+body
+EOF
+}
+h() { cat <<'E2' && echo and
+quoted $x
+E2
+cat <<-T
+	tabs
+	T
+}
+declare -f f g h
+---
+f () 
+{ 
+    if a;
+    b; then
+        cat <<EOF
+x
+EOF
+
+    fi
+    echo z
+}
+g () 
+{ 
+    cat <<EOF |
+body
+EOF
+  grep x
+}
+h () 
+{ 
+    cat <<'E2' && 
+quoted $x
+E2
+ echo and
+    cat <<-T
+tabs
+T
+
+}
+[0]
+
+=== functions as text 2
+f() { for x in a b; do cat <<EOF >out 2>&1
+x
+EOF
+done; echo z; for y; do echo; done; for ((;;)); do break; done; select q in 1 2; do break; done; }
+g() ( echo sub; echo two )
+h() { { echo a; } > f; (echo b) 2>/dev/null; if true; then echo; fi > x; while read l; do echo $l; done < in | sort &
+wait; }
+k() { case x in a) ;; b) echo; esac; x=(1 2 "3 4"); local y; y[1]=2; echo "${x[@]}" 'q' $'a\n' $(echo a; echo b) `date` <(ls) >&2 2>&1 >&- <&3 >>log 3>f; a && b || c; function inner { echo i; }; time ls; }
+declare -f f g h k
+---
+f () 
+{ 
+    for x in a b;
+    do
+        cat <<EOF > out 2>&1
+x
+EOF
+
+    done
+    echo z;
+    for y in "$@";
+    do
+        echo;
+    done;
+    for ((1; 1; 1))
+    do
+        break;
+    done;
+    select q in 1 2;
+    do
+        break;
+    done
+}
+g () 
+{ 
+    ( echo sub;
+    echo two )
+}
+h () 
+{ 
+    { 
+        echo a
+    } > f;
+    ( echo b ) 2> /dev/null;
+    if true; then
+        echo;
+    fi > x;
+    while read l; do
+        echo $l;
+    done < in | sort & wait
+}
+k () 
+{ 
+    case x in 
+        a)
+
+        ;;
+        b)
+            echo
+        ;;
+    esac;
+    x=(1 2 "3 4");
+    local y;
+    y[1]=2;
+    echo "${x[@]}" 'q' 'a
+' $(echo a; echo b) `date` <(ls) 1>&2 2>&1 1>&- 0<&3 >> log 3> f;
+    a && b || c;
+    function inner () 
+    { 
+        echo i
+    };
+    time ls
+}
+[0]
+
+=== functions as text 3
+f() { a & b; c & }
+g() { if true; then a & fi; while x & do y & done; }
+h() { [[ a == b* || ( -n $x && $y =~ ^a ) ]] || return 1; [ -n "$1" ] && { echo 1; return; }; }
+declare -f
+---
+f () 
+{ 
+    a & b;
+    c &
+}
+g () 
+{ 
+    if true; then
+        a &
+    fi;
+    while x & do
+        y &
+    done
+}
+h () 
+{ 
+    [[ a == b* || ( -n $x && $y =~ ^a ) ]] || return 1;
+    [ -n "$1" ] && { 
+        echo 1;
+        return
+    }
+}
+[0]
+
+=== functions as text 4
+printf '%s=%d\n' a 1 b 2 c; printf '%.2e %E %G %g %g %g\n' 12345.678 0.00012 1e10 100000 1000000 1e-5; printf '%#g %g %g\n' 1 0 123456789; printf '%x\n' -1; printf '%5.1f|%-8.2f|%+.1f\n' 3.14159 2.5 7; printf '%s\n' "$(printf '%05.1f' -2.25)"; printf '%d\n' 9999999999999999999; echo $?; printf '%d\n' 08; echo $?
+---
+a=1
+b=2
+c=0
+1.23e+04 1.200000E-04 1E+10 100000 1e+06 1e-05
+1.00000 0 1.23457e+08
+ffffffffffffffff
+  3.1|2.50    |+7.0
+-02.2
+x.sh: line 1: printf: warning: 9999999999999999999: Numerical result out of range
+9223372036854775807
+0
+x.sh: line 1: printf: 08: invalid octal number
+0
+1
+[0]
+
+=== functions as text 5
+printf 'a\cb'; echo; printf '%b|' 'x\cy' z; echo; printf '\x41\n\101\n\0101\n'; printf '%s %q\n' 'a\nb' 'a\nb'; printf '%q\n' '' 'ü' $'\t' '~a' 'a~' '#a' 'a=b' 'a:b' '{a}' 'a,b' 'a!b' '%' '^' '@' '+'
+---
+a\cb
+x
+A
+A
+1
+a\nb a\\nb
+''
+ü
+$'\t'
+\~a
+a~
+\#a
+a=b
+a:b
+\{a\}
+a\,b
+a\!b
+%
+\^
+@
++
+[0]
+
+=== functions as text 6
+echo -e 'a\tb\\n\x41\0101\101\e[0m' | od -c | head -3; echo -n x; echo -E 'a\tb'; echo -ne 'q\c' z; echo; echo -- a; echo -x; echo -e 'x\cy'; echo; echo -e '\u3042 \U1F600'
+---
+0000000   a  \t   b   \   n   A   A   \   1   0   1 033   [   0   m  \n
+0000020
+xa\tb
+q
+-- a
+-x
+x
+あ 😀
+[0]
+
+=== files and expansion 1
+while read -r l; do echo "<$l>"; done < <(printf 'a\nb  c\n'); diff <(echo a) <(echo b) || echo differ; cat <(echo x) - <<< y; tee >(cat >/dev/null) <<< t
+---
+<a>
+<b  c>
+1c1
+< a
+---
+> b
+differ
+x
+y
+t
+[0]
+
+=== files and expansion 2
+read a b <<< "1 2 3"; echo "$a|$b"; read -r x <<< 'a\tb'; echo "$x"; read y <<< 'a\tb'; echo "$y"; IFS=: read -r u _ id rest <<< "root:x:0:0:root:/root:/bin/bash"; echo $u $id "$rest"; read -a arr <<< "p q r"; echo ${arr[1]} ${#arr[@]}; read -n 3 z <<< abcdef; echo $z; read -d , c <<< "k,l"; echo $c; read v < /dev/null; echo "$? [$v]"; printf 'no newline' | { read q; echo "$? $q"; }; echo t | read -t 1 k; echo $?; read -p 'ask: ' w <<< yes; echo $w
+---
+1|2 3
+a\tb
+atb
+root 0 0:root:/root:/bin/bash
+q 3
+abc
+k
+1 []
+1 no newline
+0
+yes
+[0]
+
+=== files and expansion 3
+f() { local -n ref=$1; ref+=(x); ref[0]=changed; }; arr=(a b); f arr; echo "${arr[@]}"; g() { local v=in; h; }; h() { v=changed; echo "h sees $v"; }; v=out; g; echo $v; k() { local a=1 b; b=2; echo $a $b; }; k; echo "[$a$b]"; r() { return 7; }; r || echo rc=$?; s() { unset v; echo "${v-gone}"; }; s; fact() { (( $1 <= 1 )) && echo 1 || echo $(( $1 * $(fact $(($1 - 1))) )); }; fact 10
+---
+changed b x
+h sees changed
+out
+1 2
+[]
+rc=7
+gone
+3628800
+[0]
+
+=== files and expansion 4
+set -o pipefail; false | true; echo $?; set +o pipefail; false | true; echo "$? ${PIPESTATUS[*]}"; true | false | true; echo "${PIPESTATUS[@]}"; set -e; false || echo saved; if false; then :; fi; x=$(false) || echo caught; ! true; echo after; (exit 3) ; echo never
+---
+1
+0 1 0
+0 1 0
+saved
+caught
+after
+[3]
+
+=== files and expansion 5
+set -e; f() { false; echo "in f"; }; f || true; echo 1; if f; then echo 2; fi; f; echo never
+---
+in f
+1
+in f
+2
+[1]
+
+=== files and expansion 6
+exec 3>out.txt; echo to3 >&3; exec 3>&-; cat out.txt; exec 4<out.txt; read -u 4 l; echo "got $l"; exec 4<&-; { echo o; echo e >&2; } 2>err.txt; cat err.txt; { echo o2; echo e2 >&2; } &>both.txt; cat both.txt; echo x >&5; echo $?; rm -f out.txt err.txt both.txt; ls nofile 2>&1 >/dev/null | wc -l; echo a > f1; echo b >> f1; cat < f1; : > f1; [ -s f1 ] || echo empty; set -C; echo c > f1; echo $?; echo c >| f1; cat f1; rm f1
+---
+to3
+got to3
+o
+e
+o2
+e2
+x.sh: line 1: 5: Bad file descriptor
+1
+1
+a
+b
+empty
+x.sh: line 1: f1: cannot overwrite existing file
+1
+c
+[0]
+
+=== files and expansion 7
+mkdir -p g/d; touch g/a.txt g/b.txt g/.h g/d/c.txt; cd g; echo *; echo *.txt; echo .*; echo no*; shopt -s nullglob; echo no*; shopt -u nullglob; shopt -s dotglob; echo *; shopt -u dotglob; shopt -s globstar; echo **; echo **/*.txt; echo [ab].txt [!a].txt ?.txt; shopt -s extglob
+echo !(a.txt); echo @(a|b).txt; ls -d */; echo "*"; x='*'; echo $x "$x"; shopt -s failglob; echo zz*; echo "rc $?"; cd ..; rm -r g
+---
+a.txt b.txt d
+a.txt b.txt
+. .. .h
+no*
+
+.h a.txt b.txt d
+a.txt b.txt d d/c.txt
+a.txt b.txt d/c.txt
+a.txt b.txt b.txt a.txt b.txt
+b.txt d
+a.txt b.txt
+d/
+*
+a.txt b.txt d *
+x.sh: line 2: no match: zz*
+[1]
+
+=== files and expansion 8
+echo {a,b}{1,2} {1..5} {01..10..3} {a..e} {5..1} a{,b}c {x} {a,b {1..2}x "{a,b}" \{a,b\} {a,'b c'} ${HOME}{1,2}; echo ~ ~/x "~" a~ x=~/y; echo $((1+2*3)) $(( (1+2)*3 )) $((7/2)) $((-7/2)) $((7%3)) $((-7%3)) $((2**10)) $((1<<4)) $((0xff)) $((010)) $((5>3)) $((!0)) $((~5)) $((5&3|4^1)) $((1?2:3))
+---
+a1 a2 b1 b2 1 2 3 4 5 01 04 07 10 a b c d e 5 4 3 2 1 ac abc {x} {a,b 1x 2x {a,b} {a,b} a b c /home/operator1 /home/operator2
+/home/operator /home/operator/x ~ a~ x=/home/operator/y
+7 9 3 -3 1 -1 1024 16 255 8 1 1 -6 5 2
+[0]
+
+=== files and expansion 9
+i=5; echo $((i++)) $i $((++i)) $((i--)) $((--i)) $((i+=5)) $((i*=2)) $i; echo $((1/0)); echo "after $?"
+---
+5 6 7 7 5 10 20 20
+x.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+=== files and expansion 10
+echo $((1/0)) || echo x; ((x=5, y=x*2)); echo $x $y; let z=3+4 w=z*2; echo $z $w; let "q = 5"; echo $q; ((0)); echo $?; ((5)); echo $?; let 0; echo $?; a[3]=5; echo $((a[3]+1)); n=abc; echo $((n)); m=n; echo $((m)); echo $((08)) ; echo end
+---
+x.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+=== files and expansion 11
+IFS=:; x=a:b::c; set -- $x; echo $# "$3"; IFS=$' \t\n'; y="  a  b  "; set -- $y; echo $# "$1"; for i in "$@"; do echo "<$i>"; done; set -- "a b" c; for i in $*; do echo "<$i>"; done; for i in "$*"; do echo "<$i>"; done; IFS=-; echo "$*"; echo $*; unset IFS; echo "$*"; set --; echo $#; echo "[$@]" "[$*]"; f() { echo $#; }; f "$@"; f "$*"; f ""; f $x
+---
+4 
+2 a
+<a>
+<b>
+<a>
+<b>
+<c>
+<a b c>
+a b-c
+a b c
+a b c
+0
+[] []
+0
+1
+1
+1
+[0]
+
+=== files and expansion 12
+[ 1 -eq 1 ] && echo a; [ a = a -a b = b ] && echo b; [ "" ] || echo c; [ -z "" ] && echo d; [ -n "$nope" ] || echo e; [ $nope = x ]; echo $?; [ a b ]; echo $?; [ 1 -eq x ]; echo $?; [ -e /etc/passwd -a -d /etc ] && echo f; [ ! -f /none ] && echo g; test 5 -gt 3 && echo h; [ "a" \< "b" ] && echo i; [ 1 -eq 1; echo $?; [[ a < b ]] && echo j; [[ abc == a* ]] && echo k; [[ abc == "a*" ]] || echo l; [[ -z $nope && 1 -lt 2 ]] && echo m; [[ "a b" == "a b" ]] && echo n; [[ 10 -gt 9 ]] && echo o; [[ 10 > 9 ]] || echo p; [[ foo =~ o+$ ]] && echo ${BASH_REMATCH[0]}; [[ x ]] && echo q
+---
+a
+b
+c
+d
+e
+x.sh: line 1: [: =: unary operator expected
+2
+x.sh: line 1: [: a: unary operator expected
+2
+x.sh: line 1: [: x: integer expression expected
+2
+f
+g
+h
+i
+x.sh: line 1: [: missing `]'
+2
+j
+k
+l
+m
+n
+o
+p
+oo
+q
+[0]
+
+=== files and expansion 13
+trap 'echo int' INT; trap 'echo usr' USR1; kill -USR1 $$; kill -INT $$; echo go on; trap - INT USR1; trap; (trap 'echo sub' EXIT; echo in); trap 'echo bye $?' EXIT; exit 4
+---
+usr
+int
+go on
+in
+sub
+bye 4
+[4]
+
+=== files and expansion 14
+cleanup() { echo "cleanup $?"; }; trap cleanup EXIT; echo work; kill -TERM $$; echo never
+---
+work
+cleanup 0
+[143]
+
+=== files and expansion 15
+trap 'echo "got TERM"; exit 0' TERM; kill $$; echo never
+---
+got TERM
+[0]
+
+=== files and expansion 16
+shopt -s expand_aliases
+alias ll='ls -d'
+ll /etc
+alias
+unalias ll; type ll; echo $?
+command echo c; builtin echo b; command -v echo; command -v nofun; echo $?; command -V echo; \echo e
+---
+/etc
+alias ll='ls -d'
+x.sh: line 5: type: ll: not found
+1
+c
+b
+echo
+1
+echo is a shell builtin
+e
+[0]
+
+=== files and expansion 17
+(x=1; cd /; echo $x); echo "[$x]"; { y=2; }; echo $y; z=$(y=3; echo $y); echo $y $z; pwd | grep -c /; echo $$ | grep -c '[0-9]'; (echo $BASH_SUBSHELL; (echo $BASH_SUBSHELL)); echo $SHLVL | grep -c .; echo $BASH_VERSION; echo ${BASH_VERSINFO[0]}; echo $0 $#; (exit 5); echo $?; eval 'echo $((1+1))'; eval "a=1; b=2"; echo $a$b; cmd="echo hi"; $cmd; args=(-n x); echo "${args[@]}"; echo
+---
+1
+[]
+2
+2 3
+1
+1
+1
+2
+1
+5.1.16(1)-release
+5
+x.sh 0
+5
+2
+12
+hi
+x
+[0]
+
+=== files and expansion 18
+s=abcXYZ123; echo ${s//[A-Z]} ${s//[^0-9]} ${s/#abc/_} ${s/%123/_} ${s//[[:upper:]]/-} ${s/b*Z/~} ${s,,} ${s,,[X]} ${s^^[a-b]}; n=5; echo ${s:n:2} ${s:(-3)} ${s:0:-3} ${s:$((n-1)):1}; p='a.b.c'; echo ${p%.*} ${p%%.*} ${p#*.} ${p##*.} ${p//./\/}; e=; echo "${e:=x}" $e; q="it's"; echo "${q//\'/\"}"; w="a  b"; echo $w "$w" ${w// /}; v=name; name=val; echo ${!v} ${!na*}; arr=(x y); i=1; echo ${arr[i]} ${arr[$i]} ${arr[i-1]} ${arr[@]:1}
+---
+abc123 123 _XYZ123 abcXYZ_ abc---123 a/home/operator123 abcxyz123 abcxYZ123 ABcXYZ123
+Z1 123 abcXYZ Y
+a.b a b.c c a/b/c
+x x
+it"s
+a b a  b ab
+val name
+y y x y
+[0]
+
+=== more scripts 1
+cat > lib.sh <<'EOF'
+# a library
+LIB_VERSION=1.2
+say() { echo "[$LIB_VERSION] $*"; }
+die() { say "$@" >&2; exit 1; }
+EOF
+source ./lib.sh
+say hello
+. lib.sh a b
+echo "$#"
+echo $BASH_SOURCE ${BASH_SOURCE[@]}
+die "it broke"
+---
+[1.2] hello
+0
+x.sh x.sh
+[1.2] it broke
+[1]
+
+=== more scripts 2
+cat > lib2.sh <<'EOF'
+echo "args: $# $1"
+echo "$0 $BASH_SOURCE ${FUNCNAME[0]} $LINENO"
+return 5
+echo never
+EOF
+source lib2.sh one two; echo $?; source nofile.sh; echo $?; . ./lib2.sh; rm lib2.sh; set -- x y; bash -c 'echo $0 $1 $#' name arg1; sh -c 'echo "$1"' _ z; bash -c 'exit 9'; echo $?; bash -c 'echo a; echo b' | tail -1; bash -c 'nofun_x'; echo $?
+---
+args: 2 one
+x.sh lib2.sh  2
+5
+x.sh: line 7: nofile.sh: No such file or directory
+1
+args: 0 
+x.sh ./lib2.sh  2
+name arg1 1
+z
+9
+b
+bash: line 1: nofun_x: command not found
+127
+[0]
+
+=== more scripts 3
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -v|--verbose) VERBOSE=1; shift ;;
+    -o|--output) OUT="$2"; shift 2 ;;
+    --output=*) OUT="${1#*=}"; shift ;;
+    --) shift; break ;;
+    -*) echo "unknown: $1"; shift ;;
+    *) POS+=("$1"); shift ;;
+  esac
+done
+echo "${VERBOSE:-0} ${OUT:-none} ${POS[*]:-} ${#POS[@]}"
+#args -v --output=x.log a -z b -- c
+---
+unknown: -z
+1 x.log a b 2
+[0]
+
+=== more scripts 4
+mapfile -t lines < <(printf 'one\ntwo words\n\nfour\n'); echo ${#lines[@]} "${lines[1]}" "[${lines[2]}]"; readarray -t -n 2 -s 1 x <<< $'a\nb\nc\nd'; declare -p x; mapfile y <<< $'p\nq'; declare -p y; mapfile -d: -t z < <(printf 'a:b:c'); declare -p z; IFS=$'\n' read -d '' -ra w < <(printf 'l1\nl2\n'); declare -p w; IFS=$'\n' v=($(printf 'a b\nc d\n')); echo ${#v[@]}; unset IFS
+---
+4 two words []
+declare -a x=([0]="b" [1]="c")
+declare -a y=([0]=$'p\n' [1]=$'q\n')
+declare -a z=([0]="a" [1]="b" [2]="c")
+declare -a w=([0]="l1" [1]="l2")
+2
+[0]
+
+=== more scripts 5
+sleep 0.1 & pid=$!; wait $pid; echo "rc $?"; (exit 3) & wait $!; echo "rc $?"; wait 99999; echo $?; { sleep 0.1; echo late; } & echo early; wait; echo done; jobs; for i in 1 2 3; do (exit $i) & pids+=($!); done; for p in "${pids[@]}"; do wait $p || echo "failed $?"; done
+---
+rc 0
+rc 3
+x.sh: line 1: wait: pid 99999 is not a child of this shell
+127
+early
+late
+done
+failed 1
+failed 2
+failed 3
+[0]
+
+=== more scripts 6
+if [[ -t 1 ]]; then echo tty; else echo no tty; fi; [ -t 0 ] && echo in || echo not in; RED=$'\e[31m'; printf '%q\n' "$RED"; [[ $RANDOM -ge 0 ]] && echo rnd; echo $((SECONDS < 5)); [[ $(date +%s) =~ ^[0-9]+$ ]] && echo date; seq -s, 1 5; seq 1 2 7 | paste -sd+ | bc; for i in $(seq 3); do printf "%s " $i; done; echo
+---
+no tty
+not in
+$'\E[31m'
+rnd
+1
+date
+1,2,3,4,5
+16
+1 2 3 
+[0]
+
+=== more scripts 7
+sum=0; for n in 3 4 5; do sum=$((sum + n)); done; echo $sum; echo "scale=2; $sum/7" | bc; awk "BEGIN{printf \"%.2f\n\", $sum/7}"; max=0; for n in 3 9 5; do (( n > max )) && max=$n; done; echo $max; printf '%s\n' 10 9 100 | sort -n | head -1; a=(5 3 9 1); IFS=$'\n' sorted=($(sort -n <<<"${a[*]}")); unset IFS; echo "${sorted[@]}"
+---
+12
+1.71
+1.71
+9
+9
+1 3 5 9
+[0]
+
+=== more scripts 8
+f() { echo "$FUNCNAME: $1"; [ "$1" -gt 0 ] && f $(($1-1)); return 0; }; f 2; g() { local IFS=:; set -- $1; echo $2; }; g a:b:c; h() { echo "$@"; shift; echo "$@"; }; h 1 2 3; i() { return; }; false; i; echo $?; j() { echo out; echo err >&2; } ; j 2>/dev/null; x=$(j 2>&1); echo "$x"; k () { exit 4; }; (k); echo $?; l() ( cd /; exit 6 ); l; echo "$? $(basename "$PWD")" | cut -c1; unset -f l; l; echo $?
+---
+f: 2
+f: 1
+f: 0
+b
+1 2 3
+2 3
+1
+out
+out
+err
+4
+6
+x.sh: line 1: l: command not found
+127
+[0]
+
+=== more scripts 9
+cat <<EOF | tr a-z A-Z
+user: $(echo root) \$HOME `echo x` $((1+1)) ${HOME##*/} \\ "q" 'q'
+EOF
+cat <<'EOF'
+$HOME `x` \n
+EOF
+cat <<-EOF
+	tab $((2*3))
+	  two
+	EOF
+cat <<A <<B
+a
+A
+b
+B
+cat << "E F"
+z
+E F
+cat <<EOF
+line1 \
+continued
+EOF
+---
+USER: ROOT $HOME X 2 OPERATOR \ "Q" 'Q'
+$HOME `x` \n
+tab 6
+  two
+b
+z
+line1 continued
+[0]
+
+=== more scripts 10
+echo "a
+b"; echo 'a
+b' | wc -l; echo a \
+ b; # comment
+echo x # comment
+echo x#y; echo "# no"; : comment; true && # goes on
+echo next; echo one |
+cat; if true
+then
+echo t
+fi; for x in 1 \
+2; do echo $x; done; case a in
+ a) echo A
+ ;;
+esac; f()
+{
+echo f
+}
+f; { echo g; }; (echo h)
+---
+a
+b
+2
+a b
+x
+x#y
+# no
+next
+one
+t
+1
+2
+A
+f
+g
+h
+[0]
+
+=== more scripts 11
+echo $'\x41\u00e9\t|' $"loc" "\$x \`y\` \\ \n"; echo "a'b" 'a"b' a\'b a\"b "a\"b"; echo "${HOME}x" "$HOME/x" $HOME"/x"; echo "$(echo "a b")" $(echo "a   b"); echo '$(x)' "\$(x)"; echo a""b '' "" c | od -c | head -1; echo "tab	in"; echo \# \; \| \&; echo a{ } b; echo -- -n; echo "!" "a!b"
+---
+Aé	| loc $x `y` \ \n
+a'b a"b a'b a"b a"b
+/home/operatorx /home/operator/x /home/operator/x
+a b a b
+$(x) $(x)
+0000000   a   b               c  \n
+tab	in
+# ; | &
+a{ } b
+-- -n
+! a!b
+[0]
+
+=== more scripts 12
+x="a b"; y=$x; echo "$y"; z=$(echo $x); [ "$x" = "$z" ] && echo same; export A=1 B="2 3"; env | grep -E '^(A|B)=' | sort; A=9 bash -c 'echo $A'; echo $A; unset A; bash -c 'echo "[$A]"'; readonly R=1; R=2; echo not; (R=3); echo $?; HOME=/x; echo ~ $HOME; PATH=$PATH:/opt; echo ${PATH: -4}; x=1 y=$((x+1)); echo $y; a=b=c; echo $a; a= ; echo "[$a]"; a+=xy; echo $a; _u=1; echo $_u; 2x=1; echo $?
+---
+a b
+same
+A=1
+B=2 3
+9
+1
+[]
+x.sh: line 1: R: readonly variable
+[1]
+
+=== more scripts 13
+false; echo $?; true; echo $?; nofun_1 2>/dev/null; echo $?; /etc/passwd 2>/dev/null; echo $?; /nofile/x; echo $?; ./x.sh_none; echo $?; ls /nofile 2>/dev/null; echo $?; (exit 256); echo $?; (exit -1); echo $?; exit abc
+---
+1
+0
+127
+126
+x.sh: line 1: /nofile/x: No such file or directory
+127
+x.sh: line 1: ./x.sh_none: No such file or directory
+127
+2
+0
+255
+x.sh: line 1: exit: abc: numeric argument required
+[2]
+
+=== more scripts 14
+ls nofile_1 || { echo "handled $?"; }; ! grep -q zzz /etc/passwd && echo notfound; true && false || echo or; false && echo x; echo "rc=$?"; if grep -q root /etc/passwd; then echo has; fi; if ! ls /nofile 2>/dev/null; then echo no; fi; test -d /etc && echo dir; until [ "${n:=0}" -ge 2 ]; do n=$((n+1)); echo $n; done; while read x; do [ "$x" = 2 ] && break; echo "r$x"; done < <(seq 5); for ((i=0, j=9; i<j; i+=3, j-=3)); do echo $i $j; done; for i in a b c; do for j in 1 2; do [ $j = 2 ] && continue 2; echo $i$j; done; done
+---
+ls: cannot access 'nofile_1': No such file or directory
+handled 2
+notfound
+or
+rc=1
+has
+no
+dir
+1
+2
+r1
+0 9
+3 6
+a1
+b1
+c1
+[0]
+
+=== more scripts 15
+select x in alpha beta quit; do echo "you: $x ($REPLY)"; [ "$x" = quit ] && break; done <<< $'1\n5\n3'; PS3='pick> '; select y in a b; do echo $y; break; done <<< 2
+---
+1) alpha
+2) beta
+3) quit
+#? you: alpha (1)
+#? you:  (5)
+#? you: quit (3)
+1) a
+2) b
+pick> b
+[0]
+
+=== more scripts 16
+echo start; ( echo sub; exit 2; echo no ) && echo ok || echo "sub failed $?"; { echo grp; false; } || echo "grp failed"; x=$( exit 3 ); echo $?; local z=1; echo $?; f() { local y=$(exit 4); echo $?; local w; w=$(exit 5); echo $?; }; f; break; echo $?; continue 2; echo $?; return 3; echo $?
+---
+start
+sub
+sub failed 2
+grp
+grp failed
+3
+x.sh: line 1: local: can only be used in a function
+1
+0
+5
+x.sh: line 1: break: only meaningful in a `for', `while', or `until' loop
+0
+x.sh: line 1: continue: only meaningful in a `for', `while', or `until' loop
+0
+x.sh: line 1: return: can only `return' from a function or sourced script
+2
+[0]
+
+=== more scripts 17
+declare -A a=([x]=1 [y z]=2); a[q"r"]=3; k='y z'; echo ${a[y z]} ${a[$k]} ${a["$k"]}; for k in "${!a[@]}"; do echo "$k"; done | sort; declare -A b; b[n]+=x; b[n]+=y; echo ${b[n]}; ((b[c]++)); ((b[c]+=5)); echo ${b[c]}; echo "${#a[@]} ${#a[x]}"; [[ ${a[none]+set} ]] || echo unset; unset a; echo "${a[@]}" "${#a[@]}"; declare -a l=(1 2); l[5]=6; echo "${!l[@]}" ${#l[@]} "${l[@]: -1}"; l=("${l[@]}"); echo "${!l[@]}"; for i in "${!l[@]}"; do echo -n "$i=${l[i]} "; done; echo
+---
+2 2 2
+qr
+x
+y z
+xy
+6
+3 1
+unset
+0
+0 1 5 3 6
+0 1 2
+0=1 1=2 2=6 
+[0]
+
+=== more scripts 18
+(sleep 0.3; echo c) & (sleep 0.1; echo a) & sleep 0.2; echo b; wait; echo d
+x=$(sleep 0.1 & echo in); echo "$x"; { sleep 0.1; echo piped; } | cat; echo end
+---
+a
+b
+c
+d
+in
+piped
+end
+[0]
+
+=== more scripts 19
+start() { sleep 0.$1; echo "end $1"; }
+for i in 3 1 2; do start $i & done; wait; echo all; sleep 0.1 & echo "$(jobs | wc -l)"; kill $!; wait $! 2>/dev/null; echo "killed $?"; { sleep 0.2; echo orphan; } & echo over
+---
+end 1
+end 2
+end 3
+all
+1
+killed 143
+over
+orphan
+[0]
+
+=== mistakes 1
+echo a
+if [ 1 = 1 ]; then
+  echo b
+echo c
+---
+a
+x.sh: line 5: syntax error: unexpected end of file
+[2]
+
+=== mistakes 2
+echo a
+fi
+echo b
+---
+a
+x.sh: line 2: syntax error near unexpected token `fi'
+x.sh: line 2: `fi'
+[2]
+
+=== mistakes 3
+for i in 1 2; do
+  echo $i
+---
+x.sh: line 3: syntax error: unexpected end of file
+[2]
+
+=== mistakes 4
+echo a; echo "unclosed
+echo b
+---
+x.sh: line 1: unexpected EOF while looking for matching `"'
+x.sh: line 3: syntax error: unexpected end of file
+[2]
+
+=== mistakes 5
+echo a
+echo $(ls
+echo b
+---
+a
+x.sh: line 2: unexpected EOF while looking for matching `)'
+x.sh: line 4: syntax error: unexpected end of file
+[2]
+
+=== mistakes 6
+echo a
+f() {
+  echo x
+echo y
+---
+a
+x.sh: line 5: syntax error: unexpected end of file
+[2]
+
+=== mistakes 7
+echo a
+echo b)
+echo c
+---
+a
+x.sh: line 2: syntax error near unexpected token `)'
+x.sh: line 2: `echo b)'
+[2]
+
+=== mistakes 8
+if true
+  echo x
+fi
+---
+x.sh: line 3: syntax error near unexpected token `fi'
+x.sh: line 3: `fi'
+[2]
+
+=== mistakes 9
+case x in
+  a echo
+esac
+---
+x.sh: line 2: syntax error near unexpected token `echo'
+x.sh: line 2: `  a echo'
+[2]
+
+=== mistakes 10
+echo a
+echo 'x
+---
+a
+x.sh: line 2: unexpected EOF while looking for matching `''
+x.sh: line 3: syntax error: unexpected end of file
+[2]
+
+=== mistakes 11
+while true; echo x; done
+---
+x.sh: line 1: syntax error near unexpected token `done'
+x.sh: line 1: `while true; echo x; done'
+[2]
+
+=== mistakes 12
+echo a |
+---
+x.sh: line 2: syntax error: unexpected end of file
+[2]
+
+=== mistakes 13
+echo a &&
+---
+x.sh: line 2: syntax error: unexpected end of file
+[2]
+
+=== mistakes 14
+| echo a
+---
+x.sh: line 1: syntax error near unexpected token `|'
+x.sh: line 1: `| echo a'
+[2]
+
+=== mistakes 15
+echo ${x
+---
+x.sh: line 1: unexpected EOF while looking for matching `}'
+x.sh: line 2: syntax error: unexpected end of file
+[2]
+
+=== mistakes 16
+echo a; ;; echo b
+---
+x.sh: line 1: syntax error near unexpected token `;;'
+x.sh: line 1: `echo a; ;; echo b'
+[2]
+
+=== mistakes 17
+[ 1 = 1 ] then echo; fi
+---
+x.sh: line 1: syntax error near unexpected token `fi'
+x.sh: line 1: `[ 1 = 1 ] then echo; fi'
+[2]
+
+=== mistakes 18
+if [ 1=2 ]; then echo yes; fi; if [1 = 1]; then echo; fi; echo $?; if[ 1 = 1 ]; then echo; fi
+---
+x.sh: line 1: syntax error near unexpected token `then'
+x.sh: line 1: `if [ 1=2 ]; then echo yes; fi; if [1 = 1]; then echo; fi; echo $?; if[ 1 = 1 ]; then echo; fi'
+[2]
+
+=== mistakes 19
+function foo { echo foo; }; function bar() { echo bar; }; foo; bar; foo () { echo again; }; foo; foo()
+echo z
+---
+x.sh: line 2: syntax error near unexpected token `echo'
+x.sh: line 2: `echo z'
+[2]
+
+=== mistakes 20
+x = 5; echo $?; $x=5; echo $?; echo "$x"; x =5; echo $?; let x = 5; echo $?
+---
+x.sh: line 1: x: command not found
+127
+x.sh: line 1: =5: command not found
+127
+
+x.sh: line 1: x: command not found
+127
+x.sh: line 1: let: =: syntax error: operand expected (error token is "=")
+1
+[0]
+
+=== mistakes 21
+#crlf
+#!/bin/bash
+echo hi
+if true; then
+  echo x
+fi
+---
+hi␍
+x.sh: line 6: syntax error: unexpected end of file
+[2]
+
+=== mistakes 22
+#crlf
+#!/bin/bash
+echo hi
+
+cd /tmp
+x=1
+echo "[$x]"
+---
+hi␍
+x.sh: line 3: $'\r': command not found
+x.sh: line 4: cd: $'/tmp\r': No such file or directory
+[1␍]␍
+[0]
+
+=== mistakes 23
+echo start
+echo ${a b}
+echo next; echo ${1x}
+echo end
+---
+start
+x.sh: line 2: ${a b}: bad substitution
+next
+x.sh: line 3: ${1x}: bad substitution
+end
+[0]
+
+=== mistakes 24
+echo "$((1 + ))"; echo "after"
+echo next
+echo $((2 +* 3)); echo no
+echo $[1+2]
+---
+x.sh: line 1: 1 + : syntax error: operand expected (error token is "+ ")
+next
+x.sh: line 3: 2 +* 3: syntax error: operand expected (error token is "* 3")
+3
+[0]
+
+=== mistakes 25
+[[ a = ]]; echo $?
+---
+x.sh: line 1: unexpected argument `]]' to conditional binary operator
+x.sh: line 1: syntax error near `;'
+x.sh: line 1: `[[ a = ]]; echo $?'
+[2]
+
+=== mistakes 26
+[[ -f ]] ; echo $?
+---
+x.sh: line 1: unexpected argument `]]' to conditional unary operator
+x.sh: line 1: syntax error near `]]'
+x.sh: line 1: `[[ -f ]] ; echo $?'
+[2]
+
+=== mistakes 27
+[[ a b ]]; echo x
+---
+x.sh: line 1: conditional binary operator expected
+x.sh: line 1: syntax error near `b'
+x.sh: line 1: `[[ a b ]]; echo x'
+[2]
+
+=== mistakes 28
+echo > /none/x; echo $?; cat < /none/y; echo $?; echo a > /; echo $?; cat nofile_2; echo $?; cd /none; echo $?; cd /etc/passwd; echo $?; mkdir /none/a/b; rm nofile_3; rmdir /none; cp a; echo $?; mv x y; touch /none/f
+---
+x.sh: line 1: /none/x: No such file or directory
+1
+x.sh: line 1: /none/y: No such file or directory
+1
+x.sh: line 1: /: Is a directory
+1
+cat: nofile_2: No such file or directory
+1
+x.sh: line 1: cd: /none: No such file or directory
+1
+x.sh: line 1: cd: /etc/passwd: Not a directory
+1
+mkdir: cannot create directory ‘/none/a/b’: No such file or directory
+rm: cannot remove 'nofile_3': No such file or directory
+rmdir: failed to remove '/none': No such file or directory
+cp: missing destination file operand after 'a'
+Try 'cp --help' for more information.
+1
+mv: cannot stat 'x': No such file or directory
+touch: cannot touch '/none/f': No such file or directory
+[1]
+
+=== mistakes 29
+for x in; do echo $x; done; echo ok; for x; do echo $x; done; for x in a b
+do echo $x; done; for f in *.none; do echo "$f"; done; for ((i=3;i;i--)) { echo -n $i; }; echo; for i in {1..3}; { echo -n $i; }; echo; while read -r line || [ -n "$line" ]; do echo "l:$line"; done < <(printf 'a\nb'); until false; do break; done; echo $?
+---
+ok
+a
+b
+*.none
+321
+123
+l:a
+l:b
+0
+[0]
+
+=== mistakes 30
+foo-bar() { echo dash; }; foo-bar; foo.bar() { echo dot; }; foo.bar; 1a() { echo num; }; 1a; function :x { echo colon; }; :x; echo() { builtin echo "my $*"; }; echo hi; unset -f echo; echo hi; test() { command echo t; }; test; [ 1 ] && echo one; ls() { command ls -d "$@"; }; ls /etc
+---
+dash
+dot
+num
+colon
+my hi
+hi
+t
+one
+/etc
+[0]
+
+=== mistakes 31
+set -n; echo no
+---
+[0]
+
+=== mistakes 32
+set -v
+echo a
+# c
+echo b
+---
+echo a
+a
+# c
+echo b
+b
+[0]
+
+=== mistakes 33
+set -x
+a="x y"
+b=
+echo "$a" $b "" 'q r' "it's" $'t\tb' \* a=b "a;b" [x] {a} ~ '~' -n '!'
+for i in 1; do echo $i; done
+[ "$a" = "x y" ] && echo y
+[[ $a == x* && -n $b || 1 -eq 1 ]]
+x=$(echo in | cat)
+f() { local l=1; echo f $1; }
+f arg
+case $a in x*) echo c;; esac
+((i++)) 
+arr=(1 2)
+arr[1]=z
+cat <<< here > /dev/null
+export E="v w"
+PS4='+${LINENO}: '
+echo num
+{ echo g; } 2>&1
+( echo s )
+if [ -z "" ]; then echo i; fi
+while [ $i -lt 4 ]; do i=$((i+1)); done
+---
++ a='x y'
++ b=
++ echo 'x y' '' 'q r' 'it'\''s' 't	b' '*' a=b 'a;b' '[x]' '{a}' /home/operator '~' -n '!'
+x y  q r it's t	b * a=b a;b [x] {a} /home/operator ~ -n !
++ for i in 1
++ echo 1
+1
++ '[' 'x y' = 'x y' ']'
++ echo y
+y
++ [[ x y == x* ]]
++ [[ -n '' ]]
++ [[ 1 -eq 1 ]]
+++ echo in
+++ cat
++ x=in
++ f arg
++ local l=1
++ echo f arg
+f arg
++ case $a in
++ echo c
+c
++ (( i++ ))
++ arr=(1 2)
++ arr[1]=z
++ cat
++ export 'E=v w'
++ E='v w'
++ PS4='+${LINENO}: '
++18: echo num
+num
++19: echo g
+g
++20: echo s
+s
++21: '[' -z '' ']'
++21: echo i
+i
++22: '[' 2 -lt 4 ']'
++22: i=3
++22: '[' 3 -lt 4 ']'
++22: i=4
++22: '[' 4 -lt 4 ']'
+[0]
+
+=== whole scripts 1
+#!/usr/bin/env bash
+# log rotation, as people write it
+set -Eeuo pipefail
+trap 'echo "ERR line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
+trap cleanup EXIT
+TMP=$(mktemp -d)
+cleanup() { local rc=$?; rm -rf "$TMP"; echo "cleanup rc=$rc"; }
+main() {
+  local -a parts=()
+  local f
+  for f in alpha beta; do
+    printf 'x%.0s' {1..5} > "$TMP/$f.log"
+    parts+=("$f")
+  done
+  echo "made ${#parts[@]}: ${parts[*]}"
+  find "$TMP" -name '*.log' | wc -l
+  ls "$TMP"/none.log 2>/dev/null >&2
+  echo never
+}
+main "$@"
+---
+made 2: alpha beta
+2
+ERR line 17: ls "$TMP"/none.log 2> /dev/null 1>&2 (exit 2)
+cleanup rc=2
+[2]
+
+=== whole scripts 2
+set -E
+trap 'echo "E:$LINENO"' ERR
+f() { false; true; }
+f
+(false; echo sub)
+x=$(false; echo cap)
+echo "$x"
+false || true
+if false; then :; fi
+grep -q zz /etc/hostname
+echo end
+---
+E:3
+E:5
+sub
+E:6
+cap
+E:10
+end
+[0]
+
+=== whole scripts 3
+f() {
+  trap 'echo "inner exit"' EXIT
+  echo f
+}
+f
+g() { trap "echo ret-\$FUNCNAME" RETURN; return 3; }
+g; echo $?
+g2() { echo g2; }; g2
+echo end
+---
+f
+ret-g
+3
+g2
+end
+inner exit
+[0]
+
+=== whole scripts 4
+set -o functrace
+trap 'echo "D $BASH_COMMAND"' DEBUG
+f() { echo in f; }
+f
+x=1
+[ $x = 1 ] && echo yes
+trap - DEBUG
+echo done
+---
+D f
+D f
+D echo in f
+in f
+D x=1
+D [ $x = 1 ]
+D echo yes
+yes
+D trap - DEBUG
+done
+[0]
+
+=== whole scripts 5
+die() { printf '%s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "need $1"; }
+need ls
+need nofun_zz
+echo never
+---
+need nofun_zz
+[1]
+
+=== whole scripts 6
+readonly DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -d "$DIR" ] && echo ok
+echo "${0##*/}"
+SCRIPT=$(basename "$0" .sh); echo $SCRIPT
+[[ "${BASH_SOURCE[0]}" == "$0" ]] && echo main
+OLD=$PWD; cd /tmp; echo "$OLDPWD" | grep -c /; cd - >/dev/null; [ "$PWD" = "$OLD" ] && echo back
+pushd /etc >/dev/null; pwd; popd >/dev/null; [ "$PWD" = "$OLD" ] && echo back; cd /; pushd /etc; dirs -p | wc -l; popd | wc -l; popd
+---
+ok
+x.sh
+x
+main
+1
+back
+/etc
+back
+/etc /
+2
+1
+/
+[0]
+
+=== whole scripts 7
+i=0
+while true; do
+  i=$((i + 1))
+  if ((i > 3)); then break; fi
+  echo "round $i"
+done
+until ((i <= 0)); do ((i -= 2)); done; echo $i
+for ((;;)); do echo once; break; done
+n=3; while ((n--)); do echo -n "$n "; done; echo
+---
+round 1
+round 2
+round 3
+0
+once
+2 1 0 
+[0]
+
+=== whole scripts 8
+json='{"a":1,"b":[1,2]}'; echo "$json" | jq -r '.b[]' | while read -r v; do echo "v=$v"; done
+cat <<EOF > conf.ini
+[main]
+name = web
+port=80
+EOF
+while IFS='= ' read -r k v; do [[ $k == \[* || -z $k ]] || echo "$k -> $v"; done < conf.ini
+sed -i 's/80/8080/' conf.ini; grep port conf.ini | cut -d= -f2; awk -F= '/port/{print $2}' conf.ini; rm conf.ini
+---
+v=1
+v=2
+name -> web
+port -> 80
+8080
+8080
+[0]
+
+=== whole scripts 9
+greet() { local name=${1:-world}; echo "Hello, ${name^}!"; }
+greet; greet bob
+add() { echo $(( $1 + $2 )); }; r=$(add 2 3); echo "r=$r"
+is_even() { (( $1 % 2 == 0 )); }; for i in 1 2 3 4; do is_even $i && echo "$i even"; done
+arr_len() { local -n a=$1; echo ${#a[@]}; }; z=(1 2 3); arr_len z
+join() { local IFS=$1; shift; echo "$*"; }; join , a b c
+max() { local m=$1; shift; for x; do ((x > m)) && m=$x; done; echo $m; }; max 3 9 2
+split() { IFS=, read -ra P <<< "$1"; for p in "${P[@]}"; do echo "[$p]"; done; }; split "a,b c,d"
+contains() { [[ " ${*:2} " == *" $1 "* ]]; }; contains b a b c && echo found || echo none
+---
+Hello, World!
+Hello, Bob!
+r=5
+2 even
+4 even
+3
+a,b,c
+9
+[a]
+[b c]
+[d]
+found
+[0]
+
+=== whole scripts 10
+x=10; if [ $x -gt 5 ] && [ $x -lt 20 ]; then echo in; fi; if [ $x -gt 5 -a $x -lt 8 ]; then echo a; else echo b; fi
+if [[ $x -gt 5 || $x -lt 2 ]]; then echo c; fi; [ -n "$x" ] && [ "$x" != 9 ] && echo d
+case "$x" in 1?) echo teen;; esac; case "$x" in +([0-9])) echo num;; *) echo no;; esac
+[ $x -eq 10 ] && { echo e; } || { echo f; }; [ "$x" == "10" ] && echo g; [[ "$x" = 1* ]] && echo h; (( x == 10 )) && echo i
+[ $x -gt "5" ] && echo j; [ ! $x -gt 50 ] && echo k; ! [ $x -gt 50 ] && echo l; [ 010 -eq 10 ] && echo m; [[ 010 -eq 8 ]] && echo n
+---
+in
+b
+c
+d
+x.sh: line 3: syntax error near unexpected token `('
+x.sh: line 3: `case "$x" in 1?) echo teen;; esac; case "$x" in +([0-9])) echo num;; *) echo no;; esac'
+[2]
+
+=== whole scripts 11
+echo "PATH has $(echo $PATH | tr ':' '\n' | wc -l | grep -c '[0-9]')"; echo "a:b" | { IFS=: read -r x y; echo "$y-$x"; }; echo abc | rev; echo hello | tr '[:lower:]' '[:upper:]'; printf '%s\n' b a c | sort | tr '\n' ' '; echo; echo 'one two' | awk '{print $2, $1}'; basename /a/b.txt .txt; dirname /a/b.txt; expr 3 + 4; expr length abc; echo $(( $(echo 5) * 2 )); date -d '2024-01-31 + 1 day' +%F; seq 3 | xargs; seq 3 | xargs -n1 echo n; echo "3 4" | xargs -n1 -I{} echo "<{}>"; tac <(seq 3) | head -1; nl <(echo x); printf 'a\nb\n' | paste -sd,; echo {a..c} | fold -w2 | head -2
+---
+PATH has 1
+b-a
+cba
+HELLO
+a b c 
+two one
+b
+/a
+7
+3
+10
+2024-02-01
+1 2 3
+n 1
+n 2
+n 3
+xargs: warning: options --max-args and --replace/-I/-i are mutually exclusive, ignoring previous --max-args value
+<3 4>
+3
+     1	x
+a,b
+a 
+b 
+[0]
+
+=== whole scripts 12
+exec 5>&1; echo to5 >&5; { echo inner; } 5>&1 >/dev/null; exec 5>&-; exec 6<<< "from six"; read -r l <&6; echo "$l"; exec 6<&-; echo a >x1 2>&1; cat x1 - <<< b; >x1; wc -c < x1; echo q | tee x1 x2; cat x1 x2 | wc -l; rm x1 x2; { echo 1; echo 2 >&2; } 2>&1 | sort; echo x 1>&2 2>/dev/null; ls /none 2>/dev/null || echo "none: $?"; echo "$(ls /none 2>&1)"; var=$( { echo out; echo err >&2; } 2>&1 >/dev/null ); echo "$var"; echo y > >(cat); sleep 0.05
+---
+to5
+from six
+a
+b
+0
+q
+2
+1
+2
+x
+none: 2
+ls: cannot access '/none': No such file or directory
+err
+y
+[0]
+
+=== whole scripts 13
+#args one "two words" 3
+echo "$# [$1] [$2] [${3}] [${4:-none}]"; for a in "$@"; do echo "- $a"; done; shift; echo "$1 $#"; echo "${@: -1}"; echo "${!#}"; set -- "${@:2}"; echo "$@"; while (($#)); do echo "arg $1"; shift; done; shift; echo $?; echo "${1-gone}"
+---
+3 [one] [two words] [3] [none]
+- one
+- two words
+- 3
+two words 2
+3
+3
+3
+arg 3
+1
+gone
+[0]
+
+=== directories 1
+cd /; dirs; pushd /etc; pushd /usr; pushd /var; dirs -v; dirs -p; pushd +1; pushd; popd +1; popd -0; dirs +0; dirs -1; popd; popd; popd; echo $?; dirs -c; pushd; echo $?; pushd /none; echo $?; pushd -n /tmp; dirs; popd +9; echo $?; pushd +3; dirs -z; echo $?; echo ${DIRSTACK[@]}; cd ~ 2>/dev/null; dirs >/dev/null; cd /; pushd /etc; dirs -l; echo ~1 ~+ ~-
+---
+/
+/etc /
+/usr /etc /
+/var /usr /etc /
+ 0  /var
+ 1  /usr
+ 2  /etc
+ 3  /
+/var
+/usr
+/etc
+/
+/usr /etc / /var
+/etc /usr / /var
+/etc / /var
+/etc /
+/etc
+/etc
+/
+x.sh: line 1: popd: directory stack empty
+x.sh: line 1: popd: directory stack empty
+1
+x.sh: line 1: pushd: no other directory
+1
+x.sh: line 1: pushd: /none: No such file or directory
+1
+/ /tmp
+/ /tmp
+x.sh: line 1: popd: +9: directory stack index out of range
+1
+x.sh: line 1: pushd: +3: directory stack index out of range
+x.sh: line 1: dirs: -z: invalid number
+dirs: usage: dirs [-clpv] [+N] [-N]
+2
+/ /tmp
+/etc / /tmp
+/etc / /tmp
+/ /etc /
+[0]
+
+=== numbers of files 1
+exec {log}>/tmp/q1; echo "one" >&$log; echo two >&"$log"; exec {log}>&-; cat /tmp/q1; echo "fd=$log"
+{ echo in; } {out}>&1; echo "[$out]"
+exec {a}</etc/hostname {b}>/tmp/q2; echo $a $b; read -r h <&$a; echo x >&$b; exec {b}>&-; cat /tmp/q2
+echo {x} > /tmp/q3; cat /tmp/q3; echo {x}>/tmp/q4; cat /tmp/q4; echo a{x}>/tmp/q5; cat /tmp/q5
+f() { echo "to $1"; } ; exec {n}>&2; f a 1>&$n; echo done; echo z >&$n
+echo 'x {v}' {v}>&1; echo $v; 
+echo {1x}>/tmp/q6; cat /tmp/q6; echo {a-b}>/tmp/q7; cat /tmp/q7
+declare -a arr; exec {arr[1]}>/tmp/q8; echo "${arr[1]}"; echo t >&${arr[1]}; cat /tmp/q8
+---
+one
+two
+fd=10
+in
+[10]
+11 12
+x
+{x}
+
+a{x}
+to a
+done
+z
+x {v}
+14
+{1x}
+{a-b}
+15
+t
+[0]
+
+=== numbers of files 2
+exec {c}>/tmp/q9
+echo ok >&$c
+exec {c}>&-
+echo "again" >&$c
+echo "code $?"
+exec {z}>&-
+echo "code $?"
+readonly ro=5
+exec {ro}>/tmp/q10
+echo "code $?"
+while read -u "$r" x; do echo "got $x"; done {r}<<< $'1\n2'
+while read -r x <&3; do echo "g $x"; done 3<<< $'1\n2'
+for i in 1 2; do exec {q}>/tmp/q11; echo $q; done
+---
+x.sh: line 4: $c: Bad file descriptor
+code 1
+x.sh: line 6: z: ambiguous redirect
+code 1
+x.sh: line 9: ro: readonly variable
+x.sh: line 9: ro: cannot assign fd to variable
+code 1
+got 1
+got 2
+g 1
+g 2
+11
+12
+[0]

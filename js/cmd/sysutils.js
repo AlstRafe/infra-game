@@ -3851,29 +3851,49 @@
   };
   C.bash = (argv, ctx) => {
     const sh = ctx.shell;
-    let i = 0,
-      xtrace = false,
-      noexec = false;
-    while (argv[i] && /^-[xnveil]+$/.test(argv[i])) {
-      if (argv[i].includes("x")) xtrace = true;
-      if (argv[i].includes("n")) noexec = true;
-      i++;
+    const LONG = { x: "xtrace", n: "noexec", e: "errexit", u: "nounset", v: "verbose", f: "noglob", C: "noclobber", a: "allexport", E: "errtrace", T: "functrace" }; // prettier-ignore
+    const set = {};
+    let inline = false; // -c
+    let reads = false; // -s: the commands come from the input
+    let i = 0;
+    for (; argv[i] && /^[-+]./.test(argv[i]); i++) {
+      if (argv[i] === "--") {
+        i++;
+        break;
+      }
+      if (/^--(norc|noprofile|login|posix|restricted|noediting)$/.test(argv[i])) continue;
+      if (argv[i] === "--version")
+        return "GNU bash, version 5.1.16(1)-release (x86_64-pc-linux-gnu)\nCopyright (C) 2020 Free Software Foundation, Inc.\nLicense GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>\n\nThis is free software; you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.";
+      const on = argv[i][0] === "-";
+      for (const c of argv[i].slice(1)) {
+        if (c === "c") inline = true;
+        else if (c === "s") reads = true;
+        else if (c === "o" || c === "O") set[argv[++i]] = on;
+        else if (LONG[c]) set[LONG[c]] = on;
+        else if (!"ilrBhmp".includes(c)) {
+          const text = `${ctx.name}: ${argv[i]}: invalid option\n`;
+          return { stdout: "", stderr: text + "Usage:\tbash [GNU long option] [option] ...\n\tbash [GNU long option] [option] script-file ...\n", code: 2 }; // prettier-ignore
+        }
+      }
     }
+    const { noexec } = set;
     // what goes wrong in a script is said in the words of the shell that reads it
     const run = (text, words) => {
       const { frame } = sh;
       const was = frame.shell;
       frame.shell = ctx.name === "sh" ? "sh" : "bash";
       try {
-        return { stdout: "", stderr: "", code: sh.runScript(text, words, ctx.io, { xtrace, noexec }) };
+        return { stdout: "", stderr: "", code: sh.runScript(text, words, ctx.io, { set, noexec }) };
       } finally {
         frame.shell = was;
       }
     };
-    if (argv[i] === "-c") return run(argv[i + 1] || "", [argv[i + 2] || ctx.name, ...argv.slice(i + 3)]);
-    if (argv[i] === "--version")
-      return "GNU bash, version 5.1.16(1)-release (x86_64-pc-linux-gnu)\nCopyright (C) 2020 Free Software Foundation, Inc.";
-    if (argv[i]) {
+    if (inline) {
+      if (argv[i] === undefined)
+        return { stdout: "", stderr: `${ctx.name}: -c: option requires an argument\n`, code: 2 };
+      return run(argv[i], [argv[i + 1] || ctx.name, ...argv.slice(i + 2)]);
+    }
+    if (argv[i] && !reads) {
       const p = ctx.resolve(argv[i]);
       const n = ctx.vfs.node(p);
       if (!n) return { stdout: "", stderr: `${ctx.name}: ${argv[i]}: No such file or directory\n`, code: 127 };
@@ -3882,7 +3902,7 @@
         return { stdout: "", stderr: `${ctx.name}: ${argv[i]}: Permission denied\n`, code: 126 };
       return run(n.content, [argv[i], ...argv.slice(i + 1)]);
     }
-    if (ctx.hasStdin) return run(ctx.stdin, [ctx.name]);
+    if (ctx.hasStdin) return run(ctx.stdin, [ctx.name, ...argv.slice(i)]);
     // nothing to read: a shell in the shell, until `exit` (without a terminal it ends at once)
     if (ctx.io.stdin && ctx.io.stdin.tty)
       sh.enterChild({
