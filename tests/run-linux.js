@@ -1265,7 +1265,21 @@ const T = [
   ["perl hint", "perl -e 1", { err: /Perl の実行はこのシミュレータでは未対応/, code: 1 }],
   // ---------------- odd input: a clear error instead of a crash, a frozen tab or "undefined"
   ["printf format without arguments to take", "printf '%%d\\n' 5", "%d"],
-  ["printf \\c stops the output", "printf 'x\\cy\\n'; echo END", "xEND"],
+  ["printf \\c is text in the format", "printf 'x\\cy\\n'; echo END", "x\\cy\nEND"],
+  ["printf %b stops at \\c", "printf '%b.' 'x\\cy' z; echo END", "xEND"],
+  [
+    "a function without an end",
+    ["f() { f; }", "f"],
+    { err: /^ℹ 関数 f が自分を呼び続けたため、中断しました。\n$/, code: 139 },
+  ],
+  [
+    "a loop without an end runs the traps of its script",
+    [
+      `printf '%s\\n' "trap 'echo gone' EXIT" "trap 'echo int; exit 3' INT" 'while :; do sleep 1; done' > loop.sh`,
+      "bash loop.sh",
+    ],
+    { out: /int\ngone$/, code: 130 },
+  ],
   ["echo -e \\c stops the output", "echo -e 'a\\cb'; echo END", "aEND"],
   ["printf lone backslash", "printf '\\'", "\\"],
   ["seq counting down", "seq 5 -1 3", "5\n4\n3"],

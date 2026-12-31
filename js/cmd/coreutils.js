@@ -69,7 +69,7 @@
     return { f, pos };
   }
   IG.cliOpts = opts;
-  const umask = (ctx) => (ctx.shell.umask !== undefined ? ctx.shell.umask : ctx.user === "root" ? 0o022 : 0o002);
+  const umask = (ctx) => ctx.shell.umask ?? (ctx.user === "root" ? 0o022 : 0o002);
   const owner = (ctx, dir) => ({
     owner: ctx.user,
     group: ctx.host.primaryGroup(ctx.user),

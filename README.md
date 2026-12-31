@@ -117,8 +117,9 @@ js/sim/               シミュレーションモデル（DOM 非依存）
   kinds.js            マニフェストの検査と既定値。kubetypes.js（型の表）・kuberoles.js（RBAC の既定のロール）は tools/kube.js が書く
   docker.js dockerfile.js registry.js   Docker エンジン・docker build（BuildKit の手順とキャッシュ）・レジストリ
   harbor.js aws.js monitor.js selinux.js   ほかのサービスのモデル（harbor と aws は CLI も）
-js/cmd/bash.js        bash の字句解析・構文木・展開・実行
-js/cmd/shell.js       シェル本体（コマンド実行・権限・ssh/sudo のスタック・Tab 補完）
+js/cmd/bash.js        bash の字句解析・構文木・展開・計算・実行（エラーの文も bash 5.1 のとおり）
+js/cmd/shell.js       シェル本体（コマンド実行・変数・権限・ssh/sudo のスタック・ジョブ・Tab 補完）
+js/cmd/builtins.js printf.js   組み込みコマンド（declare・set・trap・getopts・read・mapfile など）と、awk も使う printf
 js/cmd/dates.js         日付の読み書き（date、strftime、「next monday」などの言い方）とタイムゾーン。サーバーの時計とログは UTC
 js/cmd/coreutils.js textproc.js sysutils.js storage.js netutils.js extras.js accounts.js curl.js   Linux コマンド群
 js/cmd/dns.js          名前を引くコマンド（dig / nslookup / host。クラスタの中では CoreDNS の答え）
@@ -153,7 +154,7 @@ og.png                リンクを貼ったときのプレビュー画像（1200
 tests/run-solutions.js 全ミッションの模範解答を自動プレイして解けることを検証（portal.json のミッションも確認）
 tests/run-linux.js    Linux シミュレータの回帰テスト（実機の出力・エラー・終了コードと照合）
 tests/run-manifests.js 書き間違えたものも含む YAML と Kustomize のフォルダを、本物の kubectl の値・エラーの文と比べる
-tests/run-programs.js tests/programs/ の Python と JavaScript を動かし、本物の Python 3.10 と Node.js 22 の出力と比べる
+tests/run-programs.js tests/programs/ の Python・JavaScript・シェルスクリプトを動かし、本物の Python 3.10・Node.js 22・bash 5.1 の出力と比べる
 tests/run-terminal.js tests/terminal/ の操作（打った行と画面）をもう一度たどり、同じ画面になるか比べる
 tests/run-learn.js    学習問題・資格カタログの検証（出典・配点・採点・模擬試験・進捗）
 tests/run-ref.js      コマンド辞典の検証（全コマンドの収録・リンク・全使用例の実行・検索品質・man/apropos）
@@ -175,7 +176,7 @@ node tests/run-linux.js              # Linux の回帰テスト（約 580 件）
 node tests/run-linux.js lvm -v       # 名前に lvm を含むケースだけ
 node tests/run-terminal.js docker    # 端末の操作の記録（1 ファイルだけ）
 node tests/run-terminal.js --record  # 今の画面を記録し直す（git diff を読んで、違いが意図どおりか確かめる）
-node tests/run-programs.js --record <python3.10> <node 22>   # 本物の出力を取り直す
+node tests/run-programs.js --record <python3.10> <node 22> <bash 5.1>   # 本物の出力を取り直す（- は飛ばす）
 node tests/run-learn.js              # 学習問題と資格カタログ
 node tests/run-learn.js -v           # 資格ごとのカバー率つき
 node tests/run-ref.js                # コマンド辞典（約 1,150 の使用例をシミュレータで実行）
