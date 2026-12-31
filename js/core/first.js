@@ -5,7 +5,9 @@
  *   js/ui/app.js takes it away when it draws a screen.
  * - <html data-known>: this browser holds progress, so the desk in index.html is not this visitor's: it keeps its place,
  *   and its words wait for js/ui/home.js.
- * - <html class="in-list">: CoreLab is one of the sites of a list (served under /infra/), so there is a way back to it. */
+ * - <html class="in-list">: CoreLab is one of the sites of a list (served under /infra/), so there is a way back to it.
+ * - <html class="accounts">: that list has accounts (/account; the copy on GitHub Pages has none), and class="signed-in":
+ *   this browser is signed in to one, so its progress is the same on the other devices without a sync code. */
 (function () {
   "use strict";
   if (typeof document === "undefined") return; // the tools and the tests run the game's scripts without a page
@@ -20,6 +22,13 @@
   } catch (e) {
     /* storage blocked: nothing is kept, so everyone is new */
   }
-  if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname))
+  if (/^https?:$/.test(location.protocol) && !/^\/(index\.html)?$/.test(location.pathname)) {
     root.classList.add("in-list");
+    if (!/\.github\.io$/.test(location.hostname)) root.classList.add("accounts");
+    try {
+      if (localStorage.getItem("account")) root.classList.add("signed-in"); // the list's common/account.js keeps it
+    } catch (e) {
+      /* storage blocked: nobody is signed in here */
+    }
+  }
 })();

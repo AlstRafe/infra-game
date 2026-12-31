@@ -113,8 +113,10 @@
       </section>
 
       <footer class="home-foot">
-        <p class="backup-note">進捗はこのブラウザに保存されます。別の端末や別のブラウザで続けるときは、アカウントにログインするか、同期コードか書き出したファイルを使ってください。</p>
+        <p class="backup-note signed-out-only">進捗はこのブラウザに保存されます。別の端末や別のブラウザで続けるときは、アカウントにログインするか、同期コードか書き出したファイルを使ってください。</p>
+        <p class="backup-note signed-in-only">アカウントにログインしているので、進捗・自作ミッション・障害報告書は、ログインした端末どうしで自動で同じになります。</p>
         <div class="backup-actions">
+          <a class="btn ghost small accounts-only" href="../account">アカウント</a>
           <button class="btn ghost small" id="openSync" type="button">端末間で同期</button>
           <button class="btn ghost small" id="exportProgress" type="button">進捗を書き出す</button>
           <button class="btn ghost small" id="importProgress" type="button">ファイルから読み込む</button>
@@ -318,16 +320,27 @@
   <div class="modal-backdrop" id="syncModal" hidden>
     <section class="modal sync" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
       <header><h2 id="syncTitle">端末間で同期</h2><button class="icon-btn" data-close aria-label="閉じる">×</button></header>
-      <p class="muted">同期コードを入れた端末どうしで、進捗と自作ミッションが同じになります。名前やメールアドレスは要りません。コードを知っている人は誰でも読めるので、人に見せないでください。90 日使わないと消えます。</p>
-      <div id="syncOff">
-        <p><button class="btn primary" id="syncNew" type="button">同期コードを作る</button></p>
-        <form id="syncJoinForm" class="sync-join"><label>ほかの端末で作ったコード<input id="syncJoin" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-JKLM"></label><button class="btn ghost" type="submit">このコードで同期</button></form>
+      <div class="signed-in-only">
+        <p>アカウントにログインしているので、進捗・自作ミッション・障害報告書は、ログインした端末どうしで自動で同じになります。</p>
+        <p><a class="btn ghost" href="../account">アカウントを見る</a></p>
       </div>
-      <div id="syncOn" hidden>
-        <p>この端末の同期コード: <b class="sync-code" id="syncCode"></b></p>
-        <p><button class="btn primary" id="syncNow" type="button">いま同期する</button> <button class="link-btn" id="syncDrop" type="button">この端末の同期をやめる</button></p>
+      <div class="accounts-only signed-out-only">
+        <p class="muted">ID とパスワードでログインした端末どうしで、進捗・自作ミッション・障害報告書が自動で同じになります。ほかのサイトの記録もまとめて同じになります。メールアドレスは要りません。</p>
+        <p><a class="btn primary" href="../account">アカウントを作る・ログイン</a></p>
+        <h3>ログインしないで合わせる</h3>
       </div>
-      <p class="sync-msg" id="syncMsg" aria-live="polite"></p>
+      <div class="sync-code-way">
+        <p class="muted">同期コードを入れた端末どうしで、進捗と自作ミッションが同じになります。名前やメールアドレスは要りません。コードを知っている人は誰でも読めるので、人に見せないでください。90 日使わないと消えます。</p>
+        <div id="syncOff">
+          <p><button class="btn ghost" id="syncNew" type="button">同期コードを作る</button></p>
+          <form id="syncJoinForm" class="sync-join"><label>ほかの端末で作ったコード<input id="syncJoin" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-JKLM"></label><button class="btn ghost" type="submit">このコードで同期</button></form>
+        </div>
+        <div id="syncOn" hidden>
+          <p>この端末の同期コード: <b class="sync-code" id="syncCode"></b></p>
+          <p><button class="btn primary" id="syncNow" type="button">いま同期する</button> <button class="link-btn" id="syncDrop" type="button">この端末の同期をやめる</button></p>
+        </div>
+        <p class="sync-msg" id="syncMsg" aria-live="polite"></p>
+      </div>
     </section>
   </div>
 
